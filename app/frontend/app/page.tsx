@@ -561,11 +561,11 @@ export default function Home() {
         onClear={handleClearHistory}
       />
 
-      <main className="w-full max-w-[1750px] mx-auto p-3 sm:p-5 space-y-4">
+      <main className="w-full max-w-[1750px] mx-auto p-3 sm:p-5 pb-24 md:pb-6 space-y-3 sm:space-y-4">
         {/* ========================================================================= */}
-        {/* 4-TAB SCREEN SWITCHER                                                     */}
+        {/* DESKTOP / TABLET 4-TAB SCREEN SWITCHER                                    */}
         {/* ========================================================================= */}
-        <div className="bg-[#0D1520] border border-[#1C2937] rounded-xl p-1.5 flex items-center justify-between gap-2 shadow-lg">
+        <div className="hidden md:flex bg-[#0D1520] border border-[#1C2937] rounded-xl p-1.5 items-center justify-between gap-2 shadow-lg">
           <nav className="flex items-center gap-1.5 w-full sm:w-auto overflow-x-auto" aria-label="Workstation Tabs">
             {/* Tab 1: Viewport & Inspection */}
             <button
@@ -667,12 +667,12 @@ export default function Home() {
               hasFile={Boolean(file)}
               activeFileName={file?.name}
               actionSlot={
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-1 sm:flex-initial">
                   <button
                     type="button"
                     onClick={handleAnalyze}
                     disabled={!file || loading || isExplaining}
-                    className="rounded-lg bg-[#0A7A74] hover:bg-[#0A7A74]/85 border border-[#3FD0C4]/60 px-4 py-1.5 text-white font-semibold text-xs tracking-wider uppercase transition-all shadow-md shadow-[#3FD0C4]/20 disabled:opacity-40 disabled:pointer-events-none flex items-center gap-1.5"
+                    className="flex-1 sm:flex-initial justify-center rounded-lg bg-[#0A7A74] hover:bg-[#0A7A74]/85 border border-[#3FD0C4]/60 px-4 py-1.5 text-white font-semibold text-xs tracking-wider uppercase transition-all shadow-md shadow-[#3FD0C4]/20 disabled:opacity-40 disabled:pointer-events-none flex items-center gap-1.5"
                   >
                     {loading ? (
                       <>
@@ -1077,6 +1077,67 @@ export default function Home() {
           </div>
         )}
       </main>
+
+      {/* ========================================================================= */}
+      {/* MOBILE APP BOTTOM TAB BAR                                                 */}
+      {/* ========================================================================= */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#1C2937] bg-[#0B121C]/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_rgba(0,0,0,0.45)]"
+      >
+        <div className="grid grid-cols-4 h-14">
+          <button
+            type="button"
+            onClick={() => setActiveTab("viewport")}
+            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+              activeTab === "viewport" ? "text-[#3FD0C4]" : "text-[#8C9DB0]"
+            }`}
+          >
+            <Monitor className="w-4 h-4" />
+            <span>Scan</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("findings")}
+            className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+              activeTab === "findings" ? "text-[#3FD0C4]" : "text-[#8C9DB0]"
+            }`}
+          >
+            <div className="relative">
+              <BarChart3 className="w-4 h-4" />
+              {!loading && prediction && (
+                <span className="absolute -top-1.5 -right-3 px-1 rounded-full bg-[#0A7A74] text-white text-[9px] font-mono leading-tight border border-[#3FD0C4]/60">
+                  {findingsCount}
+                </span>
+              )}
+            </div>
+            <span>Findings</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("report")}
+            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+              activeTab === "report" ? "text-[#3FD0C4]" : "text-[#8C9DB0]"
+            }`}
+          >
+            <FileText className="w-4 h-4" />
+            <span>Report</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("rag")}
+            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+              activeTab === "rag" ? "text-[#3FD0C4]" : "text-[#8C9DB0]"
+            }`}
+          >
+            <BookOpen className="w-4 h-4" />
+            <span>RAG</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 }

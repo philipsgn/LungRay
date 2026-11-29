@@ -52,42 +52,45 @@ export default function PacsHeader({
   const visibleModels = MODELS.filter(([id]) => availableModels.includes(id));
 
   return (
-    <header className="border-b border-[#1C2937] bg-[#0D1520]/95 backdrop-blur-md px-4 sm:px-6 lg:px-8 py-2.5 select-none sticky top-0 z-40 shadow-lg shadow-black/30">
-      <div className="w-full max-w-[1750px] mx-auto flex flex-wrap items-center justify-between gap-3">
+    <header className="border-b border-[#1C2937] bg-[#0D1520]/95 backdrop-blur-md px-3 sm:px-6 lg:px-8 py-2 sm:py-2.5 select-none sticky top-0 z-40 shadow-lg shadow-black/30">
+      <div className="w-full max-w-[1750px] mx-auto flex items-center justify-between gap-2 sm:gap-3">
         {/* Left: Flowing Artistic Brand Lockup */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <Image
             src="/brand-icon.png"
             alt="LungRay"
             width={40}
             height={40}
-            className="h-9 w-9 object-contain drop-shadow-[0_0_10px_rgba(63,208,196,0.35)] shrink-0"
+            className="h-8 w-8 sm:h-9 sm:w-9 object-contain drop-shadow-[0_0_10px_rgba(63,208,196,0.35)] shrink-0"
             priority
           />
           <div className="leading-none">
-            <h1 className="font-brand text-2xl font-semibold tracking-tight leading-none flex items-baseline">
+            <h1 className="font-brand text-xl sm:text-2xl font-semibold tracking-tight leading-none flex items-baseline">
               <span className="text-[#F1F5F9]">Lung</span>
               <span className="italic font-bold bg-gradient-to-r from-[#3FD0C4] via-[#5EEAD4] to-[#99F6E4] bg-clip-text text-transparent pr-1">
                 Ray
               </span>
             </h1>
-            <p className="text-[10.5px] text-[#8C9DB0] mt-1 tracking-wider uppercase font-medium">
+            <p className="hidden sm:block text-[10.5px] text-[#8C9DB0] mt-1 tracking-wider uppercase font-medium">
               CXR Diagnostics
             </p>
           </div>
         </div>
 
         {/* Right: Purposeful Single-Row Controls */}
-        <div className="flex items-center gap-2 sm:gap-2.5">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
           {onOpenHistory && (
             <button
               type="button"
               onClick={onOpenHistory}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#1C2937] bg-[#111C2B] px-3 py-1.5 text-xs font-medium text-[#CBD5E1] transition-colors hover:border-[#3FD0C4]/60 hover:text-[#3FD0C4]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#1C2937] bg-[#111C2B] px-2 sm:px-3 py-1.5 text-xs font-medium text-[#CBD5E1] transition-colors hover:border-[#3FD0C4]/60 hover:text-[#3FD0C4] shrink-0"
               title="Switch between scans analyzed in this session"
             >
               <History className="h-3.5 w-3.5 text-[#3FD0C4]" />
-              <span>History{historyCount > 0 ? ` (${historyCount})` : ""}</span>
+              <span className="hidden xs:inline sm:inline">History</span>
+              {historyCount > 0 && (
+                <span className="font-mono text-[10px] text-[#3FD0C4]">({historyCount})</span>
+              )}
             </button>
           )}
 
@@ -95,7 +98,7 @@ export default function PacsHeader({
             href="/pipeline-atlas.html"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#1C2937] bg-[#111C2B] px-3 py-1.5 text-xs font-medium text-[#8C9DB0] transition-colors hover:border-[#3FD0C4]/60 hover:text-[#3FD0C4]"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#1C2937] bg-[#111C2B] px-2 sm:px-3 py-1.5 text-xs font-medium text-[#8C9DB0] transition-colors hover:border-[#3FD0C4]/60 hover:text-[#3FD0C4] shrink-0"
             title="Open Architecture & 3D Atlas"
           >
             <span>Atlas</span>
@@ -120,7 +123,7 @@ export default function PacsHeader({
             </button>
 
             {settingsOpen && (
-              <div className="absolute right-0 mt-2 w-72 rounded-xl border border-[#1C2937] bg-[#0D1520] p-4 shadow-2xl shadow-black/70 z-50 space-y-4">
+              <div className="absolute right-0 mt-2 w-[min(18rem,calc(100vw-1.5rem))] rounded-xl border border-[#1C2937] bg-[#0D1520] p-4 shadow-2xl shadow-black/70 z-50 space-y-4">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-[#8C9DB0]">
                   Analysis Settings
                 </div>
@@ -219,7 +222,7 @@ export default function PacsHeader({
 
           {/* Concise Status Indicator */}
           <div
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-medium shrink-0 ${
               connected === true
                 ? "border-emerald-500/40 bg-emerald-950/40 text-emerald-300"
                 : connected === false
@@ -243,7 +246,7 @@ export default function PacsHeader({
                   : "bg-slate-400"
               }`}
             />
-            <span>
+            <span className="hidden sm:inline">
               {connected === true ? "Online" : connected === false ? "Offline" : "Connecting"}
             </span>
           </div>

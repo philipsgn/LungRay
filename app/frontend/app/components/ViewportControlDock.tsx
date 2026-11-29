@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import {
   Columns,
   RotateCcw,
@@ -99,15 +99,51 @@ export default function ViewportControlDock({
   noActivation,
 }: ViewportControlDockProps) {
   const busy = loading || isExplaining;
+  const [mobileSection, setMobileSection] = useState<"controls" | "pathologies">("controls");
 
   return (
     <aside
       className="flex flex-col gap-3 select-none font-sans"
       aria-label="Viewport Inspector and Controls"
     >
+      {/* Mobile-only 2-Tab Switcher keeping X-ray visible above */}
+      <div className="lg:hidden grid grid-cols-2 rounded-xl border border-[#1C2937] bg-[#0B121C] p-1 gap-1 shadow-md">
+        <button
+          type="button"
+          onClick={() => setMobileSection("controls")}
+          className={`py-2 rounded-lg text-xs font-semibold transition-all ${
+            mobileSection === "controls"
+              ? "bg-[#0A7A74] text-white shadow-sm"
+              : "text-[#8C9DB0] hover:text-[#E6EDF4]"
+          }`}
+        >
+          Display &amp; W/L
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileSection("pathologies")}
+          className={`py-2 rounded-lg text-xs font-semibold transition-all inline-flex items-center justify-center gap-1.5 ${
+            mobileSection === "pathologies"
+              ? "bg-[#0A7A74] text-white shadow-sm"
+              : "text-[#8C9DB0] hover:text-[#E6EDF4]"
+          }`}
+        >
+          <span>Pathologies (16)</span>
+          {!loading && prediction && (
+            <span className="px-1.5 py-0.2 rounded bg-[#070B12]/80 text-[10px] font-mono text-[#3FD0C4] border border-[#3FD0C4]/40">
+              {findingsCount}
+            </span>
+          )}
+        </button>
+      </div>
+
       {/* Card 1: Imaging & Overlay Controls */}
-      <div className="rounded-2xl border border-[#1C2937] bg-[#0B121C]/95 p-3.5 shadow-lg space-y-3">
-        <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#1C2937]/80">
+      <div
+        className={`${
+          mobileSection === "controls" ? "block" : "hidden"
+        } lg:block rounded-2xl border border-[#1C2937] bg-[#0B121C]/95 p-3.5 shadow-lg space-y-3`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#1C2937]/80">
           <div className="flex items-center gap-2">
             <SlidersHorizontal className="w-3.5 h-3.5 text-[#3FD0C4]" />
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#E6EDF4]">
@@ -262,7 +298,7 @@ export default function ViewportControlDock({
             disabled={!hasFile}
             value={alpha}
             onChange={(e) => onAlphaChange(Number(e.target.value))}
-            className="w-full h-1.5 bg-[#111C2B] rounded appearance-none cursor-pointer accent-[#3FD0C4] disabled:opacity-40"
+            className="w-full h-2 lg:h-1.5 bg-[#111C2B] rounded appearance-none cursor-pointer accent-[#3FD0C4] disabled:opacity-40"
           />
         </div>
 
@@ -304,7 +340,7 @@ export default function ViewportControlDock({
                 disabled={!hasFile}
                 value={brightness}
                 onChange={(e) => onBrightnessChange(Number(e.target.value))}
-                className="w-full h-1 bg-[#111C2B] rounded appearance-none cursor-pointer accent-[#3FD0C4] disabled:opacity-40"
+                className="w-full h-2 lg:h-1 bg-[#111C2B] rounded appearance-none cursor-pointer accent-[#3FD0C4] disabled:opacity-40"
               />
             </label>
             <label className="space-y-1 text-[10px] text-[#8C9DB0]">
@@ -319,7 +355,7 @@ export default function ViewportControlDock({
                 disabled={!hasFile}
                 value={contrast}
                 onChange={(e) => onContrastChange(Number(e.target.value))}
-                className="w-full h-1 bg-[#111C2B] rounded appearance-none cursor-pointer accent-[#3FD0C4] disabled:opacity-40"
+                className="w-full h-2 lg:h-1 bg-[#111C2B] rounded appearance-none cursor-pointer accent-[#3FD0C4] disabled:opacity-40"
               />
             </label>
           </div>
@@ -327,7 +363,11 @@ export default function ViewportControlDock({
       </div>
 
       {/* Card 2: Quick Pathology Selector (16 Conditions) */}
-      <div className="rounded-2xl border border-[#1C2937] bg-[#0B121C]/95 p-3.5 shadow-lg space-y-2.5">
+      <div
+        className={`${
+          mobileSection === "pathologies" ? "block" : "hidden"
+        } lg:block rounded-2xl border border-[#1C2937] bg-[#0B121C]/95 p-3.5 shadow-lg space-y-2.5`}
+      >
         <div className="flex items-center justify-between pb-2 border-b border-[#1C2937]/80">
           <div>
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#E6EDF4]">

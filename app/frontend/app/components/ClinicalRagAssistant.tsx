@@ -151,12 +151,12 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
                 value={question}
                 onChange={(event) => setQuestion(event.target.value)}
                 placeholder="Ask about detected findings, differential criteria, or follow-up guidelines..."
-                className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#111C2B] border border-[#1C2937] text-xs text-[#E6EDF4] placeholder-[#566475] focus:outline-none focus:border-[#3FD0C4] transition"
+                className="w-full pl-9 pr-3 py-2.5 sm:py-2 rounded-lg bg-[#111C2B] border border-[#1C2937] text-sm sm:text-xs text-[#E6EDF4] placeholder-[#566475] focus:outline-none focus:border-[#3FD0C4] transition"
               />
             </div>
             <button
               disabled={busy || !question.trim()}
-              className="rounded-lg bg-[#0A7A74] border border-[#3FD0C4]/60 px-4 text-xs font-semibold text-white hover:bg-[#0A7A74]/80 disabled:opacity-40 transition"
+              className="rounded-lg bg-[#0A7A74] border border-[#3FD0C4]/60 px-3.5 sm:px-4 text-xs font-semibold text-white hover:bg-[#0A7A74]/80 disabled:opacity-40 transition shrink-0"
             >
               Search
             </button>

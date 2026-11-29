@@ -116,7 +116,7 @@ export default function HeatmapViewer({
     }
   };
 
-  const getRelCoords = (e: React.MouseEvent) => {
+  const getRelCoords = (e: React.PointerEvent) => {
     if (!containerRef.current) return { x: 0, y: 0 };
     const rect = containerRef.current.getBoundingClientRect();
     return {
@@ -125,19 +125,23 @@ export default function HeatmapViewer({
     };
   };
 
-  const handleMouseDown = (e: React.MouseEvent) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!ctrActive || !original) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
     const pt = getRelCoords(e);
     setDrawingLine({ x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
   };
 
-  const handleMouseMove = (e: React.MouseEvent) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!ctrActive || !drawingLine) return;
     const pt = getRelCoords(e);
     setDrawingLine({ ...drawingLine, x2: pt.x, y2: drawingLine.y1 });
   };
 
-  const handleMouseUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
     if (!ctrActive || !drawingLine) return;
     const len = Math.abs(drawingLine.x2 - drawingLine.x1);
     if (len < 2) {
@@ -169,12 +173,12 @@ export default function HeatmapViewer({
   return (
     <div
       ref={containerRef}
-      onMouseDown={handleMouseDown}
-      onMouseMove={handleMouseMove}
-      onMouseUp={handleMouseUp}
-      onMouseLeave={() => setDrawingLine(null)}
-      className={`relative w-full h-[calc(100vh-14.5rem)] min-h-[430px] max-h-[650px] bg-[#05080E] rounded-2xl overflow-hidden border shadow-2xl transition-all duration-200 select-none ${
-        ctrActive ? "cursor-crosshair" : "cursor-default"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={() => setDrawingLine(null)}
+      className={`relative w-full h-[46vh] min-h-[290px] max-h-[400px] lg:h-[calc(100vh-14.5rem)] lg:min-h-[430px] lg:max-h-[650px] bg-[#05080E] rounded-2xl overflow-hidden border shadow-2xl transition-all duration-200 select-none ${
+        ctrActive ? "cursor-crosshair touch-none" : "cursor-default"
       } ${isRejected ? "border-rose-600 ring-2 ring-rose-600/40" : "border-[#1C2937]"}`}
     >
       {original ? (
@@ -347,10 +351,10 @@ export default function HeatmapViewer({
       {/* Slim Floating Bottom Pill Bar on Canvas */}
       {original && (
         <div
-          onMouseDown={(e) => e.stopPropagation()}
-          onMouseMove={(e) => e.stopPropagation()}
-          onMouseUp={(e) => e.stopPropagation()}
-          className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 rounded-full border border-[#1C2937] bg-[#070B12]/85 px-2.5 py-1 backdrop-blur-md shadow-xl z-30 pointer-events-auto"
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerMove={(e) => e.stopPropagation()}
+          onPointerUp={(e) => e.stopPropagation()}
+          className="absolute bottom-2.5 left-1/2 -translate-x-1/2 max-w-[calc(100%-1rem)] flex flex-wrap items-center justify-center gap-1 rounded-2xl sm:rounded-full border border-[#1C2937] bg-[#070B12]/88 px-2 py-1 backdrop-blur-md shadow-xl z-30 pointer-events-auto"
         >
           {(["both", "heatmap", "contour", "raw"] as const).map((m) => (
             <button

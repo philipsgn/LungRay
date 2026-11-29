@@ -399,3 +399,14 @@ test("Structured RAG answer parser separates safety context from chunk extracts"
   assert.equal(plain.extracts.length, 0);
   assert.equal(plain.trailingText, "No curated thoracic evidence matched.");
 });
+
+test("Mobile PWA manifest and touch-enabled CTR pointer handlers exist", () => {
+  const manifest = require("../app/manifest.ts").default();
+  assert.equal(manifest.display, "standalone");
+  assert.equal(manifest.short_name, "LungRay");
+  const viewerSrc = fs.readFileSync(require.resolve("../app/components/HeatmapViewer.tsx"), "utf8");
+  assert.match(viewerSrc, /onPointerDown=\{handlePointerDown\}/);
+  assert.match(viewerSrc, /touch-none/);
+  const pageSrc = fs.readFileSync(require.resolve("../app/page.tsx"), "utf8");
+  assert.match(pageSrc, /aria-label="Mobile Navigation"/);
+});

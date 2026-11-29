@@ -188,20 +188,20 @@ export default function UploadDropzone({
 
       {/* STATE A: A SCAN IS LOADED -> Unified 1-Line Study Action Strip */}
       {hasFile ? (
-        <div className="bg-[#0B121C] border border-[#1C2937] rounded-2xl p-2 px-3.5 flex flex-wrap items-center justify-between gap-2.5 shadow-md">
+        <div className="bg-[#0B121C] border border-[#1C2937] rounded-2xl p-2 px-3 sm:px-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 shadow-md">
           {/* Active File Info */}
           <div className="flex items-center gap-2 text-xs min-w-0">
             <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#0A7A74]/20 border border-[#3FD0C4]/40 text-[#3FD0C4] font-medium font-mono shrink-0">
               <FileCheck className="w-3.5 h-3.5" />
-              <span>Active Scan</span>
+              <span>Scan</span>
             </span>
-            <span className="text-[#E6EDF4] font-mono truncate max-w-[200px] sm:max-w-[300px]">
+            <span className="text-[#E6EDF4] font-mono truncate min-w-0 flex-1">
               {activeFileName ?? "Radiograph active"}
             </span>
           </div>
 
           {/* Unified Action Strip: Change, Presets, and Primary Analyze Action */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             {loadingPreset && (
               <span className="text-[11px] text-[#3FD0C4] flex items-center gap-1 animate-pulse mr-1 font-mono">
                 <Sparkles className="w-3 h-3 text-[#3FD0C4]" />
@@ -242,7 +242,7 @@ export default function UploadDropzone({
               </button>
 
               {showPresetsMenu && (
-                <div className="absolute right-0 top-full mt-2 w-80 bg-[#0D1520] border border-[#1C2937] rounded-xl p-2.5 shadow-2xl z-50 animate-in fade-in slide-in-from-top-1">
+                <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 w-[min(20rem,calc(100vw-2rem))] bg-[#0D1520] border border-[#1C2937] rounded-xl p-2.5 shadow-2xl z-50 animate-in fade-in slide-in-from-top-1">
                   <div className="text-[10px] text-[#8C9DB0] font-semibold uppercase tracking-wider pb-2 mb-2 border-b border-[#1C2937]">
                     Select Clinical Sample Case
                   </div>
