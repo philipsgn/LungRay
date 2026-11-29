@@ -1,10 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, Search, Sparkles, ExternalLink, ShieldAlert, CheckCircle2, GitBranch } from "lucide-react";
+import { BookOpen, Search, Sparkles, ExternalLink, ShieldAlert, CheckCircle2, GitBranch, ChevronDown, ChevronUp } from "lucide-react";
 import { PredictionResponse, RagQueryResponse } from "../types";
 import { queryClinicalRag } from "../lib/api";
-import { clinicalRagContextKey, ragVerificationLabel, ragSynthesisLabel } from "../lib/ragPresentation";
+import {
+  clinicalRagContextKey,
+  parseStructuredRagAnswer,
+  ragVerificationLabel,
+  ragSynthesisLabel,
+} from "../lib/ragPresentation";
 
 const QUICK_PROMPTS = [
   "What are the key imaging hallmarks?",
@@ -26,6 +31,8 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
   const [question, setQuestion] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showAllExtracts, setShowAllExtracts] = useState(false);
+  const [expandAllCards, setExpandAllCards] = useState(false);
   const generation = useRef(0);
   const sourceChecked = ragVerificationLabel(result) === "Source text checked";
   const safe =
@@ -38,6 +45,8 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
     setBusy(true);
     setError("");
     setResult(null);
+    setShowAllExtracts(false);
+    setExpandAllCards(false);
     try {
       const response = await queryClinicalRag({
         question: text,
@@ -182,9 +191,76 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
                     ))}
                   </div>
                 )}
-                <div className="p-3 rounded-lg bg-[#111C2B]/80 border border-[#1C2937] text-xs text-[#E6EDF4] leading-relaxed">
-                  {result?.answer}
-                </div>
+                {(() => {
+                  const parsed = parseStructuredRagAnswer(result?.answer);
+                  const visibleExtracts = showAllExtracts
+                    ? parsed.extracts
+                    : parsed.extracts.slice(0, 4);
+                  const hiddenCount = parsed.extracts.length - visibleExtracts.length;
+
+                  if (parsed.extracts.length === 0) {
+                    return (
+                      <div className="p-3 rounded-lg bg-[#111C2B]/80 border border-[#1C2937] text-xs text-[#E6EDF4] leading-relaxed">
+                        {parsed.trailingText || result?.answer}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="space-y-2.5">
+                      {parsed.safetyContext && (
+                        <div
+                          className={`rounded-lg border px-3 py-2 text-[11px] leading-relaxed ${
+                            parsed.hasLowLungEnergy
+                              ? "border-amber-800/70 bg-amber-950/30 text-amber-200"
+                              : "border-[#1C2937] bg-[#111C2B]/60 text-[#8C9DB0]"
+                          }`}
+                        >
+                          {parsed.safetyContext}
+                        </div>
+                      )}
+
+                      <ul className="space-y-2">
+                        {visibleExtracts.map((item) => (
+                          <li
+                            key={item.chunkId}
+                            className="rounded-lg border border-[#1C2937] bg-[#111C2B]/80 px-3 py-2.5 space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold text-[#3FD0C4]">
+                                {item.label}
+                              </span>
+                              <span className="font-mono text-[10px] text-[#8C9DB0] bg-[#070B12] border border-[#1C2937] px-1.5 py-0.5 rounded">
+                                [{item.chunkId}]
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#E6EDF4] leading-relaxed">{item.body}</p>
+                          </li>
+                        ))}
+                      </ul>
+
+                      {parsed.extracts.length > 4 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllExtracts((prev) => !prev)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#1C2937] bg-[#111C2B] px-3 py-1.5 text-[11px] font-medium text-[#3FD0C4] hover:border-[#3FD0C4] transition"
+                        >
+                          {showAllExtracts ? (
+                            <>
+                              <ChevronUp className="w-3.5 h-3.5" />
+                              <span>Show top 4 only</span>
+                            </>
+                          ) : (
+                            <>
+                              <ChevronDown className="w-3.5 h-3.5" />
+                              <span>Show {hiddenCount} more evidence extracts ({parsed.extracts.length} total)</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
               </>
             )}
           </div>
@@ -192,11 +268,22 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
           {/* Retrieved Disease Knowledge Cards */}
           {result?.retrieved_cards && result.retrieved_cards.length > 0 && (
             <div className="space-y-2 pt-1">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-[#8C9DB0]">
-                Curated Reference Cards ({result.retrieved_cards.length}):
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[#8C9DB0]">
+                  Curated Reference Cards ({result.retrieved_cards.length}):
+                </span>
+                {result.retrieved_cards.length > 4 && (
+                  <button
+                    type="button"
+                    onClick={() => setExpandAllCards((prev) => !prev)}
+                    className="text-[10px] font-mono text-[#3FD0C4] hover:underline"
+                  >
+                    {expandAllCards ? "Collapse Cards" : "Expand All Cards"}
+                  </button>
+                )}
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {result.retrieved_cards.map((card) => {
+                {result.retrieved_cards.map((card, idx) => {
                   const cardChunks = (result.retrieval_chunks ?? []).filter(
                     (ch) => ch.disease === card.disease
                   );
@@ -204,10 +291,11 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
                     (best, ch) => Math.max(best, ch.relevance_score),
                     0
                   );
+                  const defaultOpen = expandAllCards || (result.retrieved_cards.length <= 4 && idx < 4);
                   return (
                   <details
-                    key={card.disease}
-                    open
+                    key={`${card.disease}-${expandAllCards ? "all" : "auto"}`}
+                    open={defaultOpen}
                     className="rounded-xl border border-[#1C2937] bg-[#111C2B]/60 p-3.5 space-y-2"
                   >
                     <summary className="cursor-pointer text-xs font-bold text-[#E6EDF4] flex items-center justify-between gap-2">

@@ -379,3 +379,23 @@ test("Findings count uses backend calibrated thresholds and zeros on REJECT", ()
   assert.equal(resolveDiseaseThreshold(legacy, "Cardiomegaly", fallback), 0.485);
   assert.equal(countDetectedFindings(legacy, fallback), 2);
 });
+
+test("Structured RAG answer parser separates safety context from chunk extracts", () => {
+  const raw =
+    "Structured clinical reference only. In-lung Grad-CAM energy: 41.9% (rounded). Below 80% (< 80%): inspect for shortcut artifacts. Caller-supplied anatomical regions: Bilateral lung parenchyma. Cardiomegaly imaging hallmarks: Cardiac enlargement. [cardiomegaly_hallmarks] Effusion imaging hallmarks: Blunting of sulcus. [effusion_hallmarks]";
+  const parsed = ragPresentation.parseStructuredRagAnswer(raw);
+  assert.equal(parsed.hasLowLungEnergy, true);
+  assert.match(parsed.safetyContext, /Caller-supplied anatomical regions/);
+  assert.doesNotMatch(parsed.safetyContext, /Cardiomegaly imaging hallmarks/);
+  assert.equal(parsed.extracts.length, 2);
+  assert.deepEqual(parsed.extracts[0], {
+    label: "Cardiomegaly imaging hallmarks",
+    body: "Cardiac enlargement.",
+    chunkId: "cardiomegaly_hallmarks",
+  });
+  assert.equal(parsed.extracts[1].chunkId, "effusion_hallmarks");
+
+  const plain = ragPresentation.parseStructuredRagAnswer("No curated thoracic evidence matched.");
+  assert.equal(plain.extracts.length, 0);
+  assert.equal(plain.trailingText, "No curated thoracic evidence matched.");
+});
