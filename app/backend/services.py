@@ -186,12 +186,12 @@ class LungRayService:
         """Reject only obvious blank or unstructured-noise inputs before inference."""
         image = np.asarray(image_np)
         if image.size == 0 or not np.isfinite(image).all():
-            return ["Ảnh đầu vào rỗng hoặc chứa giá trị không hữu hạn."]
+            return ["Input image is empty or contains non-finite pixel values."]
         gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY) if image.ndim == 3 else image
         gray = gray.astype(np.float32)
         contrast = float(gray.std())
         if contrast < 2.0:
-            return ["Ảnh gần như đơn sắc, không đủ tương phản để phân tích an toàn."]
+            return ["Input image is near-uniform and lacks sufficient contrast for safe diagnostic analysis."]
         if gray.shape[0] > 1 and gray.shape[1] > 1:
             adjacent_difference = 0.5 * (
                 float(np.abs(np.diff(gray, axis=0)).mean())
@@ -200,8 +200,8 @@ class LungRayService:
             normalized_high_frequency = adjacent_difference / max(contrast, 1e-6)
             if normalized_high_frequency > 1.05:
                 return [
-                    "Ảnh có biến thiên tần số cao tương thích với nhiễu ngẫu nhiên; "
-                    "cần xác nhận phim X-quang gốc trước khi phân tích."
+                    "High-frequency pixel variance consistent with synthetic noise; "
+                    "verify original diagnostic chest radiograph before analysis."
                 ]
         return []
 
@@ -1058,7 +1058,7 @@ class LungRayService:
         # Generate lung mask from segmenter directly on native image
         mask_source = "morphology"
         mask_warning = (
-            "Đang dùng mặt nạ hình thái xấp xỉ. Tỷ lệ năng lượng trong phổi chỉ để tham khảo, chưa được xác thực."
+            "Using approximate morphological lung mask; reported in-lung energy ratio is advisory and unverified."
         )
         if self.dense_unet is not None:
             try:
@@ -1070,8 +1070,8 @@ class LungRayService:
                 lung_mask = self.segmenter._morphology_predict_mask(image_np)
                 mask_source = "morphology_fallback"
                 mask_warning = (
-                    "Không thể tạo mặt nạ Dense-UNet; đang dùng mặt nạ hình thái xấp xỉ. "
-                    "Tỷ lệ năng lượng trong phổi chỉ để tham khảo, chưa được xác thực."
+                    "Dense-UNet mask unavailable; using approximate morphological fallback. "
+                    "In-lung energy ratio is advisory and unverified."
                 )
         else:
             lung_mask = self.segmenter._morphology_predict_mask(image_np)
@@ -1089,8 +1089,8 @@ class LungRayService:
             lung_mask = self.segmenter._morphology_predict_mask(image_np)
             mask_source = "morphology_fallback"
             mask_warning = (
-                "Mặt nạ Dense-UNet không hợp lệ; đang dùng mặt nạ hình thái xấp xỉ. "
-                "Tỷ lệ năng lượng trong phổi chỉ để tham khảo, chưa được xác thực."
+                "Dense-UNet mask out of valid anatomical bounds; using approximate morphological fallback. "
+                "In-lung energy ratio is advisory and unverified."
             )
 
         # Build anatomical ROI mask at native resolution

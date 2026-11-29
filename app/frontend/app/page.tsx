@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
-import AlphaSlider from "./components/AlphaSlider";
 import DiagnosisDashboard, { NIH_14_DISEASES, NIH_THRESHOLDS } from "./components/DiagnosisDashboard";
 import HeatmapViewer from "./components/HeatmapViewer";
+import ViewportControlDock, { ViewMode, WL_PRESETS, WindowPreset } from "./components/ViewportControlDock";
 import PacsHeader from "./components/PacsHeader";
 import UploadDropzone from "./components/UploadDropzone";
 import ClinicalRagAssistant from "./components/ClinicalRagAssistant";
@@ -26,8 +26,6 @@ import {
   FileText,
   BookOpen,
   ArrowRight,
-  ShieldCheck,
-  ShieldAlert,
   Printer,
   Sparkles,
   CheckCircle2,
@@ -71,6 +69,32 @@ export default function Home() {
   const [contourHasAlpha, setContourHasAlpha] = useState(false);
   const [noActivation, setNoActivation] = useState(false);
   const [maskWarning, setMaskWarning] = useState("");
+
+  // Synchronized 2027 PACS Viewport Controls
+  const [viewMode, setViewMode] = useState<ViewMode>("both");
+  const [splitView, setSplitView] = useState(false);
+  const [inverted, setInverted] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [wlPreset, setWlPreset] = useState<WindowPreset>("default");
+  const [brightness, setBrightness] = useState<number>(WL_PRESETS.default.brightness);
+  const [contrast, setContrast] = useState<number>(WL_PRESETS.default.contrast);
+  const [ctrActive, setCtrActive] = useState(false);
+  const [resetSignal, setResetSignal] = useState(0);
+
+  const handleWlPresetChange = (preset: WindowPreset) => {
+    setWlPreset(preset);
+    setBrightness(WL_PRESETS[preset].brightness);
+    setContrast(WL_PRESETS[preset].contrast);
+  };
+
+  const handleResetViewport = () => {
+    setInverted(false);
+    setZoom(1);
+    handleWlPresetChange("default");
+    setSplitView(false);
+    setCtrActive(false);
+    setResetSignal((n) => n + 1);
+  };
 
   // Session Scan History & Physician Sign-Off
   const [scanHistory, setScanHistory] = useState<ScanHistoryItem[]>([]);
@@ -282,7 +306,7 @@ export default function Home() {
     setSelectedClass(item.selectedClass);
     setSelectedDiseaseName(item.selectedDiseaseName);
     setSignedOffAt(item.signedOffAt);
-    setCustomImpression(item.customImpression ?? item.prediction.report?.impression ?? "");
+    setCustomImpression((item.customImpression ?? item.prediction.report?.impression ?? "").replace(/<[^>]*>/g, ""));
     setError(null);
     setNoActivation(item.noActivation ?? false);
     setMaskWarning(item.maskWarning ?? "Historical mask provenance unavailable; audit is unverified.");
@@ -336,7 +360,7 @@ export default function Home() {
       const predResult = await predictImage(selectedFile, selectedModel, failsafeEnabled, ttaEnabled);
       if (currentCase !== caseVersion.current) return;
       setPrediction(predResult);
-      setCustomImpression(predResult.report?.impression ?? "");
+      setCustomImpression((predResult.report?.impression ?? "").replace(/<[^>]*>/g, ""));
       setAudit(null);
 
       if (predResult.inference_source === "unavailable") {
@@ -637,246 +661,116 @@ export default function Home() {
         )}
 
         {/* ========================================================================= */}
-        {/* TAB 1: VIEWPORT & INSPECTION                                              */}
+        {/* TAB 1: VIEWPORT & INSPECTION (2027 ZERO-SCROLL SIDE-BY-SIDE DOCK)         */}
         {/* ========================================================================= */}
         {activeTab === "viewport" && (
-          <div className="space-y-4 animate-in fade-in duration-200">
-            {/* Ingestion & Sample Bar */}
+          <div className="space-y-3 animate-in fade-in duration-200">
+            {/* Unified Study Bar + Primary Analyze Action */}
             <UploadDropzone
               onFileSelect={handleFileSelect}
               disabled={loading || isExplaining}
               hasFile={Boolean(file)}
               activeFileName={file?.name}
-            />
-
-            {/* Run Analysis Action Button Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0D1520] border border-[#1C2937] rounded-xl p-3 px-4 shadow-md">
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={handleAnalyze}
-                  disabled={!file || loading || isExplaining}
-                  className="rounded-xl bg-[#0A7A74] hover:bg-[#0A7A74]/80 border border-[#3FD0C4]/60 px-6 py-2.5 text-white font-semibold text-xs tracking-wider uppercase transition-all shadow-md shadow-[#3FD0C4]/20 disabled:opacity-40 disabled:pointer-events-none flex items-center gap-2"
-                >
-                  {loading ? (
-                    <>
-                      <Sparkles className="w-4 h-4 animate-spin text-[#3FD0C4]" />
-                      <span>Analyzing Radiograph...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Monitor className="w-4 h-4 text-[#3FD0C4]" />
-                      <span>Run Multi-Task AI Analysis</span>
-                    </>
-                  )}
-                </button>
-
-                {file && !prediction && !loading && (
-                  <span className="text-xs text-[#8C9DB0]">
-                    Ready to evaluate across 16 clinical conditions.
-                  </span>
-                )}
-              </div>
-
-              {prediction && (
+              actionSlot={
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setActiveTab("findings")}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#111C2B] border border-[#1C2937] hover:border-[#3FD0C4] text-xs font-medium text-[#3FD0C4] transition"
+                    onClick={handleAnalyze}
+                    disabled={!file || loading || isExplaining}
+                    className="rounded-lg bg-[#0A7A74] hover:bg-[#0A7A74]/85 border border-[#3FD0C4]/60 px-4 py-1.5 text-white font-semibold text-xs tracking-wider uppercase transition-all shadow-md shadow-[#3FD0C4]/20 disabled:opacity-40 disabled:pointer-events-none flex items-center gap-1.5"
                   >
-                    <span>View All Findings ({findingsCount})</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    {loading ? (
+                      <>
+                        <Sparkles className="w-3.5 h-3.5 animate-spin text-[#3FD0C4]" />
+                        <span>Analyzing...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Monitor className="w-3.5 h-3.5 text-[#3FD0C4]" />
+                        <span>Run AI Analysis</span>
+                      </>
+                    )}
                   </button>
-                </div>
-              )}
-            </div>
 
-            {/* Viewport Grid Layout: Main Canvas on Left, Target Selectors on Right */}
-            <div className="grid gap-5 lg:grid-cols-[3fr_2fr]">
-              <div className="space-y-3">
-                {/* High-Resolution Viewport Canvas */}
-                <HeatmapViewer
-                  key={previewUrl}
-                  isUnavailable={prediction?.inference_source === "unavailable"}
-                  original={previewUrl}
-                  heatmap={heatmapUrl}
-                  heatmapHasAlpha={heatmapHasAlpha}
-                  contour={contourUrl}
-                  contourHasAlpha={contourHasAlpha}
-                  alpha={alpha}
-                  diseaseName={selectedDiseaseName}
-                  isGrounded={clinicalGrounding}
-                  inLungRatio={maskWarning ? null : (inLungRatio ?? audit?.in_lung_energy_ratio ?? null)}
-                  isExplaining={isExplaining || loading}
-                  isRejected={prediction?.safety?.decision === "REJECT"}
-                />
-
-                {/* Heatmap Guidance Banners */}
-                {noActivation && (
-                  <div role="status" className="rounded-lg border border-amber-800/80 bg-amber-950/40 p-3 text-xs text-amber-200">
-                    No focal activation detected for {selectedDiseaseName}. You may switch to Unmasked frame mode to check wider regions.
-                  </div>
-                )}
-                {maskWarning && (
-                  <div role="status" className="rounded-lg border border-amber-800/80 bg-amber-950/40 p-3 text-xs text-amber-200">
-                    {maskWarning}{inLungRatio !== null && ` Estimated ratio: ${(inLungRatio * 100).toFixed(1)}%.`}
-                  </div>
-                )}
-
-                {/* Opacity Slider & Anatomical Filter Toggle */}
-                {file && (
-                  <div className="space-y-2.5">
-                    <AlphaSlider value={alpha} onChange={setAlpha} />
-
-                    <div className="bg-[#0D1520] border border-[#1C2937] rounded-xl p-2.5 px-3.5 flex flex-wrap items-center justify-between gap-3 shadow-md">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-[#8C9DB0] uppercase font-semibold">
-                          Anatomical Grounding:
-                        </span>
-                        <div className="inline-flex rounded-lg border border-[#1C2937] bg-[#111C2B] p-0.5">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleGrounding(true)}
-                            disabled={isExplaining || loading}
-                            className={`inline-flex items-center gap-1 px-3 py-1 rounded text-xs font-semibold transition-all ${
-                              clinicalGrounding
-                                ? "bg-[#0A7A74] text-white shadow-sm"
-                                : "text-[#8C9DB0] hover:text-[#E6EDF4]"
-                            }`}
-                          >
-                            <ShieldCheck className="w-3.5 h-3.5 text-[#3FD0C4]" />
-                            <span>Masked Lung Field</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleGrounding(false)}
-                            disabled={isExplaining || loading}
-                            className={`inline-flex items-center gap-1 px-3 py-1 rounded text-xs font-semibold transition-all ${
-                              !clinicalGrounding
-                                ? "bg-[#0A7A74] text-white shadow-sm"
-                                : "text-[#8C9DB0] hover:text-[#E6EDF4]"
-                            }`}
-                          >
-                            <ShieldAlert className="w-3.5 h-3.5 text-[#8C9DB0]" />
-                            <span>Unmasked Full Frame</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      <span className="text-[10px] text-[#566475] hidden sm:inline">
-                        Filters hospital text markers &amp; machine borders
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Right Column: Quick Target Pathology Chips & Scan Insights */}
-              <div className="space-y-4">
-                {/* Quick Target Pathology Selector */}
-                <div className="bg-[#0D1520] border border-[#1C2937] rounded-xl p-4 shadow-md space-y-3">
-                  <div className="flex items-center justify-between pb-2 border-b border-[#1C2937]">
-                    <div>
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#E6EDF4]">
-                        Quick Pathology Selector
-                      </h3>
-                      <p className="text-[10px] text-[#8C9DB0]">
-                        Click any condition to immediately inspect its Grad-CAM localization
-                      </p>
-                    </div>
-                    <span className="text-[10px] font-mono text-[#3FD0C4]">
-                      16 Conditions
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5 max-h-[380px] overflow-y-auto pr-1">
-                    {/* Specialized Screenings */}
+                  {prediction && (
                     <button
                       type="button"
-                      onClick={() => handleSelectPathology("head_b", 0, "Tuberculosis")}
-                      disabled={!prediction || isExplaining}
-                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all ${
-                        selectedHead === "head_b"
-                          ? "bg-[#0A7A74] text-white border-[#3FD0C4] shadow-sm shadow-[#3FD0C4]/20"
-                          : prediction?.head_b_tb_screening?.is_positive
-                          ? "bg-amber-950/60 text-amber-300 border-amber-700"
-                          : "bg-[#111C2B] text-[#8C9DB0] border-[#1C2937] hover:text-[#E6EDF4]"
-                      } disabled:opacity-40`}
+                      onClick={() => setActiveTab("findings")}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#111C2B] border border-[#1C2937] hover:border-[#3FD0C4] text-xs font-medium text-[#3FD0C4] transition"
                     >
-                      Tuberculosis (TB)
+                      <span>Findings ({findingsCount})</span>
+                      <ArrowRight className="w-3 h-3" />
                     </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleSelectPathology("head_c", 0, "COVID-19")}
-                      disabled={!prediction || isExplaining}
-                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all ${
-                        selectedHead === "head_c"
-                          ? "bg-[#0A7A74] text-white border-[#3FD0C4] shadow-sm shadow-[#3FD0C4]/20"
-                          : prediction?.head_c_covidx?.is_positive
-                          ? "bg-rose-950/60 text-rose-300 border-rose-700"
-                          : "bg-[#111C2B] text-[#8C9DB0] border-[#1C2937] hover:text-[#E6EDF4]"
-                      } disabled:opacity-40`}
-                    >
-                      COVID-19 Triage
-                    </button>
-
-                    {/* 14 Thoracic Conditions */}
-                    {NIH_14_DISEASES.map((d, idx) => {
-                      const isSelected = selectedHead === "head_a" && selectedClass === idx;
-                      const prob = prediction?.head_a_prediction?.[d.id] ?? 0;
-                      const isPos = Boolean(prediction && prob >= (NIH_THRESHOLDS[d.id] ?? 0.35));
-
-                      return (
-                        <button
-                          key={d.id}
-                          type="button"
-                          onClick={() => handleSelectPathology("head_a", idx, d.id)}
-                          disabled={!prediction || isExplaining}
-                          className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all flex items-center gap-1.5 ${
-                            isSelected
-                              ? "bg-[#0A7A74] text-white border-[#3FD0C4] shadow-sm shadow-[#3FD0C4]/20"
-                              : isPos
-                              ? "bg-[#111C2B] text-[#3FD0C4] border-[#3FD0C4]/60"
-                              : "bg-[#111C2B] text-[#8C9DB0] border-[#1C2937] hover:text-[#E6EDF4]"
-                          } disabled:opacity-40`}
-                        >
-                          <span>{d.name}</span>
-                          {prediction && (
-                            <span className="font-mono text-[10px] opacity-75">
-                              {(prob * 100).toFixed(0)}%
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  )}
                 </div>
+              }
+            />
 
-                {/* Scan Status Summary Card */}
-                {prediction && (
-                  <div className="bg-[#0D1520] border border-[#1C2937] rounded-xl p-4 shadow-md space-y-2.5 text-xs">
-                    <h4 className="font-bold uppercase tracking-wider text-[#E6EDF4] text-xs">
-                      Scan Evaluation Overview
-                    </h4>
-                    <div className="grid grid-cols-2 gap-2 text-xs font-mono">
-                      <div className="p-2.5 rounded-lg bg-[#111C2B] border border-[#1C2937]">
-                        <span className="text-[#8C9DB0] block text-[10px]">INFERENCE LATENCY</span>
-                        <span className="text-[#E6EDF4] font-bold">
-                          {prediction.inference_time_ms.toFixed(0)} ms
-                        </span>
-                      </div>
-                      <div className="p-2.5 rounded-lg bg-[#111C2B] border border-[#1C2937]">
-                        <span className="text-[#8C9DB0] block text-[10px]">TOTAL DETECTIONS</span>
-                        <span className="text-[#3FD0C4] font-bold">
-                          {findingsCount} Conditions
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
+            {/* Side-by-Side Zero-Scroll Grid: Fit-to-Screen X-Ray Canvas + Right Control Dock */}
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(350px,1fr)] items-start">
+              <HeatmapViewer
+                key={previewUrl}
+                isUnavailable={prediction?.inference_source === "unavailable"}
+                original={previewUrl}
+                heatmap={heatmapUrl}
+                heatmapHasAlpha={heatmapHasAlpha}
+                contour={contourUrl}
+                contourHasAlpha={contourHasAlpha}
+                alpha={alpha}
+                diseaseName={selectedDiseaseName}
+                isGrounded={clinicalGrounding}
+                inLungRatio={maskWarning ? null : (inLungRatio ?? audit?.in_lung_energy_ratio ?? null)}
+                isExplaining={isExplaining || loading}
+                isRejected={prediction?.safety?.decision === "REJECT"}
+                viewMode={viewMode}
+                onViewModeChange={setViewMode}
+                splitView={splitView}
+                onSplitViewChange={setSplitView}
+                inverted={inverted}
+                zoom={zoom}
+                brightness={brightness}
+                contrast={contrast}
+                ctrActive={ctrActive}
+                onCtrToggle={() => setCtrActive((v) => !v)}
+                resetSignal={resetSignal}
+                onResetViewport={handleResetViewport}
+              />
+
+              <ViewportControlDock
+                hasFile={Boolean(file)}
+                prediction={prediction}
+                loading={loading}
+                isExplaining={isExplaining}
+                findingsCount={findingsCount}
+                selectedHead={selectedHead}
+                selectedClass={selectedClass}
+                selectedDiseaseName={selectedDiseaseName}
+                onSelectPathology={handleSelectPathology}
+                alpha={alpha}
+                onAlphaChange={setAlpha}
+                clinicalGrounding={clinicalGrounding}
+                onToggleGrounding={handleToggleGrounding}
+                viewMode={viewMode}
+                onViewModeChange={setViewMode}
+                splitView={splitView}
+                onSplitViewChange={setSplitView}
+                wlPreset={wlPreset}
+                onWlPresetChange={handleWlPresetChange}
+                brightness={brightness}
+                onBrightnessChange={setBrightness}
+                contrast={contrast}
+                onContrastChange={setContrast}
+                inverted={inverted}
+                onInvertedChange={setInverted}
+                zoom={zoom}
+                onZoomChange={setZoom}
+                ctrActive={ctrActive}
+                onCtrToggle={() => setCtrActive((v) => !v)}
+                onResetViewport={handleResetViewport}
+                maskWarning={maskWarning}
+                inLungRatio={inLungRatio ?? audit?.in_lung_energy_ratio ?? null}
+                noActivation={noActivation}
+              />
             </div>
           </div>
         )}

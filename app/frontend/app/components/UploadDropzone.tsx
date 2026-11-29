@@ -24,6 +24,7 @@ interface UploadDropzoneProps {
   disabled?: boolean;
   hasFile?: boolean;
   activeFileName?: string;
+  actionSlot?: React.ReactNode;
 }
 
 const PRESETS = [
@@ -62,6 +63,7 @@ export default function UploadDropzone({
   disabled = false,
   hasFile = false,
   activeFileName,
+  actionSlot,
 }: UploadDropzoneProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [showPresetsMenu, setShowPresetsMenu] = useState(false);
@@ -184,37 +186,36 @@ export default function UploadDropzone({
         </div>
       )}
 
-      {/* STATE A: A SCAN IS LOADED -> Minimalist 1-Line Status Bar */}
+      {/* STATE A: A SCAN IS LOADED -> Unified 1-Line Study Action Strip */}
       {hasFile ? (
-        <div className="bg-[#0D1520] border border-[#1C2937] rounded-xl p-2 px-4 flex flex-wrap items-center justify-between gap-2.5 shadow-md">
+        <div className="bg-[#0B121C] border border-[#1C2937] rounded-2xl p-2 px-3.5 flex flex-wrap items-center justify-between gap-2.5 shadow-md">
           {/* Active File Info */}
-          <div className="flex items-center gap-2 text-xs">
-            <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#0A7A74]/20 border border-[#3FD0C4]/40 text-[#3FD0C4] font-medium font-mono">
+          <div className="flex items-center gap-2 text-xs min-w-0">
+            <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#0A7A74]/20 border border-[#3FD0C4]/40 text-[#3FD0C4] font-medium font-mono shrink-0">
               <FileCheck className="w-3.5 h-3.5" />
-              <span>Loaded Scan</span>
+              <span>Active Scan</span>
             </span>
-            <span className="text-[#E6EDF4] font-mono truncate max-w-[280px] sm:max-w-[400px]">
+            <span className="text-[#E6EDF4] font-mono truncate max-w-[200px] sm:max-w-[300px]">
               {activeFileName ?? "Radiograph active"}
             </span>
           </div>
 
-          {/* Quick Actions: Change File or Switch Preset */}
-          <div className="flex items-center gap-2">
+          {/* Unified Action Strip: Change, Presets, and Primary Analyze Action */}
+          <div className="flex flex-wrap items-center gap-2">
             {loadingPreset && (
               <span className="text-[11px] text-[#3FD0C4] flex items-center gap-1 animate-pulse mr-1 font-mono">
                 <Sparkles className="w-3 h-3 text-[#3FD0C4]" />
-                Switching case...
+                Loading...
               </span>
             )}
 
-            {/* Change Scan Button */}
             <label
-              className={`inline-flex items-center gap-1.5 cursor-pointer rounded-lg bg-[#111C2B] border border-[#1C2937] px-2.5 py-1 text-xs font-medium text-[#8C9DB0] hover:text-[#E6EDF4] hover:border-slate-600 transition shadow-sm ${
+              className={`inline-flex items-center gap-1.5 cursor-pointer rounded-lg bg-[#111C2B] border border-[#1C2937] px-2.5 py-1.5 text-xs font-medium text-[#8C9DB0] hover:text-[#E6EDF4] hover:border-slate-600 transition shadow-sm ${
                 disabled ? "opacity-50 pointer-events-none" : ""
               }`}
             >
               <FolderOpen className="w-3.5 h-3.5" />
-              <span>Change Scan</span>
+              <span>Change</span>
               <input
                 type="file"
                 accept=".png,.jpg,.jpeg,.dcm,image/png,image/jpeg,image/jpg"
@@ -224,16 +225,15 @@ export default function UploadDropzone({
               />
             </label>
 
-            {/* Presets Dropdown */}
             <div className="relative" ref={presetsMenuRef}>
               <button
                 type="button"
                 onClick={() => setShowPresetsMenu((prev) => !prev)}
                 disabled={disabled || Boolean(loadingPreset)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#111C2B] border border-[#1C2937] px-2.5 py-1 text-xs font-medium text-[#8C9DB0] hover:text-[#E6EDF4] hover:border-slate-600 transition disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#111C2B] border border-[#1C2937] px-2.5 py-1.5 text-xs font-medium text-[#8C9DB0] hover:text-[#E6EDF4] hover:border-slate-600 transition disabled:opacity-50"
               >
                 <Layers className="w-3.5 h-3.5" />
-                <span>Sample Cases</span>
+                <span>Samples</span>
                 <ChevronDown
                   className={`w-3 h-3 transition-transform ${
                     showPresetsMenu ? "rotate-180" : ""
@@ -241,7 +241,6 @@ export default function UploadDropzone({
                 />
               </button>
 
-              {/* Presets Dropdown Menu */}
               {showPresetsMenu && (
                 <div className="absolute right-0 top-full mt-2 w-80 bg-[#0D1520] border border-[#1C2937] rounded-xl p-2.5 shadow-2xl z-50 animate-in fade-in slide-in-from-top-1">
                   <div className="text-[10px] text-[#8C9DB0] font-semibold uppercase tracking-wider pb-2 mb-2 border-b border-[#1C2937]">
@@ -275,6 +274,8 @@ export default function UploadDropzone({
                 </div>
               )}
             </div>
+
+            {actionSlot}
           </div>
         </div>
       ) : (

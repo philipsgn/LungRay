@@ -88,9 +88,11 @@ def test_tier4_clinical_report_downgrades_unsupported_covid_suspicion() -> None:
     )
 
     assert report.is_blocked is False
-    assert any("cờ nghi ngờ lâm sàng đã được hạ" in finding for finding in report.findings)
+    assert any("clinical suspicion flag downgraded" in finding for finding in report.findings)
     assert any("<80%" in finding for finding in report.findings)
-    assert report.recommendations[0].startswith("Bác sĩ cần đối chiếu")
+    assert report.recommendations[0].startswith("Attending radiologist must review")
+    assert "<u>" not in report.impression
+    assert all("<u>" not in item for item in report.findings + report.recommendations)
 
 
 def test_tier5_checkpoint_registry_uses_current_artifacts() -> None:

@@ -116,26 +116,26 @@ class SafetyPolicy:
 
         if energy_score < self.energy_threshold:
             reasons.append(
-                f"Điểm số năng lượng thấp ({energy_score:.2f} < {self.energy_threshold:.2f}): "
-                "Hình ảnh có dấu hiệu ngoài phân phối chuẩn (Out-of-Distribution/CXR không chuẩn tư thế)."
+                f"Low Helmholtz energy score ({energy_score:.2f} < {self.energy_threshold:.2f}): "
+                "Input features deviate significantly from standard adult frontal CXR distribution (OOD or corrupted projection)."
             )
         elif energy_score > self.energy_upper_threshold:
             reasons.append(
-                f"Điểm số năng lượng bão hòa bất thường ({energy_score:.2f} > {self.energy_upper_threshold:.2f}): "
-                "Bão hòa đặc trưng cực hạn do lệch pha miền dữ liệu (Domain Shift / Phim nhi khoa hoặc cấu trúc ngoài phân phối người lớn)."
+                f"Abnormal energy saturation ({energy_score:.2f} > {self.energy_upper_threshold:.2f}): "
+                "Extreme activation saturation consistent with severe domain shift (pediatric or non-frontal anatomy)."
             )
 
         if entropy_score > self.entropy_threshold:
             reasons.append(
-                f"Độ hỗn loạn thông tin cao ({entropy_score:.2f} > {self.entropy_threshold:.2f}): "
-                "Mức độ bất định dự đoán vượt ngưỡng an toàn lâm sàng cho phép."
+                f"High predictive uncertainty ({entropy_score:.2f} > {self.entropy_threshold:.2f}): "
+                "Mean Shannon entropy exceeds the calibrated clinical safety limit."
             )
 
         if not failsafe_enabled:
             is_safe = True
             decision = "ACCEPT (Bypassed)"
             if reasons:
-                reasons = ["[Chế độ bỏ qua khóa an toàn] " + r for r in reasons]
+                reasons = ["[Safety Gate Bypassed] " + r for r in reasons]
         else:
             is_safe = len(reasons) == 0
             decision = "ACCEPT" if is_safe else "REJECT"

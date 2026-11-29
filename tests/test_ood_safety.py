@@ -107,7 +107,7 @@ def test_safety_policy_reject_low_energy():
     decision = policy.evaluate(energy_score=5.0, entropy_score=0.20)
     assert decision.decision == "REJECT"
     assert decision.is_safe is False
-    assert any("năng lượng thấp" in r for r in decision.rejection_reasons)
+    assert any("Low Helmholtz energy score" in r for r in decision.rejection_reasons)
 
 
 def test_safety_policy_reject_high_entropy():
@@ -116,7 +116,7 @@ def test_safety_policy_reject_high_entropy():
     decision = policy.evaluate(energy_score=12.0, entropy_score=0.55)
     assert decision.decision == "REJECT"
     assert decision.is_safe is False
-    assert any("hỗn loạn" in r for r in decision.rejection_reasons)
+    assert any("High predictive uncertainty" in r for r in decision.rejection_reasons)
 
 
 def test_safety_policy_reject_hyper_energy():
@@ -125,7 +125,7 @@ def test_safety_policy_reject_hyper_energy():
     decision = policy.evaluate(energy_score=33.97, entropy_score=0.26)
     assert decision.decision == "REJECT"
     assert decision.is_safe is False
-    assert any("bão hòa" in r for r in decision.rejection_reasons)
+    assert any("Abnormal energy saturation" in r for r in decision.rejection_reasons)
 
 
 def test_safety_policy_bypass_mode():
@@ -135,7 +135,7 @@ def test_safety_policy_bypass_mode():
     decision = policy.evaluate(energy_score=3.5, entropy_score=0.20, failsafe_enabled=False)
     assert decision.decision == "ACCEPT (Bypassed)"
     assert decision.is_safe is True
-    assert any("Chế độ bỏ qua" in r for r in decision.rejection_reasons)
+    assert any("Safety Gate Bypassed" in r for r in decision.rejection_reasons)
 
 
 def test_anatomical_zone_extraction():
@@ -144,19 +144,20 @@ def test_anatomical_zone_extraction():
     grid = np.zeros((512, 512), dtype=np.float32)
     grid[50, 50] = 1.0
     lateral, vertical = extract_anatomical_zone_from_heatmap(grid)
-    assert "phổi phải" in lateral.lower()
-    assert "đỉnh phổi" in vertical.lower()
+    assert "right hemithorax" in lateral.lower()
+    assert "upper lung zone" in vertical.lower()
 
     # Test Left Lung Lower Zone (peak in bottom-right: y=450, x=450)
     grid2 = np.zeros((512, 512), dtype=np.float32)
     grid2[450, 450] = 1.0
     lateral2, vertical2 = extract_anatomical_zone_from_heatmap(grid2)
-    assert "phổi trái" in lateral2.lower()
-    assert "đáy phổi" in vertical2.lower()
+    assert "left hemithorax" in lateral2.lower()
+    assert "lower zone" in vertical2.lower()
 
     # Test Empty Heatmap Fallback
     lat_empty, vert_empty = extract_anatomical_zone_from_heatmap(None)
-    assert "phế trường" in lat_empty.lower() or "nhu mô" in lat_empty.lower()
+    assert "lung parenchyma" in lat_empty.lower()
+    assert "pulmonary fields" in vert_empty.lower()
 
 
 def test_clinical_report_generator_normal():
@@ -169,7 +170,8 @@ def test_clinical_report_generator_normal():
     report = generator.generate(preds, threshs, safety_decision=decision)
     assert report.status == "GENERATED"
     assert report.is_blocked is False
-    assert "Chưa phát hiện tổn thương" in report.impression
+    assert "No acute parenchymal consolidation" in report.impression
+    assert "<u>" not in report.impression
 
 
 def test_clinical_report_generator_active_diseases():
@@ -193,12 +195,12 @@ def test_clinical_report_generator_rejection_lockout():
     generator = ClinicalReportGenerator()
     preds = {"Cardiomegaly": 0.85}
     threshs = {"Cardiomegaly": 0.35}
-    decision = SafetyDecision("REJECT", False, 4.0, 0.60, ["Ảnh dị vật ngoài lồng ngực"])
+    decision = SafetyDecision("REJECT", False, 4.0, 0.60, ["Extrathoracic radiopaque artifact"])
 
     report = generator.generate(preds, threshs, safety_decision=decision)
     assert report.status == "BLOCKED"
     assert report.is_blocked is True
-    assert "KHÓA AN TOÀN" in report.impression
+    assert "AUTOMATED REPORT LOCKED (FAIL-SAFE)" in report.impression
     assert len(report.icd10_codes) == 0
 
 
@@ -224,8 +226,9 @@ def test_smart_clinical_report_guardrail_shortcut_suppression():
         safety_decision=decision,
     )
     assert report.status == "GENERATED"
-    assert "DƯƠNG TÍNH GIẢ DO NHIỄU MÁY CHỤP / SHORTCUT" in report.impression
-    assert any("CẢNH BÁO AN TOÀN AI" in f for f in report.findings)
+    assert "SUSPECTED FALSE-POSITIVE / SHORTCUT ARTIFACT" in report.impression
+    assert any("CLINICAL SAFETY ALERT" in f for f in report.findings)
+    assert "<u>" not in report.impression
 
     # Test 2: In-lung ratio < 0.80 -> Suppress false positive even if one marker is borderline
     report_xai = generator.generate(
@@ -236,5 +239,6 @@ def test_smart_clinical_report_guardrail_shortcut_suppression():
         safety_decision=decision,
         in_lung_ratio=0.201,
     )
-    assert "DƯƠNG TÍNH GIẢ DO NHIỄU MÁY CHỤP / SHORTCUT" in report_xai.impression
+    assert "SUSPECTED FALSE-POSITIVE / SHORTCUT ARTIFACT" in report_xai.impression
     assert any("20.1%" in f for f in report_xai.findings)
+    assert "<u>" not in report_xai.impression
