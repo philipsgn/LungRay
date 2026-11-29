@@ -47,7 +47,7 @@ export async function checkBackendHealth(): Promise<HealthResponse> {
   const response = await fetchWithTimeout(`${API_BASE}/health`, {
     method: "GET",
     cache: "no-store",
-  }, 3000);
+  }, 10000);
   return handleResponse<HealthResponse>(response);
 }
 

@@ -24,7 +24,7 @@ from PIL import Image
 import httpx
 # Same Windows sandbox event-loop workaround as the existing API suite.
 if sys.platform == "win32":
-    import asyncio.proactor_events
+    import asyncio.proactor_events, asyncio.windows_events
     class DummySocket:
         def setblocking(self, *args): pass
         def send(self, *args): return 0
@@ -33,8 +33,10 @@ if sys.platform == "win32":
         def fileno(self): return -1
     def make_pipe(self):
         self._ssock = DummySocket(); self._csock = DummySocket(); self._internal_fds = 0
+    _orig_select = asyncio.windows_events.IocpProactor.select
     asyncio.proactor_events.BaseProactorEventLoop._make_self_pipe = make_pipe
     asyncio.proactor_events.BaseProactorEventLoop._loop_self_reading = lambda self, *args: None
+    asyncio.windows_events.IocpProactor.select = lambda self, timeout=None: _orig_select(self, 0.01 if timeout is None else min(timeout, 0.01))
 from app.backend.main import app, service
 assert set(service.models) == {"standard"}
 assert service.dense_unet is None

@@ -124,11 +124,35 @@ export default function Home() {
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
-  // Initial Backend Health Probe
+  // Initial Backend Health Probe (with cold-wake retry for serverless HF Space)
   useEffect(() => {
-    checkBackendHealth()
-      .then(async () => { setConnected(true); setAvailableModels((await getModels()).map(model => model.id)); })
-      .catch(() => setConnected(false));
+    let active = true;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    const probe = (allowRetry: boolean) => {
+      checkBackendHealth()
+        .then(async () => {
+          if (!active) return;
+          setConnected(true);
+          try {
+            const models = await getModels();
+            if (active) setAvailableModels(models.map(model => model.id));
+          } catch {
+            // Keep connected status even if optional model list lags on cold start
+          }
+        })
+        .catch(() => {
+          if (!active) return;
+          setConnected(false);
+          if (allowRetry) {
+            retryTimer = setTimeout(() => probe(false), 4000);
+          }
+        });
+    };
+    probe(true);
+    return () => {
+      active = false;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, []);
 
   // Positive findings count across all panels

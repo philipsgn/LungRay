@@ -79,7 +79,7 @@ class LungRayService:
             return
 
         self.serving_profile = os.getenv("LUNGRAY_SERVING_PROFILE", "auto")
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.device = self._resolve_device()
         self.version = "v7.0"
         self.img_size = 512
         self.thresholds = self._load_thresholds("configs/optimal_thresholds_20_11.json")
@@ -103,6 +103,18 @@ class LungRayService:
         self.safety_policy = SafetyPolicy()
         self.report_generator = ClinicalReportGenerator()
         self._initialized = True
+
+    @staticmethod
+    def _resolve_device() -> torch.device:
+        """Resolve inference device without invoking ZeroGPU CUDA hooks when CPU is requested."""
+        if os.getenv("LUNGRAY_FORCE_CPU", "0").strip().lower() in {"1", "true", "yes"}:
+            return torch.device("cpu")
+        requested = os.getenv("LUNGRAY_DEVICE", "auto").strip().lower()
+        if requested == "cpu":
+            return torch.device("cpu")
+        if requested == "cuda":
+            return torch.device("cuda")
+        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     def _load_dense_unet(self) -> DenseUNet | None:
         """

@@ -524,4 +524,39 @@ def test_hot_reload_endpoint(client: TestClient) -> None:
     assert "triple_consensus_ready" in payload
 
 
+def test_resolve_device_cpu_override_ignores_zerogpu_cuda(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setenv("LUNGRAY_DEVICE", "cpu")
+    monkeypatch.delenv("LUNGRAY_FORCE_CPU", raising=False)
+    assert LungRayService._resolve_device().type == "cpu"
+
+    monkeypatch.setenv("LUNGRAY_DEVICE", "auto")
+    monkeypatch.setenv("LUNGRAY_FORCE_CPU", "1")
+    assert LungRayService._resolve_device().type == "cpu"
+
+    monkeypatch.setenv("LUNGRAY_FORCE_CPU", "0")
+    assert LungRayService._resolve_device().type == "cuda"
+
+    run_api_text = (Path(__file__).resolve().parents[1] / "deploy" / "hf_gradio" / "run_api.py").read_text(encoding="utf-8")
+    assert 'LUNGRAY_DEVICE", "cpu"' in run_api_text
+
+
+def test_predict_endpoint_handles_concurrent_health_probe(client: TestClient) -> None:
+    async def check_concurrent() -> tuple[int, int]:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as async_client:
+            predict_task = asyncio.create_task(
+                async_client.post(
+                    "/api/v1/predict?tta_enabled=false",
+                    files={"file": ("cxr.png", _make_image_bytes(), "image/png")},
+                )
+            )
+            health_resp = await async_client.get("/health")
+            predict_resp = await predict_task
+            return health_resp.status_code, predict_resp.status_code
+
+    health_code, predict_code = asyncio.run(check_concurrent())
+    assert health_code == 200
+    assert predict_code == 200
+
+
 
