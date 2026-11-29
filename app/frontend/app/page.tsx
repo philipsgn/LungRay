@@ -10,6 +10,7 @@ import UploadDropzone from "./components/UploadDropzone";
 import ClinicalRagAssistant from "./components/ClinicalRagAssistant";
 import ScanHistoryDrawer, { ScanHistoryItem } from "./components/ScanHistoryDrawer";
 import { checkBackendHealth, explainImage, predictImage, getModels } from "./lib/api";
+import { countDetectedFindings, resolveDiseaseThreshold } from "./lib/pacsUtils";
 import {
   clearHistoryDb,
   deleteHistoryItemFromDb,
@@ -179,19 +180,11 @@ export default function Home() {
     };
   }, []);
 
-  // Positive findings count across all panels
-  const findingsCount = useMemo(() => {
-    if (!prediction || prediction.safety?.decision === "REJECT") return 0;
-    let count = 0;
-    if (prediction.head_b_tb_screening?.is_positive) count += 1;
-    if (prediction.head_c_covidx?.is_positive) count += 1;
-    if (prediction.head_a_prediction) {
-      Object.entries(prediction.head_a_prediction).forEach(([dis, prob]) => {
-        if (prob >= (NIH_THRESHOLDS[dis] ?? 0.35)) count += 1;
-      });
-    }
-    return count;
-  }, [prediction]);
+  // Positive findings count across all panels (Single Source of Truth with Backend thresholds)
+  const findingsCount = useMemo(
+    () => countDetectedFindings(prediction, NIH_THRESHOLDS),
+    [prediction]
+  );
 
   const fetchExplanation = async (
     currentFile: File,
@@ -359,9 +352,11 @@ export default function Home() {
     try {
       const predResult = await predictImage(selectedFile, selectedModel, failsafeEnabled, ttaEnabled);
       if (currentCase !== caseVersion.current) return;
+      const sanitizedImpression = (predResult.report?.impression ?? "").replace(/<[^>]*>/g, "");
       setPrediction(predResult);
-      setCustomImpression((predResult.report?.impression ?? "").replace(/<[^>]*>/g, ""));
+      setCustomImpression(sanitizedImpression);
       setAudit(null);
+      setLoading(false);
 
       if (predResult.inference_source === "unavailable") {
         setConnected(false);
@@ -370,7 +365,7 @@ export default function Home() {
       }
       setConnected(true);
 
-      // Prioritize highest confidence pathology on the radiograph
+      // Prioritize highest-confidence pathology relative to active backend thresholds
       const nihList = [
         "Atelectasis", "Cardiomegaly", "Effusion", "Infiltration", "Mass",
         "Nodule", "Pneumonia", "Pneumothorax", "Consolidation", "Edema",
@@ -421,7 +416,7 @@ export default function Home() {
       } else if (predResult.head_c_covidx?.is_positive) {
         summaryLabel = `COVID-19 ${(covProb * 100).toFixed(0)}%`;
         tone = "critical";
-      } else if (maxScore >= (NIH_THRESHOLDS[bestName] ?? 0.35)) {
+      } else if (maxScore >= resolveDiseaseThreshold(predResult, bestName, NIH_THRESHOLDS)) {
         summaryLabel = `${bestName.replace(/_/g, " ")} ${(maxScore * 100).toFixed(0)}%`;
         tone = "alert";
       }
@@ -431,7 +426,7 @@ export default function Home() {
       const newEntry: ScanHistoryItem = {
         id: historyId,
         createdAt, modelName: selectedModel, clinicalGrounding,
-        customImpression: predResult.report?.impression ?? "",
+        customImpression: sanitizedImpression,
         maskWarning: "", auditPass: null, noActivation: false,
         filename: selectedFile.name,
         previewUrl: createScanPreview(selectedFile),
@@ -598,7 +593,7 @@ export default function Home() {
             >
               <BarChart3 className="w-3.5 h-3.5 text-[#3FD0C4]" />
               <span>2 · Findings Panel</span>
-              {prediction && (
+              {!loading && prediction && (
                 <span className="ml-1 px-1.5 py-0.2 rounded text-[9px] font-mono font-bold uppercase bg-[#070B12] text-[#3FD0C4] border border-[#3FD0C4]/40">
                   {findingsCount > 0 ? `${findingsCount}` : "Clear"}
                 </span>
@@ -692,7 +687,7 @@ export default function Home() {
                     )}
                   </button>
 
-                  {prediction && (
+                  {!loading && prediction && (
                     <button
                       type="button"
                       onClick={() => setActiveTab("findings")}
@@ -915,7 +910,7 @@ export default function Home() {
                       <tbody className="divide-y divide-[#1C2937]">
                         {NIH_14_DISEASES.map((disease) => {
                           const score = prediction.head_a_prediction?.[disease.id];
-                          const threshold = NIH_THRESHOLDS[disease.id] ?? 0.35;
+                          const threshold = resolveDiseaseThreshold(prediction, disease.id, NIH_THRESHOLDS);
                           const isDetected = score !== undefined && score >= threshold;
 
                           return (

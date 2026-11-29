@@ -559,4 +559,27 @@ def test_predict_endpoint_handles_concurrent_health_probe(client: TestClient) ->
     assert predict_code == 200
 
 
+def test_predict_exposes_thresholds_matching_active_findings(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/predict?tta_enabled=false&failsafe_enabled=false",
+        files={"file": ("cxr.png", _make_image_bytes(), "image/png")},
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    thresholds_a = payload["head_a_thresholds"]
+    assert set(thresholds_a) == set(payload["head_a_prediction"])
+    assert "threshold" in payload["head_b_tb_screening"]
+
+    expected_active = {
+        disease
+        for disease, prob in payload["head_a_prediction"].items()
+        if prob >= thresholds_a[disease]
+    }
+    if payload["head_b_tb_screening"]["is_positive"]:
+        expected_active.add("Tuberculosis")
+    if payload["head_c_covidx"]["is_positive"]:
+        expected_active.add("COVID-19")
+    assert set(payload["report"]["active_findings"]) == expected_active
+
+
 

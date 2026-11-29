@@ -14,3 +14,37 @@ export function installPopoverDismissal(element: HTMLElement, close: () => void)
     document.removeEventListener("keydown", keyboard);
   };
 }
+
+export interface ThresholdAwarePrediction {
+  head_a_prediction?: Record<string, number>;
+  head_a_thresholds?: Record<string, number>;
+  head_b_tb_screening?: { is_positive?: boolean };
+  head_c_covidx?: { is_positive?: boolean };
+  safety?: { decision?: string };
+}
+
+export function resolveDiseaseThreshold(
+  prediction: ThresholdAwarePrediction | null | undefined,
+  diseaseId: string,
+  fallbackThresholds: Record<string, number>
+): number {
+  return prediction?.head_a_thresholds?.[diseaseId] ?? fallbackThresholds[diseaseId] ?? 0.35;
+}
+
+export function countDetectedFindings(
+  prediction: ThresholdAwarePrediction | null | undefined,
+  fallbackThresholds: Record<string, number>
+): number {
+  if (!prediction || prediction.safety?.decision === "REJECT") return 0;
+  let count = 0;
+  if (prediction.head_b_tb_screening?.is_positive) count += 1;
+  if (prediction.head_c_covidx?.is_positive) count += 1;
+  if (prediction.head_a_prediction) {
+    for (const [diseaseId, prob] of Object.entries(prediction.head_a_prediction)) {
+      if (prob >= resolveDiseaseThreshold(prediction, diseaseId, fallbackThresholds)) {
+        count += 1;
+      }
+    }
+  }
+  return count;
+}

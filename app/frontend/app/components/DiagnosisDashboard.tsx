@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   ShieldAlert,
 } from "lucide-react";
+import { countDetectedFindings, resolveDiseaseThreshold } from "../lib/pacsUtils";
 import { PredictionResponse } from "../types";
 
 export interface DiseaseMeta {
@@ -81,19 +82,11 @@ export default function DiagnosisDashboard({
 
   const isRejected = prediction?.safety?.decision === "REJECT";
 
-  // Total findings count across panels
-  const positiveFindingsCount = useMemo(() => {
-    if (!prediction || isRejected) return 0;
-    let count = 0;
-    NIH_14_DISEASES.forEach((d) => {
-      const prob = prediction.head_a_prediction[d.id] ?? 0;
-      const th = NIH_THRESHOLDS[d.id] ?? 0.35;
-      if (prob >= th) count += 1;
-    });
-    if (prediction.head_b_tb_screening?.is_positive) count += 1;
-    if (prediction.head_c_covidx?.is_positive) count += 1;
-    return count;
-  }, [prediction, isRejected]);
+  // Total findings count across panels (synced with backend thresholds)
+  const positiveFindingsCount = useMemo(
+    () => countDetectedFindings(prediction, NIH_THRESHOLDS),
+    [prediction]
+  );
 
   // Filtered & sorted 14 diseases (positive first, then probability descending)
   const filteredNihDiseases = useMemo(() => {
@@ -113,8 +106,8 @@ export default function DiagnosisDashboard({
     return [...list].sort((a, b) => {
       const probA = prediction.head_a_prediction[a.id] ?? 0;
       const probB = prediction.head_a_prediction[b.id] ?? 0;
-      const isPosA = probA >= (NIH_THRESHOLDS[a.id] ?? 0.35);
-      const isPosB = probB >= (NIH_THRESHOLDS[b.id] ?? 0.35);
+      const isPosA = probA >= resolveDiseaseThreshold(prediction, a.id, NIH_THRESHOLDS);
+      const isPosB = probB >= resolveDiseaseThreshold(prediction, b.id, NIH_THRESHOLDS);
       if (isPosA && !isPosB) return -1;
       if (!isPosA && isPosB) return 1;
       return probB - probA;
@@ -237,11 +230,12 @@ export default function DiagnosisDashboard({
 
             {/* Pathologies Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {filteredNihDiseases.map((d, index) => {
+              {filteredNihDiseases.map((d) => {
+                const canonicalIdx = NIH_14_DISEASES.findIndex((item) => item.id === d.id);
                 const probability = prediction?.head_a_prediction?.[d.id] ?? 0;
-                const threshold = NIH_THRESHOLDS[d.id] ?? 0.35;
+                const threshold = resolveDiseaseThreshold(prediction, d.id, NIH_THRESHOLDS);
                 const isPositive = Boolean(prediction && !isRejected && probability >= threshold);
-                const isSelected = selectedHead === "head_a" && selectedClass === index;
+                const isSelected = selectedHead === "head_a" && selectedClass === canonicalIdx;
 
                 return (
                   <div
@@ -316,7 +310,7 @@ export default function DiagnosisDashboard({
                       </span>
                       <button
                         type="button"
-                        onClick={() => handleSelectAndInspect("head_a", index, d.id)}
+                        onClick={() => handleSelectAndInspect("head_a", canonicalIdx, d.id)}
                         disabled={!prediction || isExplaining || isRejected}
                         className={`inline-flex items-center gap-1 text-[11px] font-medium transition-colors ${
                           isSelected
@@ -371,6 +365,11 @@ export default function DiagnosisDashboard({
                 <span className="text-[#8C9DB0]">Screening Probability:</span>
                 <span className="font-bold text-[#E6EDF4]">
                   {(prediction.head_b_tb_screening.tb_probability * 100).toFixed(1)}%
+                  {typeof prediction.head_b_tb_screening.threshold === "number" && (
+                    <span className="ml-1.5 text-[10px] font-normal text-[#566475]">
+                      (Cutoff {(prediction.head_b_tb_screening.threshold * 100).toFixed(1)}%)
+                    </span>
+                  )}
                 </span>
               </div>
               <div className="w-full h-1.5 bg-[#070B12] rounded-full overflow-hidden border border-[#1C2937]">
@@ -414,19 +413,27 @@ export default function DiagnosisDashboard({
                 Bilateral ground-glass opacity &amp; consolidation · ICD-10 U07.1
               </p>
             </div>
-            {prediction?.head_c_covidx && (
-              <span
-                className={`text-xs font-mono font-bold px-2.5 py-1 rounded border ${
-                  (prediction.head_c_covidx.model_is_positive ?? prediction.head_c_covidx.is_positive)
-                    ? "bg-rose-950/60 text-rose-300 border-rose-700"
-                    : "bg-[#111C2B] text-emerald-400 border-emerald-800/60"
-                }`}
-              >
-                {(prediction.head_c_covidx.model_is_positive ?? prediction.head_c_covidx.is_positive)
-                  ? "COVID Suspect"
-                  : "COVID Clear"}
-              </span>
-            )}
+            {prediction?.head_c_covidx && (() => {
+              const covPos = Boolean(prediction.head_c_covidx.is_positive);
+              const covDowngraded = Boolean(prediction.head_c_covidx.model_is_positive && !covPos);
+              return (
+                <span
+                  className={`text-xs font-mono font-bold px-2.5 py-1 rounded border ${
+                    covPos
+                      ? "bg-rose-950/60 text-rose-300 border-rose-700"
+                      : covDowngraded
+                      ? "bg-amber-950/60 text-amber-300 border-amber-700"
+                      : "bg-[#111C2B] text-emerald-400 border-emerald-800/60"
+                  }`}
+                >
+                  {covPos
+                    ? "COVID Suspect"
+                    : covDowngraded
+                    ? "Guardrail Downgraded"
+                    : "COVID Clear"}
+                </span>
+              );
+            })()}
           </div>
 
           {prediction?.head_c_covidx ? (

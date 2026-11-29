@@ -37,6 +37,7 @@ export interface ClinicalReport {
 
 export interface HeadBScreening {
   tb_probability: number;
+  threshold?: number;
   is_positive: boolean;
 }
 
@@ -56,6 +57,7 @@ export interface HeadCScreening {
 export interface PredictionResponse {
   inference_source?: "backend" | "unavailable";
   head_a_prediction: Record<string, number>;
+  head_a_thresholds?: Record<string, number>;
   head_b_tb_screening: HeadBScreening;
   head_c_covidx: HeadCScreening;
   inference_time_ms: number;

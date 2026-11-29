@@ -48,6 +48,10 @@ class PredictionResponse(BaseModel):
     head_a_prediction: dict[str, float] = Field(
         ..., description="Map of 14 NIH pathology names to predicted probabilities"
     )
+    head_a_thresholds: dict[str, float] = Field(
+        default_factory=dict,
+        description="Calibrated per-pathology decision thresholds used by the active model",
+    )
     head_b_tb_screening: dict = Field(
         ..., description="TB screening result with probability and binary flag"
     )

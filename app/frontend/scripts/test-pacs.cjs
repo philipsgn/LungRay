@@ -6,7 +6,7 @@ const ts = require("typescript");
 require.extensions[".ts"] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
 }).outputText, filename);
-const { cardiothoracicRatio, installPopoverDismissal } = require("../app/lib/pacsUtils.ts");
+const { cardiothoracicRatio, installPopoverDismissal, resolveDiseaseThreshold, countDetectedFindings } = require("../app/lib/pacsUtils.ts");
 const edge = require("../app/lib/edgeFallback.ts");
 const api = require("../app/lib/api.ts");
 
@@ -360,4 +360,22 @@ test("RAG first render is safe without optional trace or retrieval metadata", ()
   const html = renderToStaticMarkup(React.createElement(Assistant, { prediction, ratio: null }));
   assert.match(html, /Not verified/);
   assert.doesNotMatch(html, /Citation Verified|Gemini Grounded/);
+});
+
+test("Findings count uses backend calibrated thresholds and zeros on REJECT", () => {
+  const fallback = { Cardiomegaly: 0.485, Effusion: 0.4844, Hernia: 0.3854 };
+  const prediction = {
+    safety: { decision: "ACCEPT" },
+    head_a_prediction: { Cardiomegaly: 0.39, Effusion: 0.60, Hernia: 0.05 },
+    head_a_thresholds: { Cardiomegaly: 0.1856, Effusion: 0.4424, Hernia: 0.003 },
+    head_b_tb_screening: { is_positive: true },
+    head_c_covidx: { is_positive: false },
+  };
+  assert.equal(resolveDiseaseThreshold(prediction, "Cardiomegaly", fallback), 0.1856);
+  assert.equal(countDetectedFindings(prediction, fallback), 4);
+  assert.equal(countDetectedFindings({ ...prediction, safety: { decision: "REJECT" } }, fallback), 0);
+  // Falls back cleanly for historical records lacking head_a_thresholds
+  const legacy = { ...prediction, head_a_thresholds: undefined };
+  assert.equal(resolveDiseaseThreshold(legacy, "Cardiomegaly", fallback), 0.485);
+  assert.equal(countDetectedFindings(legacy, fallback), 2);
 });

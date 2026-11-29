@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { NIH_14_DISEASES, NIH_THRESHOLDS } from "./DiagnosisDashboard";
+import { resolveDiseaseThreshold } from "../lib/pacsUtils";
 import { PredictionResponse } from "../types";
 
 export type ViewMode = "both" | "heatmap" | "contour" | "raw";
@@ -383,7 +384,9 @@ export default function ViewportControlDock({
           {NIH_14_DISEASES.map((d, idx) => {
             const isSelected = selectedHead === "head_a" && selectedClass === idx;
             const prob = prediction?.head_a_prediction?.[d.id] ?? 0;
-            const isPos = Boolean(prediction && prob >= (NIH_THRESHOLDS[d.id] ?? 0.35));
+            const isPos = Boolean(
+              prediction && prob >= resolveDiseaseThreshold(prediction, d.id, NIH_THRESHOLDS)
+            );
 
             return (
               <button
@@ -411,9 +414,9 @@ export default function ViewportControlDock({
         </div>
 
         {/* Compact Telemetry & Guidance Footer */}
-        {(prediction || maskWarning || noActivation) && (
+        {((!loading && prediction) || maskWarning || noActivation || isExplaining) && (
           <div className="pt-2 border-t border-[#1C2937]/70 space-y-2">
-            {prediction && (
+            {!loading && prediction && (
               <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
                 <div className="px-2.5 py-1.5 rounded-lg bg-[#070B12] border border-[#1C2937] flex items-center justify-between">
                   <span className="text-[#8C9DB0] text-[10px]">LATENCY</span>
@@ -422,10 +425,18 @@ export default function ViewportControlDock({
                   </span>
                 </div>
                 <div className="px-2.5 py-1.5 rounded-lg bg-[#070B12] border border-[#1C2937] flex items-center justify-between">
-                  <span className="text-[#8C9DB0] text-[10px]">DETECTED</span>
+                  <span className="text-[#8C9DB0] text-[10px]">
+                    {isExplaining ? "CAM++" : "DETECTED"}
+                  </span>
                   <span className="text-[#3FD0C4] font-bold flex items-center gap-1">
-                    {isExplaining && <Sparkles className="w-3 h-3 animate-spin" />}
-                    {findingsCount} Findings
+                    {isExplaining ? (
+                      <>
+                        <Sparkles className="w-3 h-3 animate-spin" />
+                        <span>Localizing...</span>
+                      </>
+                    ) : (
+                      <span>{findingsCount} Findings</span>
+                    )}
                   </span>
                 </div>
               </div>

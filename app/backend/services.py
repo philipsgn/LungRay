@@ -813,6 +813,7 @@ class LungRayService:
 
             head_b_res = {
                 "tb_probability": prob_b,
+                "threshold": float(tb_threshold),
                 "is_positive": prob_b >= tb_threshold,
             }
             head_c_res = {
@@ -838,6 +839,10 @@ class LungRayService:
                 "active_model": "ensemble",
                 "model_display_name": "Triple-Backbone Consensus Ensemble",
                 "head_a_prediction": head_a,
+                "head_a_thresholds": {
+                    disease: float(head_a_thresholds.get(disease, 0.5))
+                    for disease in NIH_14_DISEASES
+                },
                 "head_b_tb_screening": head_b_res,
                 "head_c_covidx": head_c_res,
                 "inference_time_ms": round(elapsed_ms, 2),
@@ -890,6 +895,7 @@ class LungRayService:
 
         head_b_res = {
             "tb_probability": prob_b,
+            "threshold": float(head_b_threshold),
             "is_positive": prob_b >= head_b_threshold,
         }
         model_c_positive = prob_c >= covid_threshold
@@ -944,6 +950,10 @@ class LungRayService:
             "active_model": active_key,
             "model_display_name": display_name,
             "head_a_prediction": head_a,
+            "head_a_thresholds": {
+                disease: float(head_a_thresholds.get(disease, 0.5))
+                for disease in NIH_14_DISEASES
+            },
             "head_b_tb_screening": head_b_res,
             "head_c_covidx": head_c_res,
             "inference_time_ms": round(elapsed_ms, 2),
