@@ -54,6 +54,8 @@ class MultiTaskTrainer:
         device: Optional[torch.device] = None,
         mixed_precision: bool = True,
         early_stopping_patience: int = 5,
+        early_stopping_min_delta: float = 0.0,
+        max_runtime_minutes: Optional[float] = None,
         checkpoint_dir: str = "checkpoints",
         results_dir: str = "results",
         metric_weights: Optional[Dict[str, float]] = None,
@@ -80,7 +82,13 @@ class MultiTaskTrainer:
         else:
             self.scaler = torch.cuda.amp.GradScaler(enabled=self.mixed_precision)
 
-        self.early_stopping_patience = early_stopping_patience
+        self.early_stopping_patience = max(1, int(early_stopping_patience))
+        self.early_stopping_min_delta = max(0.0, float(early_stopping_min_delta))
+        self.max_runtime_minutes = (
+            float(max_runtime_minutes)
+            if max_runtime_minutes is not None and float(max_runtime_minutes) > 0
+            else None
+        )
         self.checkpoint_dir = checkpoint_dir
         self.results_dir = results_dir
         os.makedirs(checkpoint_dir, exist_ok=True)
@@ -397,6 +405,14 @@ class MultiTaskTrainer:
         torch.save(payload, tmp_path)
         os.replace(tmp_path, path)
 
+    def _write_history_csv(self, history_path: str) -> pd.DataFrame:
+        """Atomically persists training_history.csv for crash-safe Kaggle telemetry."""
+        history_df = pd.DataFrame(self.history)
+        tmp_path = f"{history_path}.tmp"
+        history_df.to_csv(tmp_path, index=False)
+        os.replace(tmp_path, history_path)
+        return history_df
+
     def fit(
         self,
         train_loader: DataLoader,
@@ -448,8 +464,24 @@ class MultiTaskTrainer:
 
         last_path = os.path.join(self.checkpoint_dir, "last_model.pth")
         history_path = os.path.join(self.results_dir, "training_history.csv")
+        fit_start = time.time()
 
         for epoch in range(start_epoch, epochs + 1):
+            if (
+                self.max_runtime_minutes is not None
+                and (time.time() - fit_start) / 60.0 >= self.max_runtime_minutes
+            ):
+                print(
+                    f"[Quota Guard] Runtime budget ({self.max_runtime_minutes:.1f}m) reached "
+                    f"before epoch {epoch}; stopping cleanly.",
+                    flush=True,
+                )
+                break
+
+            epoch_start = time.time()
+            if self.device.type == "cuda" and torch.cuda.is_available():
+                torch.cuda.reset_peak_memory_stats(self.device)
+
             train_metrics = self.train_epoch(train_loader, epoch)
             # Save immediately after training: a validation interruption
             # must not throw away hours of optimization.
@@ -461,44 +493,91 @@ class MultiTaskTrainer:
             if self.lr_scheduler is not None:
                 self.lr_scheduler.step()
 
-            current_score = val_metrics["val_combined_score"]
+            epoch_time_s = time.time() - epoch_start
+            total_elapsed_min = (time.time() - fit_start) / 60.0
+            gpu_peak_mem_mb = 0.0
+            if self.device.type == "cuda" and torch.cuda.is_available():
+                gpu_peak_mem_mb = round(
+                    torch.cuda.max_memory_allocated(self.device) / (1024 * 1024), 1
+                )
+
+            current_score = float(val_metrics["val_combined_score"])
+            prev_best = self.best_val_score
+            improved = (prev_best < 0.0) or (
+                current_score > prev_best + self.early_stopping_min_delta
+            )
+            score_delta = (current_score - prev_best) if prev_best >= 0.0 else 0.0
+            if improved:
+                self.best_val_score = current_score
+                self.patience_counter = 0
+            else:
+                self.patience_counter += 1
+
             record = {
                 "epoch": epoch,
                 **train_metrics,
                 **val_metrics,
+                "best_val_score": float(self.best_val_score),
+                "patience_counter": int(self.patience_counter),
+                "epoch_time_s": round(epoch_time_s, 2),
+                "total_elapsed_min": round(total_elapsed_min, 2),
+                "gpu_peak_mem_mb": gpu_peak_mem_mb,
                 "lr": float(self.optimizer.param_groups[0]["lr"]),
             }
+            lr_parts = []
             for group_index, param_group in enumerate(self.optimizer.param_groups):
                 group_name = str(param_group.get("name", f"group_{group_index}"))
-                record[f"lr_{group_name}"] = float(param_group["lr"])
+                group_lr = float(param_group["lr"])
+                record[f"lr_{group_name}"] = group_lr
+                lr_parts.append(f"{group_name}={group_lr:.2e}")
             self.history.append(record)
-            pd.DataFrame(self.history).to_csv(history_path, index=False)
+            self._write_history_csv(history_path)
 
             print(
                 f"[Epoch {epoch:02d}/{epochs:02d}] "
-                f"Train Loss: {train_metrics['train_loss']:.4f} | "
-                f"Val Score: {current_score:.4f} (AUC_A: {val_metrics['val_auc_a']:.3f}, "
-                f"AUC_B: {val_metrics['val_auc_b']:.3f}, AUC_C: {val_metrics['val_auc_c']:.3f})"
+                f"Loss={train_metrics['train_loss']:.4f} "
+                f"(A={train_metrics['train_loss_a']:.4f}, "
+                f"B={train_metrics['train_loss_b']:.4f}, "
+                f"C={train_metrics['train_loss_c']:.4f}) | "
+                f"S_val={current_score:.4f} (AUC_A={val_metrics['val_auc_a']:.4f}, "
+                f"AUC_B={val_metrics['val_auc_b']:.4f}, AUC_C={val_metrics['val_auc_c']:.4f}) | "
+                f"Best={self.best_val_score:.4f} ({score_delta:+.4f}) | "
+                f"Patience={self.patience_counter}/{self.early_stopping_patience} | "
+                f"LR=[{', '.join(lr_parts)}] | VRAM={gpu_peak_mem_mb:.1f}MB | "
+                f"Time={epoch_time_s:.1f}s | Elapsed={total_elapsed_min:.1f}m",
+                flush=True,
             )
 
-            if current_score > self.best_val_score:
-                self.best_val_score = current_score
-                self.patience_counter = 0
+            if improved:
                 checkpoint_path = os.path.join(self.checkpoint_dir, save_name)
                 self._save_checkpoint(checkpoint_path, epoch, val_metrics, "validated")
                 print(
                     f" -> Best checkpoint saved to {checkpoint_path} "
-                    f"(Best Score: {self.best_val_score:.4f})"
+                    f"(Best Score: {self.best_val_score:.4f})",
+                    flush=True,
                 )
-            else:
-                self.patience_counter += 1
-                if self.patience_counter >= self.early_stopping_patience:
-                    self._save_checkpoint(last_path, epoch, val_metrics, "validated")
-                    print(f"[Early Stopping] Triggered after {epoch} epochs without improvement.")
-                    break
 
             self._save_checkpoint(last_path, epoch, val_metrics, "validated")
 
-        history_df = pd.DataFrame(self.history)
-        history_df.to_csv(history_path, index=False)
-        return history_df
+            if not improved and self.patience_counter >= self.early_stopping_patience:
+                print(
+                    f"[Early Stopping] Triggered at epoch {epoch} "
+                    f"({self.patience_counter} epochs without improvement > "
+                    f"{self.early_stopping_min_delta:.4f}).",
+                    flush=True,
+                )
+                break
+
+            if (
+                self.max_runtime_minutes is not None
+                and epoch < epochs
+                and (time.time() - fit_start) / 60.0 >= self.max_runtime_minutes
+            ):
+                print(
+                    f"[Quota Guard] Runtime budget ({self.max_runtime_minutes:.1f}m) reached "
+                    f"after epoch {epoch}; stopping cleanly with checkpoints preserved.",
+                    flush=True,
+                )
+                break
+
+        return self._write_history_csv(history_path)

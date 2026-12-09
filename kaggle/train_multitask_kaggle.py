@@ -18,6 +18,7 @@ Usage:
     python kaggle/train_multitask_kaggle.py --head-a-criterion asl --resume
 """
 import argparse
+import json
 import os
 import sys
 from typing import Dict, Optional, Tuple
@@ -225,6 +226,24 @@ def parse_args(argv=None) -> argparse.Namespace:
         help="Cap validation batches per head for monitoring (0 = full)",
     )
     parser.add_argument(
+        "--patience",
+        type=int,
+        default=4,
+        help="Early stopping patience (epochs without improvement > min-delta)",
+    )
+    parser.add_argument(
+        "--min-delta",
+        type=float,
+        default=0.001,
+        help="Minimum S_val improvement required to reset early stopping",
+    )
+    parser.add_argument(
+        "--max-runtime-minutes",
+        type=float,
+        default=300.0,
+        help="Quota-safe wall-clock time budget in minutes (0 = disabled)",
+    )
+    parser.add_argument(
         "--save-name",
         type=str,
         default=None,
@@ -263,6 +282,8 @@ def main() -> None:
 
     if args.epochs < 1 or args.batch_size < 3:
         raise ValueError("epochs must be positive and batch-size must include all three tasks")
+    if args.patience < 1 or args.min_delta < 0.0:
+        raise ValueError("patience must be >= 1 and min-delta must be >= 0")
     if os.path.isdir("/kaggle") and not torch.cuda.is_available():
         raise RuntimeError("Kaggle GPU required; enable a GPU accelerator before training")
     paths = resolve_dataset_paths()
@@ -270,8 +291,30 @@ def main() -> None:
     paths["results_dir"] = os.path.join(str(paths["results_dir"]), args.backbone)
     args.save_name = args.save_name or f"best_{args.backbone}.pth"
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
-    print(f"[Device] Using compute hardware: {device} ({gpu_name})")
+    if torch.cuda.is_available():
+        vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+        gpu_desc = f"{torch.cuda.get_device_name(0)} ({vram_gb:.2f} GB VRAM)"
+    else:
+        gpu_desc = "CPU"
+    resume_path = (
+        os.path.join(str(paths["output_dir"]), "last_model.pth")
+        if args.resume
+        else None
+    )
+    max_runtime_budget = (
+        float(args.max_runtime_minutes)
+        if args.max_runtime_minutes is not None and args.max_runtime_minutes > 0
+        else None
+    )
+    print(
+        "[Config] "
+        f"backbone={args.backbone} | img_size=512 | epochs={args.epochs} | "
+        f"batch_size={args.batch_size} | patience={args.patience} | "
+        f"min_delta={args.min_delta:.4f} | "
+        f"max_runtime={f'{max_runtime_budget:.1f}m' if max_runtime_budget else 'disabled'} | "
+        f"resume={resume_path or 'fresh'} | device={device} ({gpu_desc})",
+        flush=True,
+    )
 
     loaders = train_kaggle.build_dataloaders(
         paths, batch_size=args.batch_size, allow_missing=args.allow_missing
@@ -305,7 +348,9 @@ def main() -> None:
         lr_scheduler=scheduler,
         device=device,
         mixed_precision=True,
-        early_stopping_patience=5,
+        early_stopping_patience=args.patience,
+        early_stopping_min_delta=args.min_delta,
+        max_runtime_minutes=max_runtime_budget,
         checkpoint_dir=str(paths["output_dir"]),
         results_dir=str(paths["results_dir"]),
         max_batches_per_epoch=args.max_batches if args.max_batches > 0 else None,
@@ -317,9 +362,10 @@ def main() -> None:
 
     print(
         f"[Criterion] Head A={args.head_a_criterion} | Head B=bce | "
-        f"Head C={args.head_c_criterion} | head_norm={args.head_norm}"
+        f"Head C={args.head_c_criterion} | head_norm={args.head_norm}",
+        flush=True,
     )
-    print(f"\n[MultiTaskTrainer] Launching {args.epochs} epochs on {device}...")
+    print(f"\n[MultiTaskTrainer] Launching {args.epochs} epochs on {device}...", flush=True)
 
     history_df = trainer.fit(
         train_loader=loaders["train_loader"],
@@ -328,11 +374,7 @@ def main() -> None:
         val_loader_c=loaders["val_loader_c"],
         epochs=args.epochs,
         save_name=args.save_name,
-        resume_from=(
-            os.path.join(str(paths["output_dir"]), "last_model.pth")
-            if args.resume
-            else None
-        ),
+        resume_from=resume_path,
     )
 
     best_path = os.path.join(str(paths["output_dir"]), args.save_name)
@@ -340,7 +382,7 @@ def main() -> None:
         checkpoint = torch.load(best_path, map_location=device, weights_only=False)
         state = checkpoint.get("model_state_dict", checkpoint)
         model.load_state_dict(state)
-        print(f"[Calibration] Loaded best checkpoint from {best_path}")
+        print(f"[Calibration] Loaded best checkpoint from {best_path}", flush=True)
     else:
         raise RuntimeError("No best checkpoint was produced; calibration is aborted")
 
@@ -349,6 +391,7 @@ def main() -> None:
         os.path.join(str(paths["results_dir"]), "multitask_training_curves.png"),
     )
 
+    thresholds_path = None
     if not args.no_calibrate:
         thresholds = calibrate_thresholds(
             model,
@@ -363,9 +406,24 @@ def main() -> None:
         thresholds["checkpoint"] = os.path.abspath(best_path)
         thresholds["calibration_split"] = "validation_all"
         save_thresholds_json(thresholds, thresholds_out)
-        print(f"[Calibration] Optimal thresholds saved to {thresholds_out}")
+        thresholds_path = os.path.abspath(thresholds_out)
+        print(f"[Calibration] Optimal thresholds saved to {thresholds_out}", flush=True)
 
-    print("[Done] Optimized Multi-Task Training pipeline executed successfully!")
+    run_summary = {
+        "backbone": args.backbone,
+        "epochs_completed": int(len(history_df)),
+        "best_val_score": round(float(trainer.best_val_score), 6),
+        "checkpoint_path": os.path.abspath(best_path),
+        "thresholds_path": thresholds_path,
+    }
+    summary_path = os.path.join(str(paths["results_dir"]), "run_summary.json")
+    summary_tmp = f"{summary_path}.tmp"
+    with open(summary_tmp, "w", encoding="utf-8") as handle:
+        json.dump(run_summary, handle, indent=2)
+    os.replace(summary_tmp, summary_path)
+    print(f"[Summary] Saved run summary to {summary_path}", flush=True)
+
+    print("[Done] Optimized Multi-Task Training pipeline executed successfully!", flush=True)
 
 
 if __name__ == "__main__":

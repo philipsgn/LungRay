@@ -101,7 +101,7 @@ def export_validation_metrics(model, loaders, device, directory):
     pd.DataFrame(rows).to_csv(directory / "raddino_validation_auroc.csv", index=False)
 
 
-def main(argv=None):
+def parse_args(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model-dir", type=Path)
     parser.add_argument("--allow-download", action="store_true", help="Enable Hugging Face network downloads")
@@ -109,37 +109,151 @@ def main(argv=None):
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--max-batches", type=int, default=0, help="0 means a full training epoch")
-    args = parser.parse_args(argv)
+    parser.add_argument(
+        "--patience",
+        type=int,
+        default=3,
+        help="Early stopping patience (epochs without improvement > min-delta)",
+    )
+    parser.add_argument(
+        "--min-delta",
+        type=float,
+        default=0.001,
+        help="Minimum S_val improvement required to reset early stopping",
+    )
+    parser.add_argument(
+        "--max-runtime-minutes",
+        type=float,
+        default=180.0,
+        help="Quota-safe wall-clock time budget in minutes (0 = disabled)",
+    )
+    parser.add_argument(
+        "--resume",
+        type=str,
+        default=None,
+        help="Optional checkpoint path (e.g. last_model.pth) to resume training from",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
     if args.epochs < 1 or args.batch_size < 3:
         raise ValueError("epochs must be positive; batch-size must include three tasks")
+    if args.patience < 1 or args.min_delta < 0.0:
+        raise ValueError("patience must be >= 1 and min-delta must be >= 0")
     if os.path.isdir("/kaggle") and not torch.cuda.is_available():
         raise RuntimeError("Enable Kaggle GPU before starting RAD-DINO probing")
+
     processor, encoder, source = load_encoder(args.model_dir, args.allow_download)
     model = RadDinoLinearProbe(encoder)
     paths = resolve_dataset_paths()
     output = Path(paths["output_dir"]) / "raddino_probing"
     results = Path(paths["results_dir"]) / "raddino_probing"
     results.mkdir(parents=True, exist_ok=True)
-    loaders = train_kaggle.build_dataloaders(paths, args.batch_size, False,
-        train_transform=RadDinoTransform(processor), val_transform=RadDinoTransform(processor))
-    optimizer = torch.optim.AdamW((parameter for parameter in model.parameters() if parameter.requires_grad),
-                                  lr=args.lr, weight_decay=1e-2)
-    trainer = MultiTaskTrainer(model, MaskedMultiTaskLoss(head_a_criterion="bce", head_c_criterion="bce"),
-        optimizer=optimizer, mixed_precision=True, early_stopping_patience=args.epochs + 1,
-        checkpoint_dir=str(output), results_dir=str(results),
-        max_batches_per_epoch=args.max_batches or None)
-    manifest = dict(model_source=source, processor=processor.to_dict(), encoder_frozen=True,
-                    epochs=args.epochs, batch_size=args.batch_size, max_batches=args.max_batches,
-                    evaluation_split="validation", independent_test_evaluated=False)
-    (results / "run_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    trainer.fit(loaders["train_loader"], loaders["val_loader_a"], loaders["val_loader_b"],
-                loaders["val_loader_c"], epochs=args.epochs, save_name="best_raddino_probing.pth")
-    best = torch.load(output / "best_raddino_probing.pth", map_location=trainer.device, weights_only=False)
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if torch.cuda.is_available():
+        vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+        gpu_desc = f"{torch.cuda.get_device_name(0)} ({vram_gb:.2f} GB VRAM)"
+    else:
+        gpu_desc = "CPU"
+    max_runtime_budget = (
+        float(args.max_runtime_minutes)
+        if args.max_runtime_minutes is not None and args.max_runtime_minutes > 0
+        else None
+    )
+    print(
+        "[Config] "
+        f"backbone=microsoft/rad-dino (source={source}) | img_size={model.img_size} | "
+        f"epochs={args.epochs} | batch_size={args.batch_size} | lr={args.lr:.2e} | "
+        f"patience={args.patience} | min_delta={args.min_delta:.4f} | "
+        f"max_runtime={f'{max_runtime_budget:.1f}m' if max_runtime_budget else 'disabled'} | "
+        f"resume={args.resume or 'fresh'} | device={device} ({gpu_desc})",
+        flush=True,
+    )
+
+    loaders = train_kaggle.build_dataloaders(
+        paths,
+        args.batch_size,
+        False,
+        train_transform=RadDinoTransform(processor),
+        val_transform=RadDinoTransform(processor),
+    )
+    optimizer = torch.optim.AdamW(
+        (parameter for parameter in model.parameters() if parameter.requires_grad),
+        lr=args.lr,
+        weight_decay=1e-2,
+    )
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+        optimizer, T_max=max(1, args.epochs), eta_min=1e-6
+    )
+    trainer = MultiTaskTrainer(
+        model,
+        MaskedMultiTaskLoss(head_a_criterion="bce", head_c_criterion="bce"),
+        optimizer=optimizer,
+        lr_scheduler=scheduler,
+        device=device,
+        mixed_precision=True,
+        early_stopping_patience=args.patience,
+        early_stopping_min_delta=args.min_delta,
+        max_runtime_minutes=max_runtime_budget,
+        checkpoint_dir=str(output),
+        results_dir=str(results),
+        max_batches_per_epoch=args.max_batches or None,
+    )
+    manifest = dict(
+        model_source=source,
+        processor=processor.to_dict(),
+        encoder_frozen=True,
+        epochs=args.epochs,
+        batch_size=args.batch_size,
+        max_batches=args.max_batches,
+        patience=args.patience,
+        min_delta=args.min_delta,
+        max_runtime_minutes=max_runtime_budget,
+        evaluation_split="validation",
+        independent_test_evaluated=False,
+    )
+    manifest_tmp = results / "run_manifest.json.tmp"
+    manifest_tmp.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    os.replace(manifest_tmp, results / "run_manifest.json")
+
+    history_df = trainer.fit(
+        loaders["train_loader"],
+        loaders["val_loader_a"],
+        loaders["val_loader_b"],
+        loaders["val_loader_c"],
+        epochs=args.epochs,
+        save_name="best_raddino_probing.pth",
+        resume_from=args.resume,
+    )
+
+    best_path = output / "best_raddino_probing.pth"
+    if not best_path.is_file():
+        raise RuntimeError("No best checkpoint was produced; evaluation is aborted")
+    best = torch.load(best_path, map_location=trainer.device, weights_only=False)
     model.load_state_dict(best["model_state_dict"], strict=True)
     export_validation_metrics(model, loaders, trainer.device, results)
     thresholds = calibrate_thresholds(model, loaders, trainer.device)
     thresholds["calibration_split"] = "validation_all"
-    save_thresholds_json(thresholds, results / "optimal_thresholds_raddino.json")
+    thresholds_path = results / "optimal_thresholds_raddino.json"
+    save_thresholds_json(thresholds, thresholds_path)
+
+    run_summary = {
+        "backbone": "microsoft/rad-dino",
+        "model_source": source,
+        "epochs_completed": int(len(history_df)),
+        "best_val_score": round(float(trainer.best_val_score), 6),
+        "checkpoint_path": str(best_path.resolve()),
+        "thresholds_path": str(thresholds_path.resolve()),
+        "validation_auroc_csv": str((results / "raddino_validation_auroc.csv").resolve()),
+    }
+    summary_path = results / "raddino_run_summary.json"
+    summary_tmp = results / "raddino_run_summary.json.tmp"
+    summary_tmp.write_text(json.dumps(run_summary, indent=2), encoding="utf-8")
+    os.replace(summary_tmp, summary_path)
+    print(f"[Summary] Saved RAD-DINO run summary to {summary_path}", flush=True)
 
 
 if __name__ == "__main__":
