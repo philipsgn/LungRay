@@ -19,6 +19,11 @@ def _find_local_weights(model_name: str) -> Optional[str]:
     Search for locally cached or Kaggle-mounted pretrained checkpoint files
     to enable offline model initialization when Kaggle Internet is OFF.
     """
+    explicit = os.environ.get("LUNGRAY_PRETRAINED_WEIGHTS")
+    if explicit:
+        if not os.path.isfile(explicit):
+            raise FileNotFoundError(f"LUNGRAY_PRETRAINED_WEIGHTS does not exist: {explicit}")
+        return os.path.abspath(explicit)
     search_patterns = [
         f"/kaggle/input/**/{model_name}*.pth",
         f"/kaggle/input/**/{model_name}*.pt",

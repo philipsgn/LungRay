@@ -700,3 +700,21 @@ def test_resume_cannot_silently_change_cosine_horizon(tmp_path, monkeypatch):
     resumed.lr_scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(resumed.optimizer, T_max=5)
     with pytest.raises(ValueError, match="horizon"):
         resumed.fit([], epochs=5, save_name="best.pth", resume_from=str(tmp_path / "ckpt/last_model.pth"))
+
+
+@pytest.mark.parametrize("content", ["\n", "epoch,train_loss\n"])
+def test_empty_history_without_checkpoint_can_retry_after_early_quota(tmp_path, monkeypatch, content):
+    trainer = _trainer_for_audit(tmp_path)
+    history_path = tmp_path / "res/training_history.csv"
+    history_path.write_text(content, encoding="utf-8")
+    monkeypatch.setattr(trainer, "validate_loaders", lambda *args: _audit_val(0.7))
+    result = trainer.fit(_synthetic_train_loader(), epochs=1, save_name="best.pth")
+    assert len(result) == 1 and result.epoch.iloc[0] == 1
+
+
+def test_nonempty_history_without_checkpoint_remains_protected(tmp_path):
+    trainer = _trainer_for_audit(tmp_path)
+    history_path = tmp_path / "res/training_history.csv"
+    history_path.write_text("epoch,train_loss\n1,0.5\n", encoding="utf-8")
+    with pytest.raises(FileExistsError, match="Validated history"):
+        trainer.fit([], epochs=1)

@@ -593,8 +593,16 @@ class MultiTaskTrainer:
             if pending:
                 self.optimizer._opt_called = True
             print(f"[Resume] {resume_from} | epoch={start_epoch} | pending_validation={pending} | best={self.best_val_score:.4f}", flush=True)
-        elif any(os.path.exists(path) for path in (best_path, last_path, history_path)):
+        elif any(os.path.exists(path) for path in (best_path, last_path)):
             raise FileExistsError("Existing run artifacts found; use --resume or a new output directory")
+        elif os.path.isfile(history_path):
+            # A quota stop before the first complete epoch may leave only an empty CSV.
+            try:
+                previous_history = pd.read_csv(history_path)
+            except pd.errors.EmptyDataError:
+                previous_history = pd.DataFrame()
+            if not previous_history.empty:
+                raise FileExistsError("Validated history exists without checkpoints; restore the run artifacts")
 
         self._write_history_csv(history_path)
 
