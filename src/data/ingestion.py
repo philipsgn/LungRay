@@ -57,7 +57,10 @@ def build_recursive_file_map(root_dir: str) -> Dict[str, str]:
             continue
         for filename in files:
             if filename.lower().endswith(IMAGE_EXTENSIONS):
-                file_map.setdefault(filename, os.path.join(root, filename))
+                candidate = os.path.join(root, filename)
+                if filename in file_map and file_map[filename] != candidate:
+                    raise ValueError(f"Ambiguous image basename {filename!r}: {file_map[filename]} and {candidate}")
+                file_map[filename] = candidate
     return file_map
 
 
@@ -430,17 +433,12 @@ def resolve_dataset_paths(kaggle_base: str = "/kaggle/input") -> Dict[str, objec
 def _parse_covidx_class(raw_class: str) -> int:
     """Maps a COVIDx class token to the binary Head C label (positive=1)."""
     token = str(raw_class).strip().lower()
-    if (
-        token in NEGATIVE_CLASS_TOKENS
-        or "non-covid" in token
-        or "noncovid" in token
-        or "neg" in token
-        or "normal" in token
-    ):
+    if token in NEGATIVE_CLASS_TOKENS:
         return 0
-    if token in POSITIVE_CLASS_TOKENS or "covid" in token or "pos" in token:
+    if token in POSITIVE_CLASS_TOKENS:
         return 1
-    return 0
+
+    raise ValueError(f"Unknown COVIDx class token: {raw_class!r}")
 
 
 def _read_covidx_manifest(txt_path: str, split_name: str) -> List[Dict[str, object]]:
@@ -461,20 +459,6 @@ def _read_covidx_manifest(txt_path: str, split_name: str) -> List[Dict[str, obje
                 patient_id = os.path.splitext(os.path.basename(raw_filename))[0]
 
             filename = os.path.basename(raw_filename)
-            if data_source == "covidx_cxr4":
-                lower_name = filename.lower()
-                if "bimcv" in lower_name or "covid-19-ar" in lower_name:
-                    data_source = "bimcv"
-                elif "sirm" in lower_name:
-                    data_source = "sirm"
-                elif "cohen" in lower_name or "1-s2.0" in lower_name:
-                    data_source = "cohen"
-                elif "fig1" in lower_name:
-                    data_source = "fig1"
-                elif "ricord" in lower_name or "midrc" in lower_name:
-                    data_source = "ricord"
-                elif any(k in lower_name for k in ["pneumonia", "normal", "bacteria", "virus"]):
-                    data_source = "rsna"
 
             records.append(
                 {
@@ -484,6 +468,7 @@ def _read_covidx_manifest(txt_path: str, split_name: str) -> List[Dict[str, obje
                     "Image Index": filename,
                     "label": _parse_covidx_class(raw_class),
                     "data_source": str(data_source),
+                    "patient_id_provenance": "manifest" if len(parts) >= 3 else "filename_inferred",
                     "split": split_name,
                 }
             )
@@ -557,6 +542,8 @@ def make_patient_stratified_split(
                     and n_train >= len(source_counts)
                 ):
                     stratify_labels = patient_sources.to_numpy()
+                else:
+                    raise ValueError("Insufficient patients per COVIDx source for stratified validation; supply audited patient/source splits")
         try:
             train_pids, val_pids = train_test_split(
                 patient_labels.index.to_numpy(),
@@ -565,9 +552,8 @@ def make_patient_stratified_split(
                 stratify=stratify_labels,
             )
             val_patients = list(val_pids)
-        except ValueError:
-            rng = np.random.default_rng(seed)
-            val_patients = list(rng.choice(patient_labels.index.to_numpy(), size=n_val, replace=False))
+        except ValueError as exc:
+            raise ValueError("Cannot create patient/source-stratified validation; supply audited splits instead of a random fallback") from exc
 
     df.loc[train_mask & df[patient_col].isin(val_patients), "split"] = "val"
     return df
@@ -597,7 +583,12 @@ def load_covid_dataframe(
     train_txt, test_txt = find_covidx_manifests(covid_dir)
     if train_txt and test_txt:
         records = _read_covidx_manifest(train_txt, "train") + _read_covidx_manifest(test_txt, "test")
-        df = pd.DataFrame(records).drop_duplicates(subset=["filename"], keep="first")
+        df = pd.DataFrame(records)
+        if df.groupby("filename")["split"].nunique().gt(1).any():
+            raise ValueError("COVIDx image leakage: filename appears in official train and test")
+        if df.groupby("filename")["label"].nunique().gt(1).any():
+            raise ValueError("COVIDx conflicting labels for the same filename")
+        df = df.drop_duplicates(subset=["filename"], keep="first")
 
         train_patients = set(df.loc[df["split"] == "train", "patient_id"])
         test_patients = set(df.loc[df["split"] == "test", "patient_id"])
@@ -649,9 +640,16 @@ def load_covid_dataframe(
     if "Image Index" not in df.columns:
         df["Image Index"] = df["filename"]
     if "patient_id" not in df.columns:
-        df["patient_id"] = df["filename"].astype(str).map(lambda name: os.path.splitext(name)[0])
+        if "Patient_ID" in df.columns:
+            df["patient_id"] = df["Patient_ID"]
+        else:
+            df["patient_id"] = df["filename"].astype(str).map(lambda name: os.path.splitext(name)[0])
+            df["patient_id_provenance"] = "filename_inferred"
     if "label" in df.columns:
-        df["label"] = pd.to_numeric(df["label"], errors="coerce").fillna(0).astype(int)
+        numeric_labels = pd.to_numeric(df["label"], errors="raise")
+        if not numeric_labels.isin([0, 1]).all():
+            raise ValueError("COVIDx split CSV requires explicit binary 0/1 labels")
+        df["label"] = numeric_labels.astype(int)
     return df
 
 

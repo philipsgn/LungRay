@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import time
 import os
 import sys
 from pathlib import Path
@@ -27,7 +29,7 @@ from train_multitask_kaggle import calibrate_thresholds, collect_probabilities  
 import train_kaggle  # noqa: E402
 from src.data.ingestion import resolve_dataset_paths  # noqa: E402
 from src.models.losses import MaskedMultiTaskLoss  # noqa: E402
-from src.models.trainer import MultiTaskTrainer  # noqa: E402
+from src.models.trainer import MultiTaskTrainer, RuntimeBudgetExceeded, atomic_output  # noqa: E402
 from src.utils.threshold_tuning import save_thresholds_json  # noqa: E402
 
 
@@ -71,7 +73,10 @@ class RadDinoLinearProbe(nn.Module):
 
 
 def load_encoder(model_dir=None, allow_download=False):
-    from transformers import AutoImageProcessor, AutoModel
+    try:
+        from transformers import AutoImageProcessor, AutoModel
+    except ImportError as exc:
+        raise RuntimeError("RAD-DINO requires the optional transformers/probing dependencies; install compatible wheels before starting the GPU session") from exc
     candidates = [str(model_dir)] if model_dir else ["microsoft/rad-dino"]
     if model_dir is None and Path("/kaggle/input").exists():
         candidates = [str(path.parent) for path in Path("/kaggle/input").rglob("config.json")
@@ -82,23 +87,26 @@ def load_encoder(model_dir=None, allow_download=False):
             processor = AutoImageProcessor.from_pretrained(source, local_files_only=not allow_download)
             encoder = AutoModel.from_pretrained(source, local_files_only=not allow_download)
             return processor, encoder, source
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, ImportError) as error:
             errors.append(f"{source}: {error}")
     raise RuntimeError("Attach a complete RAD-DINO snapshot (config, processor and weights). Checked: " + " | ".join(errors))
 
 
-def export_validation_metrics(model, loaders, device, directory):
+def export_validation_metrics(model, loaders, device, directory, runtime_check=None):
     rows = []
     for head, key in (("head_a", "val_loader_a"), ("head_b", "val_loader_b"), ("head_c", "val_loader_c")):
-        probs, labels = collect_probabilities(model, loaders[key], head, device)
+        probs, labels = collect_probabilities(model, loaders[key], head, device, runtime_check=runtime_check)
         labels = labels.reshape(len(labels), -1)
         probs = probs.reshape(len(probs), -1)
         eligible = [index for index in range(labels.shape[1]) if len(np.unique(labels[:, index])) == 2]
         scores = [roc_auc_score(labels[:, index], probs[:, index]) for index in eligible]
         rows.append(dict(split="validation", head=head, samples=len(labels), eligible_classes=len(eligible),
                          total_classes=labels.shape[1], auroc=float(np.mean(scores)) if scores else float("nan")))
-        np.savez_compressed(directory / f"validation_{head}_predictions.npz", probabilities=probs, labels=labels)
-    pd.DataFrame(rows).to_csv(directory / "raddino_validation_auroc.csv", index=False)
+        with atomic_output(str(directory / f"validation_{head}_predictions.npz")) as temporary:
+            with open(temporary, "wb") as handle:
+                np.savez_compressed(handle, probabilities=probs, labels=labels)
+    with atomic_output(str(directory / "raddino_validation_auroc.csv")) as temporary:
+        pd.DataFrame(rows).to_csv(temporary, index=False)
 
 
 def parse_args(argv=None) -> argparse.Namespace:
@@ -137,14 +145,17 @@ def parse_args(argv=None) -> argparse.Namespace:
 
 
 def main(argv=None):
+    run_started = time.monotonic()
     args = parse_args(argv)
     if args.epochs < 1 or args.batch_size < 3:
         raise ValueError("epochs must be positive; batch-size must include three tasks")
-    if args.patience < 1 or args.min_delta < 0.0:
+    if args.patience < 1 or not math.isfinite(args.min_delta) or args.min_delta < 0.0 or not math.isfinite(args.max_runtime_minutes) or args.max_runtime_minutes < 0:
         raise ValueError("patience must be >= 1 and min-delta must be >= 0")
     if os.path.isdir("/kaggle") and not torch.cuda.is_available():
         raise RuntimeError("Enable Kaggle GPU before starting RAD-DINO probing")
 
+    if args.resume and not Path(args.resume).is_file():
+        raise FileNotFoundError(f"Resume checkpoint not found: {args.resume}")
     processor, encoder, source = load_encoder(args.model_dir, args.allow_download)
     model = RadDinoLinearProbe(encoder)
     paths = resolve_dataset_paths()
@@ -202,6 +213,7 @@ def main(argv=None):
         results_dir=str(results),
         max_batches_per_epoch=args.max_batches or None,
     )
+    trainer.runtime_started = run_started
     manifest = dict(
         model_source=source,
         processor=processor.to_dict(),
@@ -215,6 +227,8 @@ def main(argv=None):
         evaluation_split="validation",
         independent_test_evaluated=False,
     )
+    if not args.resume and any((output / name).is_file() for name in ("best_raddino_probing.pth", "last_model.pth")):
+        raise FileExistsError("Existing RAD-DINO run; use --resume or a fresh output directory")
     manifest_tmp = results / "run_manifest.json.tmp"
     manifest_tmp.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     os.replace(manifest_tmp, results / "run_manifest.json")
@@ -230,24 +244,44 @@ def main(argv=None):
     )
 
     best_path = output / "best_raddino_probing.pth"
-    if not best_path.is_file():
+    thresholds_path = None
+    calibration_status = "pending"
+    if trainer.stop_reason == "quota" or trainer.runtime_exhausted():
+        calibration_status = "deferred_quota"
+        print("[Quota Guard] RAD-DINO metrics/calibration deferred; completed checkpoints preserved.", flush=True)
+    elif not best_path.is_file():
         raise RuntimeError("No best checkpoint was produced; evaluation is aborted")
-    best = torch.load(best_path, map_location=trainer.device, weights_only=False)
-    model.load_state_dict(best["model_state_dict"], strict=True)
-    export_validation_metrics(model, loaders, trainer.device, results)
-    thresholds = calibrate_thresholds(model, loaders, trainer.device)
-    thresholds["calibration_split"] = "validation_all"
-    thresholds_path = results / "optimal_thresholds_raddino.json"
-    save_thresholds_json(thresholds, thresholds_path)
+    else:
+        best = torch.load(best_path, map_location="cpu", weights_only=False)
+        model.load_state_dict(best["model_state_dict"], strict=True)
+        print(f"[Calibration] Loaded {best_path}", flush=True)
+        try:
+            export_validation_metrics(model, loaders, trainer.device, results, runtime_check=trainer.check_runtime)
+            thresholds = calibrate_thresholds(model, loaders, trainer.device, runtime_check=trainer.check_runtime)
+            trainer.check_runtime()
+            thresholds["calibration_split"] = "validation_all"
+            thresholds["checkpoint"] = str(best_path.resolve())
+            thresholds_path = results / "optimal_thresholds_raddino.json"
+            with atomic_output(str(thresholds_path)) as temporary:
+                save_thresholds_json(thresholds, temporary)
+            calibration_status = "completed"
+            print(f"[Calibration] Saved {thresholds_path}", flush=True)
+        except RuntimeBudgetExceeded:
+            trainer.stop_reason = "quota"
+            thresholds_path = None
+            calibration_status = "deferred_quota"
+            print("[Quota Guard] Post-training evaluation interrupted; thresholds deferred.", flush=True)
 
     run_summary = {
         "backbone": "microsoft/rad-dino",
         "model_source": source,
         "epochs_completed": int(len(history_df)),
         "best_val_score": round(float(trainer.best_val_score), 6),
-        "checkpoint_path": str(best_path.resolve()),
-        "thresholds_path": str(thresholds_path.resolve()),
-        "validation_auroc_csv": str((results / "raddino_validation_auroc.csv").resolve()),
+        "checkpoint_path": str(best_path.resolve()) if best_path.is_file() else None,
+        "stop_reason": trainer.stop_reason,
+        "calibration_status": calibration_status,
+        "thresholds_path": str(thresholds_path.resolve()) if thresholds_path else None,
+        "validation_auroc_csv": str((results / "raddino_validation_auroc.csv").resolve()) if calibration_status == "completed" else None,
     }
     summary_path = results / "raddino_run_summary.json"
     summary_tmp = results / "raddino_run_summary.json.tmp"

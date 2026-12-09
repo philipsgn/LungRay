@@ -52,28 +52,28 @@ def _select_column(df: pd.DataFrame, candidates: list) -> str:
 def plot_and_save_curves(history_df: pd.DataFrame, output_path: str) -> None:
     """Renders publication-ready training loss and validation AUC curves."""
     if history_df.empty:
-        print("[Plotting] Empty history; skipping curve export.")
+        print("[Plotting] Empty history; skipping curve export.", flush=True)
         return
 
     fig, axes = plt.subplots(1, 2, figsize=(14, 5))
 
     axes[0].plot(
-        history_df["epoch"], history_df["train_loss"], label="Train Loss (Total)", color="#1E88E5", lw=2
+        history_df["epoch"], history_df["train_loss"], label="Train Loss (Total)", color="#000000", lw=2
     )
     if "train_loss_a" in history_df:
         axes[0].plot(
             history_df["epoch"], history_df["train_loss_a"],
-            label="Loss Head A (NIH)", ls="--", color="#43A047",
+            label="Loss Head A (NIH)", ls="--", color="#333333",
         )
     if "train_loss_b" in history_df:
         axes[0].plot(
             history_df["epoch"], history_df["train_loss_b"],
-            label="Loss Head B (TB)", ls="--", color="#FB8C00",
+            label="Loss Head B (TB)", ls="--", color="#666666",
         )
     if "train_loss_c" in history_df:
         axes[0].plot(
             history_df["epoch"], history_df["train_loss_c"],
-            label="Loss Head C (COVIDx)", ls="--", color="#E53935",
+            label="Loss Head C (COVIDx)", ls="--", color="#999999",
         )
     axes[0].set_title("Training Loss across Heads", fontsize=12, fontweight="bold")
     axes[0].set_xlabel("Epoch")
@@ -83,22 +83,22 @@ def plot_and_save_curves(history_df: pd.DataFrame, output_path: str) -> None:
 
     axes[1].plot(
         history_df["epoch"], history_df["val_combined_score"],
-        label="Combined S_val", color="#8E24AA", lw=2.5,
+        label="Combined S_val", color="#000000", lw=2.5,
     )
     if "val_auc_a" in history_df:
         axes[1].plot(
             history_df["epoch"], history_df["val_auc_a"],
-            label="Macro AUC Head A", ls=":", color="#43A047",
+            label="Macro AUC Head A", ls=":", color="#333333",
         )
     if "val_auc_b" in history_df:
         axes[1].plot(
             history_df["epoch"], history_df["val_auc_b"],
-            label="AUC Head B (TB)", ls=":", color="#FB8C00",
+            label="AUC Head B (TB)", ls=":", color="#666666",
         )
     if "val_auc_c" in history_df:
         axes[1].plot(
             history_df["epoch"], history_df["val_auc_c"],
-            label="AUC Head C (COVIDx)", ls=":", color="#E53935",
+            label="AUC Head C (COVIDx)", ls=":", color="#999999",
         )
     axes[1].set_title("Multi-Task Validation AUC Performance", fontsize=12, fontweight="bold")
     axes[1].set_xlabel("Epoch")
@@ -110,7 +110,7 @@ def plot_and_save_curves(history_df: pd.DataFrame, output_path: str) -> None:
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
     plt.savefig(output_path, dpi=300)
     plt.close()
-    print(f"[Plotting] Training curves exported to {output_path}")
+    print(f"[Plotting] Training curves exported to {output_path}", flush=True)
 
 
 
@@ -134,16 +134,27 @@ def validate_training_splits(df, dataset, patient_columns):
                for split, target in (("train", 0.7), ("val", 0.1), ("test", 0.2))):
             raise ValueError(f"NIH: expected patient allocation near 70/10/20, got {fractions.to_dict()}")
     if dataset == "COVIDx":
+        if "patient_id_provenance" in df and df["patient_id_provenance"].ne("manifest").any():
+            raise ValueError("COVIDx: patient IDs inferred from filenames cannot verify patient leakage")
         if "data_source" not in df:
             raise ValueError("COVIDx: verified data_source metadata required")
-        if df["data_source"].astype(str).str.lower().isin({"unknown", "unspecified", "covidx_cxr4"}).any():
+        if df["data_source"].astype(str).str.strip().str.lower().isin({"unknown", "unspecified", "covidx_cxr4"}).any():
             raise ValueError("COVIDx: acquisition source metadata required; generic dataset-name source is insufficient")
         for split, frame in df.groupby("split"):
             if set(frame["label"].unique()) != {0, 1}:
                 raise ValueError(f"COVIDx {split}: both binary labels required")
-        print("[Split audit] COVIDx source/label distribution:")
-        print(df.groupby(["split", "data_source", "label"]).size().to_string())
-    print(f"[Split audit] {dataset}: disjoint patient partitions verified")
+        print("[Split audit] COVIDx source/label distribution:", flush=True)
+        print(df.groupby(["split", "data_source", "label"]).size().to_string(), flush=True)
+    file_col = next((c for c in ("filename", "Image Index", "image_id") if c in df), None)
+    if file_col and df.groupby(file_col)["split"].nunique().gt(1).any():
+        raise ValueError(f"{dataset}: image leakage across partitions")
+    print(f"[Split audit] {dataset}: disjoint patient partitions verified", flush=True)
+
+def _dataloader_worker_init(worker_id: int) -> None:
+    """Top-level callable is picklable under Linux/Windows spawn workers."""
+    cv2.setNumThreads(0)
+    torch.set_num_threads(1)
+
 
 def build_dataloaders(
     paths: Dict[str, object], batch_size: int, allow_missing: bool,
@@ -183,11 +194,11 @@ def build_dataloaders(
             raise AssertionError(f"[CRITICAL] {name} split coverage is {pct:.2f}% (< 100.00%).")
 
     train_nih = df_nih[df_nih["split"] == "train"].reset_index(drop=True)
-    val_nih = df_nih[df_nih["split"] == "val"].reset_index(drop=True)
+    val_nih = df_nih[df_nih["split"] == "val"].sample(frac=1, random_state=42).reset_index(drop=True)
     train_covid = df_covid[df_covid["split"] == "train"].reset_index(drop=True)
-    val_covid = df_covid[df_covid["split"] == "val"].reset_index(drop=True)
+    val_covid = df_covid[df_covid["split"] == "val"].sample(frac=1, random_state=44).reset_index(drop=True)
     train_tb = df_tb[df_tb["split"] == "train"].reset_index(drop=True)
-    val_tb = df_tb[df_tb["split"] == "val"].reset_index(drop=True)
+    val_tb = df_tb[df_tb["split"] == "val"].sample(frac=1, random_state=43).reset_index(drop=True)
 
     train_transforms = train_transform if train_transform is not None else get_train_transforms(image_size=512)
     val_transforms = val_transform if val_transform is not None else get_val_transforms(image_size=512)
@@ -246,14 +257,10 @@ def build_dataloaders(
         shuffle=True,
     )
 
-    def _dataloader_worker_init(worker_id: int) -> None:
-        """Prevents OpenCV/OpenMP thread oversubscription inside workers."""
-        cv2.setNumThreads(0)
-        torch.set_num_threads(1)
-
-    num_workers = int(
-        os.environ.get("LUNGRAY_NUM_WORKERS", "8" if os.name != "nt" else "0")
-    )
+    num_workers = int(os.environ.get("LUNGRAY_NUM_WORKERS", str(min(2, os.cpu_count() or 1)) if os.name != "nt" else "0"))
+    if num_workers < 0:
+        raise ValueError("LUNGRAY_NUM_WORKERS must be nonnegative")
+    cv2.setNumThreads(0)
     loader_kwargs = {
         "num_workers": num_workers,
         "pin_memory": torch.cuda.is_available(),
@@ -306,17 +313,17 @@ def build_dataloaders(
     )
 
     val_loader_a = DataLoader(
-        ds_val_nih, batch_size=batch_size, shuffle=True,
+        ds_val_nih, batch_size=batch_size, shuffle=False,
         generator=torch.Generator().manual_seed(42),
         collate_fn=multitask_collate_fn, **loader_kwargs,
     )
     val_loader_b = DataLoader(
-        ds_val_tb, batch_size=batch_size, shuffle=True,
+        ds_val_tb, batch_size=batch_size, shuffle=False,
         generator=torch.Generator().manual_seed(43),
         collate_fn=multitask_collate_fn, **loader_kwargs,
     )
     val_loader_c = DataLoader(
-        ds_val_covid, batch_size=batch_size, shuffle=True,
+        ds_val_covid, batch_size=batch_size, shuffle=False,
         generator=torch.Generator().manual_seed(44),
         collate_fn=multitask_collate_fn, **loader_kwargs,
     )

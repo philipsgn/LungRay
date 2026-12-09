@@ -19,11 +19,12 @@ Usage:
 """
 import argparse
 import json
+import math
+import time
 import os
 import sys
 from typing import Dict, Optional, Tuple
 
-import cv2
 import numpy as np
 import torch
 
@@ -35,15 +36,10 @@ for path in (project_root, current_dir):
 
 import train_kaggle  # noqa: E402  (shared dataloader/plotting pipeline)
 
-if not hasattr(train_kaggle, "cv2"):
-    # train_kaggle's DataLoader worker_init references a module-level cv2 that it
-    # never imports; inject it so Kaggle Linux workers do not crash.
-    train_kaggle.cv2 = cv2
-
 from src.data.ingestion import resolve_dataset_paths  # noqa: E402
 from src.models.losses import MaskedMultiTaskLoss  # noqa: E402
 from src.models.multi_task_net import MultiTaskChestXrayNet  # noqa: E402
-from src.models.trainer import MultiTaskTrainer  # noqa: E402
+from src.models.trainer import MultiTaskTrainer, RuntimeBudgetExceeded, atomic_output  # noqa: E402
 from src.utils.threshold_tuning import (  # noqa: E402
     NIH_PATHOLOGY_NAMES,
     find_best_threshold_youden,
@@ -98,6 +94,7 @@ def collect_probabilities(
     head_name: str,
     device: torch.device,
     max_batches: Optional[int] = None,
+    runtime_check=None,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Collects (probabilities, labels) for one head from a single-task loader."""
     model.eval()
@@ -107,8 +104,11 @@ def collect_probabilities(
     for batch_idx, batch in enumerate(loader):
         if max_batches is not None and batch_idx >= max_batches:
             break
+        if runtime_check is not None:
+            runtime_check()
         images = batch["images"].to(device)
-        probs = model.predict(images)[head_name].float().cpu().numpy()
+        with torch.autocast(device_type=device.type, enabled=device.type == "cuda"):
+            probs = model.predict(images)[head_name].float().cpu().numpy()
         labels = batch["labels"]
         if isinstance(labels, list):
             labels = torch.stack(labels).cpu().numpy()
@@ -116,6 +116,8 @@ def collect_probabilities(
             labels = labels.cpu().numpy()
         all_probs.append(probs)
         all_labels.append(labels)
+        if batch_idx == 0 or (batch_idx + 1) % 50 == 0 or batch_idx + 1 == len(loader):
+            print(f"[Calibration] {head_name}: batch {batch_idx + 1}/{len(loader)}", flush=True)
 
     if not all_probs:
         return np.empty((0,), dtype=np.float32), np.empty((0,), dtype=np.float32)
@@ -127,6 +129,7 @@ def calibrate_thresholds(
     loaders: Dict[str, object],
     device: torch.device,
     max_batches: Optional[int] = None,
+    runtime_check=None,
 ) -> Dict[str, object]:
     """Derives clinical decision thresholds with Youden's J statistic."""
     thresholds: Dict[str, object] = {
@@ -135,7 +138,7 @@ def calibrate_thresholds(
     }
 
     probs_a, labels_a = collect_probabilities(
-        model, loaders["val_loader_a"], "head_a", device, max_batches
+        model, loaders["val_loader_a"], "head_a", device, max_batches, runtime_check
     )
     if probs_a.size > 0:
         thresholds["head_a_nih_14"] = tune_multilabel_thresholds(
@@ -151,7 +154,7 @@ def calibrate_thresholds(
     ]
     for loader_key, head_name, output_key, positive_class in binary_specs:
         probs, labels = collect_probabilities(
-            model, loaders[loader_key], head_name, device, max_batches
+            model, loaders[loader_key], head_name, device, max_batches, runtime_check
         )
         if probs.size == 0:
             continue
@@ -278,11 +281,12 @@ def build_optimizer(model, args):
     ], weight_decay=decay)
 
 def main() -> None:
+    run_started = time.monotonic()
     args = parse_args()
 
     if args.epochs < 1 or args.batch_size < 3:
         raise ValueError("epochs must be positive and batch-size must include all three tasks")
-    if args.patience < 1 or args.min_delta < 0.0:
+    if args.patience < 1 or not math.isfinite(args.min_delta) or args.min_delta < 0.0 or not math.isfinite(args.max_runtime_minutes) or args.max_runtime_minutes < 0:
         raise ValueError("patience must be >= 1 and min-delta must be >= 0")
     if os.path.isdir("/kaggle") and not torch.cuda.is_available():
         raise RuntimeError("Kaggle GPU required; enable a GPU accelerator before training")
@@ -301,6 +305,10 @@ def main() -> None:
         if args.resume
         else None
     )
+    if resume_path and not os.path.isfile(resume_path):
+        raise FileNotFoundError(f"Resume checkpoint not found: {resume_path}")
+    if not args.resume and any(os.path.isfile(os.path.join(str(paths["output_dir"]), name)) for name in (args.save_name, "last_model.pth")):
+        raise FileExistsError("Existing training checkpoints; use --resume or select a new run directory")
     max_runtime_budget = (
         float(args.max_runtime_minutes)
         if args.max_runtime_minutes is not None and args.max_runtime_minutes > 0
@@ -322,7 +330,7 @@ def main() -> None:
 
     model = MultiTaskChestXrayNet(
         backbone_name=args.backbone,
-        pretrained=not args.from_scratch,
+        pretrained=not args.from_scratch and not args.resume,
         img_size=512,
         num_classes_c=1,
         head_norm=args.head_norm,
@@ -334,7 +342,7 @@ def main() -> None:
         setter(True)
     criterion = build_criterion(args)
 
-    if not args.from_scratch and not getattr(model.backbone, "pretrained_loaded", False):
+    if not args.from_scratch and not args.resume and not getattr(model.backbone, "pretrained_loaded", False):
         raise RuntimeError("Pretrained encoder unavailable. Attach offline weights or explicitly use --from-scratch.")
     optimizer = build_optimizer(model, args)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
@@ -360,6 +368,8 @@ def main() -> None:
         log_interval=50,
     )
 
+    trainer.runtime_started = run_started
+
     print(
         f"[Criterion] Head A={args.head_a_criterion} | Head B=bce | "
         f"Head C={args.head_c_criterion} | head_norm={args.head_norm}",
@@ -378,42 +388,47 @@ def main() -> None:
     )
 
     best_path = os.path.join(str(paths["output_dir"]), args.save_name)
-    if os.path.isfile(best_path):
-        checkpoint = torch.load(best_path, map_location=device, weights_only=False)
-        state = checkpoint.get("model_state_dict", checkpoint)
-        model.load_state_dict(state)
-        print(f"[Calibration] Loaded best checkpoint from {best_path}", flush=True)
-    else:
-        raise RuntimeError("No best checkpoint was produced; calibration is aborted")
-
-    train_kaggle.plot_and_save_curves(
-        history_df,
-        os.path.join(str(paths["results_dir"]), "multitask_training_curves.png"),
-    )
-
     thresholds_path = None
-    if not args.no_calibrate:
-        thresholds = calibrate_thresholds(
-            model,
-            loaders,
-            device,
-            max_batches=None,
-        )
-        thresholds_out = args.thresholds_out or os.path.join(
-            project_root, "configs", ("optimal_thresholds_convnext.json" if "convnext" in args.backbone else f"optimal_thresholds_{args.backbone}.json")
-        )
-        thresholds["backbone"] = args.backbone
-        thresholds["checkpoint"] = os.path.abspath(best_path)
-        thresholds["calibration_split"] = "validation_all"
-        save_thresholds_json(thresholds, thresholds_out)
-        thresholds_path = os.path.abspath(thresholds_out)
-        print(f"[Calibration] Optimal thresholds saved to {thresholds_out}", flush=True)
+    calibration_status = "disabled" if args.no_calibrate else "pending"
+    if not os.path.isfile(best_path):
+        if trainer.stop_reason != "quota":
+            raise RuntimeError("No best checkpoint was produced; calibration is aborted")
+        calibration_status = "deferred_quota_no_validated_checkpoint"
+        best_path = None
+    elif trainer.stop_reason == "quota" or trainer.runtime_exhausted():
+        calibration_status = "deferred_quota"
+        print("[Quota Guard] Preserved best/last; full-validation calibration deferred.", flush=True)
+    else:
+        checkpoint = torch.load(best_path, map_location="cpu", weights_only=False)
+        model.load_state_dict(checkpoint["model_state_dict"], strict=True)
+        print(f"[Calibration] Loaded best checkpoint from {best_path}", flush=True)
+        train_kaggle.plot_and_save_curves(history_df, os.path.join(str(paths["results_dir"]), "multitask_training_curves.png"))
+        if not args.no_calibrate:
+            try:
+                thresholds = calibrate_thresholds(model, loaders, device, runtime_check=trainer.check_runtime)
+                trainer.check_runtime()
+                thresholds_out = args.thresholds_out or os.path.join("configs", f"optimal_thresholds_{args.backbone}.json")
+                thresholds["backbone"] = args.backbone
+                thresholds["checkpoint"] = os.path.abspath(best_path)
+                thresholds["calibration_split"] = "validation_all"
+                os.makedirs(os.path.dirname(os.path.abspath(thresholds_out)), exist_ok=True)
+                with atomic_output(thresholds_out) as temporary:
+                    save_thresholds_json(thresholds, temporary)
+                thresholds_path = os.path.abspath(thresholds_out)
+                calibration_status = "completed"
+                print(f"[Calibration] Optimal thresholds saved to {thresholds_out}", flush=True)
+            except RuntimeBudgetExceeded:
+                trainer.stop_reason = "quota"
+                calibration_status = "deferred_quota"
+                print("[Quota Guard] Calibration interrupted; no partial threshold artifact published.", flush=True)
 
     run_summary = {
         "backbone": args.backbone,
         "epochs_completed": int(len(history_df)),
         "best_val_score": round(float(trainer.best_val_score), 6),
-        "checkpoint_path": os.path.abspath(best_path),
+        "checkpoint_path": os.path.abspath(best_path) if best_path else None,
+        "stop_reason": trainer.stop_reason,
+        "calibration_status": calibration_status,
         "thresholds_path": thresholds_path,
     }
     summary_path = os.path.join(str(paths["results_dir"]), "run_summary.json")

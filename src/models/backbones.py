@@ -29,7 +29,7 @@ def _find_local_weights(model_name: str) -> Optional[str]:
         f"dataset/{model_name}*.pth",
     ]
     for pattern in search_patterns:
-        matches = glob.glob(pattern, recursive=True)
+        matches = sorted(glob.glob(pattern, recursive=True))
         if matches and os.path.exists(matches[0]):
             return matches[0]
     return None
@@ -101,7 +101,7 @@ def build_backbone(
     name = name.lower()
     local_weights = _find_local_weights(name) if pretrained else None
 
-    print(f"[*] Initializing backbone '{name}' (pretrained={pretrained})...")
+    print(f"[*] Initializing backbone '{name}' (pretrained={pretrained})...", flush=True)
     if local_weights:
         print(f"[*] Found local offline weights for '{name}': {local_weights}")
 
@@ -110,12 +110,17 @@ def build_backbone(
             # If local checkpoint found and pretrained requested, create uninitialized first
             if local_weights and pretrained_flag:
                 m = timm.create_model(arch_name, pretrained=False, num_classes=0)
-                state_dict = torch.load(local_weights, map_location="cpu")
+                state_dict = torch.load(local_weights, map_location="cpu", weights_only=False)
                 # Handle possible state_dict key wrappers (e.g. 'state_dict', 'model')
-                if "state_dict" in state_dict:
+                if "model_state_dict" in state_dict:
+                    state_dict = state_dict["model_state_dict"]
+                elif "state_dict" in state_dict:
                     state_dict = state_dict["state_dict"]
                 elif "model" in state_dict:
                     state_dict = state_dict["model"]
+                state_dict = {key.removeprefix("module."): value for key, value in state_dict.items()}
+                if any(key.startswith("backbone.") for key in state_dict):
+                    state_dict = {key.removeprefix("backbone."): value for key, value in state_dict.items() if key.startswith("backbone.")}
                 if "convnext" in arch_name:
                     from timm.models.convnext import checkpoint_filter_fn
                     state_dict = checkpoint_filter_fn(state_dict, m)
@@ -129,7 +134,10 @@ def build_backbone(
                 print(f"[OK] Successfully loaded local pretrained weights into {arch_name}!")
                 return m
             
-            # Normal creation via timm (downloads if pretrained_flag is True)
+            offline = os.environ.get("LUNGRAY_OFFLINE", "1" if os.path.isdir("/kaggle/input") else "0") == "1" or os.environ.get("HF_HUB_OFFLINE") == "1"
+            if pretrained_flag and offline:
+                raise RuntimeError("Offline initialization requires attached encoder weights; set LUNGRAY_OFFLINE=0 only to permit downloads")
+            # Normal creation via timm (downloads only when permitted)
             old_timeout = socket.getdefaulttimeout()
             try:
                 if pretrained_flag:

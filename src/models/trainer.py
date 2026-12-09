@@ -10,6 +10,11 @@ Coordinates multi-task model optimization with:
 - Early Stopping and Cosine Annealing LR scheduling
 """
 import os
+import math
+import shutil
+import tempfile
+import uuid
+from contextlib import contextmanager, ExitStack
 import time
 from typing import Dict, List, Optional, Tuple, Any
 import numpy as np
@@ -38,6 +43,58 @@ def multitask_collate_fn(batch: List[Dict[str, Any]]) -> Dict[str, Any]:
         "labels": labels,
         "image_ids": image_ids,
     }
+
+
+class RuntimeBudgetExceeded(RuntimeError):
+    """A cooperative deadline was reached between GPU batches."""
+
+
+@contextmanager
+def atomic_output(path):
+    """Unique sibling temporary file; failed writes preserve the previous artifact."""
+    fd, temporary = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=os.path.dirname(os.path.abspath(path)))
+    os.close(fd)
+    try:
+        yield temporary
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
+
+
+@contextmanager
+def artifact_lock(path):
+    """Process-owned advisory lock; the OS releases it after a killed kernel.
+
+    The tiny lock file intentionally remains to avoid unlink/recreate inode races.
+    """
+    with open(path, "a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            if os.fstat(handle.fileno()).st_size == 0:
+                handle.write(b"0")
+                handle.flush()
+            handle.seek(0)
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError as exc:
+                raise RuntimeError(f"Training output is already in use: {path}") from exc
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                raise RuntimeError(f"Training output is already in use: {path}") from exc
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 class MultiTaskTrainer:
@@ -82,6 +139,15 @@ class MultiTaskTrainer:
         else:
             self.scaler = torch.cuda.amp.GradScaler(enabled=self.mixed_precision)
 
+        if early_stopping_patience < 1 or not math.isfinite(early_stopping_min_delta) or early_stopping_min_delta < 0:
+            raise ValueError("patience must be positive and min-delta finite/nonnegative")
+        if max_runtime_minutes is not None and (not math.isfinite(max_runtime_minutes) or max_runtime_minutes < 0):
+            raise ValueError("max_runtime_minutes must be finite/nonnegative")
+        self.runtime_started = time.monotonic()
+        self.stop_reason = None
+        self.run_id = uuid.uuid4().hex
+        self.early_stopping_reference = -1.0
+        self.pending_train_metrics = None
         self.early_stopping_patience = max(1, int(early_stopping_patience))
         self.early_stopping_min_delta = max(0.0, float(early_stopping_min_delta))
         self.max_runtime_minutes = (
@@ -135,13 +201,18 @@ class MultiTaskTrainer:
                 logits = self.model(images)
                 loss, metrics = self.criterion(logits, targets, task_ids)
 
+            if not torch.isfinite(loss):
+                raise FloatingPointError("Non-finite training loss; optimizer update aborted")
             self.scaler.scale(loss).backward()
             self.scaler.step(self.optimizer)
             self.scaler.update()
         else:
             logits = self.model(images)
             loss, metrics = self.criterion(logits, targets, task_ids)
+            if not torch.isfinite(loss):
+                raise FloatingPointError("Non-finite training loss; optimizer update aborted")
             loss.backward()
+            torch.nn.utils.clip_grad_norm_(self.model.parameters(), float("inf"), error_if_nonfinite=True)
             self.optimizer.step()
 
         return float(loss.detach().item()), metrics
@@ -166,12 +237,13 @@ class MultiTaskTrainer:
                 flush=True,
             )
 
-        start_time = time.time()
+        start_time = time.monotonic()
         running_loss = 0.0
         processed = 0
         for batch_idx, batch in enumerate(train_loader):
             if batch_idx >= max_batches:
                 break
+            self.check_runtime()
             loss_val, metrics = self.train_step(batch)
             total_loss += loss_val
             running_loss += loss_val
@@ -183,18 +255,23 @@ class MultiTaskTrainer:
                     counts[k] += 1
 
             if processed == 1 or processed % self.log_interval == 0 or processed == max_batches:
-                elapsed = time.time() - start_time
+                elapsed = time.monotonic() - start_time
                 avg_running = running_loss / processed
                 eta = elapsed / processed * (max_batches - processed)
                 print(
                     f"  [Epoch {epoch:02d}] batch {processed:,d}/{max_batches:,d} | "
-                    f"loss={avg_running:.4f} | elapsed={elapsed / 60:.1f}m | "
+                    f"loss={avg_running:.4f} (A={head_losses['loss_a']/max(1, counts['loss_a']):.4f}, "
+                    f"B={head_losses['loss_b']/max(1, counts['loss_b']):.4f}, C={head_losses['loss_c']/max(1, counts['loss_c']):.4f}) | "
+                    f"LR={[g['lr'] for g in self.optimizer.param_groups]} | "
+                    f"VRAM={self._peak_memory_mb():.1f}MB | elapsed={elapsed / 60:.1f}m | "
                     f"eta={eta / 60:.1f}m",
                     flush=True,
                 )
 
-        elapsed = time.time() - start_time
-        avg_loss = total_loss / max(1, processed)
+        elapsed = time.monotonic() - start_time
+        if not processed:
+            raise ValueError("Training loader produced no batches")
+        avg_loss = total_loss / processed
         summary = {
             "train_loss": avg_loss,
             "train_loss_a": head_losses["loss_a"] / max(1, counts["loss_a"]),
@@ -228,9 +305,9 @@ class MultiTaskTrainer:
         """
         self.model.eval()
         metrics: Dict[str, float] = {
-            "val_auc_a": 0.50,
-            "val_auc_b": 0.50,
-            "val_auc_c": 0.50,
+            "val_auc_a": float("nan"),
+            "val_auc_b": float("nan"),
+            "val_auc_c": float("nan"),
             "val_combined_score": 0.50,
         }
 
@@ -253,6 +330,7 @@ class MultiTaskTrainer:
                 else:
                     images = batch[0].to(self.device)
                 targets = batch["labels"] if isinstance(batch, dict) else batch[1]
+                self.check_runtime()
                 with self._val_autocast():
                     preds = self.model.predict(images)["head_a"].cpu().numpy()
                 all_preds_a.append(preds)
@@ -275,7 +353,7 @@ class MultiTaskTrainer:
                     # Compute AUROC if both positive and negative samples exist
                     if len(np.unique(y_true[:, c])) > 1:
                         aucs.append(roc_auc_score(y_true[:, c], y_pred[:, c]))
-                metrics["val_auc_a"] = float(np.mean(aucs)) if aucs else 0.50
+                metrics["val_auc_a"] = float(np.mean(aucs)) if aucs else float("nan")
 
         # 2. Evaluate Head B
         if val_loader_b is not None and len(val_loader_b) > 0:
@@ -296,6 +374,7 @@ class MultiTaskTrainer:
                 else:
                     images = batch[0].to(self.device)
                 targets = batch["labels"] if isinstance(batch, dict) else batch[1]
+                self.check_runtime()
                 with self._val_autocast():
                     preds = self.model.predict(images)["head_b"].cpu().numpy().reshape(-1)
                 all_preds_b.append(preds)
@@ -335,6 +414,7 @@ class MultiTaskTrainer:
                 else:
                     images = batch[0].to(self.device)
                 targets = batch["labels"] if isinstance(batch, dict) else batch[1]
+                self.check_runtime()
                 with self._val_autocast():
                     preds = self.model.predict(images)["head_c"].cpu().numpy()
                 all_preds_c.append(preds)
@@ -363,12 +443,14 @@ class MultiTaskTrainer:
                                 roc_auc_score(y_true, y_pred, multi_class="ovr", average="macro")
                             )
                     except Exception:
-                        metrics["val_auc_c"] = 0.50
+                        metrics["val_auc_c"] = float("nan")
 
         # Calculate weighted combined validation score
         w_a = self.metric_weights.get("auc_a", 0.40)
         w_b = self.metric_weights.get("auc_b", 0.30)
         w_c = self.metric_weights.get("auc_c", 0.30)
+        if not all(math.isfinite(metrics[key]) for key in ("val_auc_a", "val_auc_b", "val_auc_c")):
+            raise ValueError("Validation AUROC unavailable: each head needs eligible positive/negative labels")
         score = (
             w_a * metrics["val_auc_a"] +
             w_b * metrics["val_auc_b"] +
@@ -387,8 +469,10 @@ class MultiTaskTrainer:
         """Atomically saves a resumable checkpoint (survives Kaggle interruptions)."""
         payload = {
             "epoch": epoch,
+            "run_id": self.run_id,
             "backbone_name": getattr(self.model, "backbone_name", None),
             "img_size": getattr(self.model, "img_size", None),
+            "head_norm": getattr(self.model, "head_norm_name", None),
             "stage": stage,
             "model_state_dict": self.model.state_dict(),
             "optimizer_state_dict": self.optimizer.state_dict(),
@@ -400,184 +484,184 @@ class MultiTaskTrainer:
             "patience_counter": self.patience_counter,
             "val_metrics": val_metrics,
             "history": self.history,
+            "early_stopping_reference": self.early_stopping_reference,
+            "train_metrics": self.pending_train_metrics,
+            "stop_reason": self.stop_reason,
+            "selection_policy": {"min_delta": self.early_stopping_min_delta, "metric_weights": self.metric_weights},
         }
-        tmp_path = f"{path}.tmp"
-        torch.save(payload, tmp_path)
-        os.replace(tmp_path, path)
+        with atomic_output(path) as temporary:
+            torch.save(payload, temporary)
 
     def _write_history_csv(self, history_path: str) -> pd.DataFrame:
         """Atomically persists training_history.csv for crash-safe Kaggle telemetry."""
         history_df = pd.DataFrame(self.history)
-        tmp_path = f"{history_path}.tmp"
-        history_df.to_csv(tmp_path, index=False)
-        os.replace(tmp_path, history_path)
+        with atomic_output(history_path) as temporary:
+            history_df.to_csv(temporary, index=False)
         return history_df
 
-    def fit(
-        self,
-        train_loader: DataLoader,
-        val_loader_a: Optional[DataLoader] = None,
-        val_loader_b: Optional[DataLoader] = None,
-        val_loader_c: Optional[DataLoader] = None,
-        epochs: int = 25,
-        save_name: str = "best_model.pth",
-        resume_from: Optional[str] = None,
-    ) -> pd.DataFrame:
+    def runtime_exhausted(self):
+        return self.max_runtime_minutes is not None and (time.monotonic() - self.runtime_started) >= self.max_runtime_minutes * 60
+
+    def check_runtime(self):
+        if self.runtime_exhausted():
+            raise RuntimeBudgetExceeded("[Quota Guard] Wall-clock budget exhausted")
+
+    def _peak_memory_mb(self):
+        if self.device.type == "cuda" and torch.cuda.is_available():
+            return torch.cuda.max_memory_allocated(self.device) / (1024 * 1024)
+        return 0.0
+
+    def fit(self, train_loader, val_loader_a=None, val_loader_b=None, val_loader_c=None,
+            epochs=25, save_name="best_model.pth", resume_from=None):
+        """Resume pending validation before training again; checkpoint only complete epochs.
+
+        Deadline interruption during training retains the prior durable checkpoint;
+        that unfinished epoch must be replayed. A trained checkpoint resumes only
+        validation. A validated checkpoint continues at the next epoch.
         """
-        Runs full training loop with validation, early stopping and checkpointing.
-
-        Args:
-            resume_from: Optional ``last_model.pth`` path. Restores model,
-                optimizer, scaler, scheduler and history, then continues from
-                the next epoch.
-        """
-        start_epoch = 1
-        if resume_from and os.path.isfile(resume_from):
-            try:
-                checkpoint = torch.load(
-                    resume_from, map_location=self.device, weights_only=False
-                )
-            except TypeError:
-                checkpoint = torch.load(resume_from, map_location=self.device)
-
-            self.model.load_state_dict(checkpoint["model_state_dict"])
-            if checkpoint.get("optimizer_state_dict"):
-                self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
-            if self.lr_scheduler is not None and checkpoint.get("lr_scheduler_state_dict"):
-                self.lr_scheduler.load_state_dict(checkpoint["lr_scheduler_state_dict"])
-            if self.mixed_precision and checkpoint.get("scaler_state_dict"):
-                self.scaler.load_state_dict(checkpoint["scaler_state_dict"])
-
-            self.best_val_score = float(checkpoint.get("best_val_score", -1.0))
-            self.patience_counter = int(checkpoint.get("patience_counter", 0))
-            self.history = checkpoint.get("history", []) or []
-            start_epoch = int(checkpoint.get("epoch", 0)) + 1
-            # The "trained" checkpoint is written before validation and before
-            # the scheduler step. Catch the LR schedule up on resume.
-            if checkpoint.get("stage") == "trained" and self.lr_scheduler is not None:
-                self.lr_scheduler.step()
-            print(
-                f"[Resume] Loaded {resume_from} | last epoch={start_epoch - 1} | "
-                f"best={self.best_val_score:.4f} | continue from epoch {start_epoch}.",
-                flush=True,
-            )
-
+        best_path = os.path.join(self.checkpoint_dir, save_name)
         last_path = os.path.join(self.checkpoint_dir, "last_model.pth")
         history_path = os.path.join(self.results_dir, "training_history.csv")
-        fit_start = time.time()
+        if os.path.abspath(best_path) == os.path.abspath(last_path):
+            raise ValueError("Best checkpoint and last_model.pth must have distinct names")
+        lock_paths = sorted({os.path.join(os.path.abspath(directory), ".training.lock") for directory in (self.checkpoint_dir, self.results_dir)})
+        with ExitStack() as stack:
+            for path in lock_paths:
+                stack.enter_context(artifact_lock(path))
+            return self._fit_locked(train_loader, val_loader_a, val_loader_b, val_loader_c,
+                                    epochs, best_path, last_path, history_path, resume_from)
+
+    def _fit_locked(self, train_loader, val_loader_a, val_loader_b, val_loader_c,
+                    epochs, best_path, last_path, history_path, resume_from):
+        start_epoch, pending = 1, False
+        if resume_from:
+            if not os.path.isfile(resume_from):
+                raise FileNotFoundError(f"Resume checkpoint not found: {resume_from}")
+            checkpoint = torch.load(resume_from, map_location="cpu", weights_only=False)
+            if checkpoint.get("stage") not in {"trained", "validated"}:
+                raise ValueError("Resume requires a trained/validated checkpoint")
+            if checkpoint.get("backbone_name") not in {None, getattr(self.model, "backbone_name", None)}:
+                raise ValueError("Resume backbone mismatch")
+            for key, actual in (("img_size", getattr(self.model, "img_size", None)), ("head_norm", getattr(self.model, "head_norm_name", None))):
+                if key in checkpoint and checkpoint[key] != actual:
+                    raise ValueError(f"Resume {key} mismatch")
+            saved_policy = checkpoint.get("selection_policy")
+            expected_policy = {"min_delta": self.early_stopping_min_delta, "metric_weights": self.metric_weights}
+            if saved_policy is not None and saved_policy != expected_policy:
+                raise ValueError("Resume selection policy mismatch")
+            self.run_id = checkpoint.get("run_id", self.run_id)
+            self.model.load_state_dict(checkpoint["model_state_dict"], strict=True)
+            saved_scheduler = checkpoint.get("lr_scheduler_state_dict")
+            if self.lr_scheduler is not None:
+                if not saved_scheduler:
+                    raise ValueError("Resume checkpoint has no scheduler state")
+                if "T_max" in saved_scheduler and saved_scheduler["T_max"] != getattr(self.lr_scheduler, "T_max", None):
+                    raise ValueError("Resume cosine schedule horizon changed; keep the original --epochs")
+                self.lr_scheduler.load_state_dict(saved_scheduler)
+            self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+            if self.mixed_precision and checkpoint.get("scaler_state_dict"):
+                self.scaler.load_state_dict(checkpoint["scaler_state_dict"])
+            self.best_val_score = float(checkpoint.get("best_val_score", -1))
+            if not math.isfinite(self.best_val_score):
+                raise ValueError("Non-finite best score in resume checkpoint")
+            self.early_stopping_reference = float(checkpoint.get("early_stopping_reference", self.best_val_score))
+            self.patience_counter = int(checkpoint.get("patience_counter", 0))
+            self.history = checkpoint.get("history", []) or []
+            self.pending_train_metrics = checkpoint.get("train_metrics")
+            pending = checkpoint["stage"] == "trained"
+            start_epoch = int(checkpoint["epoch"]) + (0 if pending else 1)
+            if self.best_val_score >= 0:
+                source_best = os.path.join(os.path.dirname(resume_from), os.path.basename(best_path))
+                if not os.path.isfile(source_best):
+                    raise FileNotFoundError("Resume requires the matching best checkpoint beside last_model.pth")
+                selected = torch.load(source_best, map_location="cpu", weights_only=False)
+                if checkpoint.get("run_id") and selected.get("run_id") != self.run_id:
+                    raise ValueError("Best and last checkpoints belong to different runs")
+                selected_score = float(selected.get("best_val_score", -1))
+                if not math.isclose(selected_score, self.best_val_score, abs_tol=1e-10):
+                    # Crash after best replace but before last replace: replay validation
+                    # on the trained weights, keeping the already committed selection.
+                    if not (pending and selected.get("epoch") == checkpoint["epoch"] and selected_score > self.best_val_score):
+                        raise ValueError("Best and last checkpoint scores disagree; restore a consistent pair")
+                    self.best_val_score = selected_score
+                if os.path.abspath(source_best) != os.path.abspath(best_path):
+                    if os.path.exists(best_path):
+                        raise FileExistsError(f"Refusing to replace unrelated best checkpoint: {best_path}")
+                    with atomic_output(best_path) as temporary:
+                        shutil.copyfile(source_best, temporary)
+            # Optimization happened before a 'trained' save; scheduler has not stepped yet.
+            if pending:
+                self.optimizer._opt_called = True
+            print(f"[Resume] {resume_from} | epoch={start_epoch} | pending_validation={pending} | best={self.best_val_score:.4f}", flush=True)
+        elif any(os.path.exists(path) for path in (best_path, last_path, history_path)):
+            raise FileExistsError("Existing run artifacts found; use --resume or a new output directory")
+
+        self._write_history_csv(history_path)
+
+        if not pending and self.patience_counter >= self.early_stopping_patience:
+            self.stop_reason = "early_stopping"
+            print("[Early Stopping] Resume checkpoint already exhausted patience; no additional training.", flush=True)
+            return self._write_history_csv(history_path)
 
         for epoch in range(start_epoch, epochs + 1):
-            if (
-                self.max_runtime_minutes is not None
-                and (time.time() - fit_start) / 60.0 >= self.max_runtime_minutes
-            ):
-                print(
-                    f"[Quota Guard] Runtime budget ({self.max_runtime_minutes:.1f}m) reached "
-                    f"before epoch {epoch}; stopping cleanly.",
-                    flush=True,
-                )
+            epoch_start = time.monotonic()
+            train_metrics = self.pending_train_metrics if pending else None
+            try:
+                self.check_runtime()
+                if self.device.type == "cuda" and torch.cuda.is_available():
+                    torch.cuda.reset_peak_memory_stats(self.device)
+                if not pending:
+                    train_metrics = self.train_epoch(train_loader, epoch)
+                    self.pending_train_metrics = train_metrics
+                    self._save_checkpoint(last_path, epoch, None, "trained")
+                    print(f"[Epoch {epoch:02d}] Last checkpoint saved (trained; validation pending).", flush=True)
+                self.check_runtime()
+                val_metrics = self.validate_loaders(val_loader_a, val_loader_b, val_loader_c)
+            except RuntimeBudgetExceeded:
+                self.stop_reason = "quota"
+                print(f"[Quota Guard] Budget reached in epoch {epoch}; keeping completed checkpoint; calibration deferred.", flush=True)
                 break
-
-            epoch_start = time.time()
-            if self.device.type == "cuda" and torch.cuda.is_available():
-                torch.cuda.reset_peak_memory_stats(self.device)
-
-            train_metrics = self.train_epoch(train_loader, epoch)
-            # Save immediately after training: a validation interruption
-            # must not throw away hours of optimization.
-            self._save_checkpoint(last_path, epoch, None, "trained")
-            print(f" -> Last checkpoint saved to {last_path} (after train).", flush=True)
-
-            val_metrics = self.validate_loaders(val_loader_a, val_loader_b, val_loader_c)
-
-            if self.lr_scheduler is not None:
-                self.lr_scheduler.step()
-
-            epoch_time_s = time.time() - epoch_start
-            total_elapsed_min = (time.time() - fit_start) / 60.0
-            gpu_peak_mem_mb = 0.0
-            if self.device.type == "cuda" and torch.cuda.is_available():
-                gpu_peak_mem_mb = round(
-                    torch.cuda.max_memory_allocated(self.device) / (1024 * 1024), 1
-                )
-
-            current_score = float(val_metrics["val_combined_score"])
-            prev_best = self.best_val_score
-            improved = (prev_best < 0.0) or (
-                current_score > prev_best + self.early_stopping_min_delta
-            )
-            score_delta = (current_score - prev_best) if prev_best >= 0.0 else 0.0
-            if improved:
-                self.best_val_score = current_score
+            current = float(val_metrics["val_combined_score"])
+            if not math.isfinite(current):
+                raise ValueError("Non-finite validation score; best checkpoint preserved")
+            previous_best = self.best_val_score
+            selected = current > previous_best
+            meaningful = self.early_stopping_reference < 0 or current > self.early_stopping_reference + self.early_stopping_min_delta
+            if selected:
+                self.best_val_score = current
+            if meaningful:
+                self.early_stopping_reference = current
                 self.patience_counter = 0
             else:
                 self.patience_counter += 1
-
-            record = {
-                "epoch": epoch,
-                **train_metrics,
-                **val_metrics,
-                "best_val_score": float(self.best_val_score),
-                "patience_counter": int(self.patience_counter),
-                "epoch_time_s": round(epoch_time_s, 2),
-                "total_elapsed_min": round(total_elapsed_min, 2),
-                "gpu_peak_mem_mb": gpu_peak_mem_mb,
-                "lr": float(self.optimizer.param_groups[0]["lr"]),
-            }
-            lr_parts = []
-            for group_index, param_group in enumerate(self.optimizer.param_groups):
-                group_name = str(param_group.get("name", f"group_{group_index}"))
-                group_lr = float(param_group["lr"])
-                record[f"lr_{group_name}"] = group_lr
-                lr_parts.append(f"{group_name}={group_lr:.2e}")
+            # Record the LR that produced these weights, then persist the next-epoch scheduler state.
+            lrs = {str(g.get("name", f"group_{i}")): float(g["lr"]) for i, g in enumerate(self.optimizer.param_groups)}
+            record = {"epoch": epoch, **(train_metrics or {k: float("nan") for k in ("train_loss", "train_loss_a", "train_loss_b", "train_loss_c")}), **val_metrics,
+                      "best_val_score": self.best_val_score, "patience_counter": self.patience_counter,
+                      "epoch_time_s": round(time.monotonic() - epoch_start, 2),
+                      "total_elapsed_min": round((time.monotonic() - self.runtime_started) / 60, 2),
+                      "gpu_peak_mem_mb": round(self._peak_memory_mb(), 1), "lr": next(iter(lrs.values()))}
+            record.update({f"lr_{name}": value for name, value in lrs.items()})
+            if self.lr_scheduler is not None:
+                self.lr_scheduler.step()
             self.history.append(record)
-            self._write_history_csv(history_path)
-
-            print(
-                f"[Epoch {epoch:02d}/{epochs:02d}] "
-                f"Loss={train_metrics['train_loss']:.4f} "
-                f"(A={train_metrics['train_loss_a']:.4f}, "
-                f"B={train_metrics['train_loss_b']:.4f}, "
-                f"C={train_metrics['train_loss_c']:.4f}) | "
-                f"S_val={current_score:.4f} (AUC_A={val_metrics['val_auc_a']:.4f}, "
-                f"AUC_B={val_metrics['val_auc_b']:.4f}, AUC_C={val_metrics['val_auc_c']:.4f}) | "
-                f"Best={self.best_val_score:.4f} ({score_delta:+.4f}) | "
-                f"Patience={self.patience_counter}/{self.early_stopping_patience} | "
-                f"LR=[{', '.join(lr_parts)}] | VRAM={gpu_peak_mem_mb:.1f}MB | "
-                f"Time={epoch_time_s:.1f}s | Elapsed={total_elapsed_min:.1f}m",
-                flush=True,
-            )
-
-            if improved:
-                checkpoint_path = os.path.join(self.checkpoint_dir, save_name)
-                self._save_checkpoint(checkpoint_path, epoch, val_metrics, "validated")
-                print(
-                    f" -> Best checkpoint saved to {checkpoint_path} "
-                    f"(Best Score: {self.best_val_score:.4f})",
-                    flush=True,
-                )
-
+            self.pending_train_metrics = None
+            if selected:
+                self._save_checkpoint(best_path, epoch, val_metrics, "validated")
             self._save_checkpoint(last_path, epoch, val_metrics, "validated")
-
-            if not improved and self.patience_counter >= self.early_stopping_patience:
-                print(
-                    f"[Early Stopping] Triggered at epoch {epoch} "
-                    f"({self.patience_counter} epochs without improvement > "
-                    f"{self.early_stopping_min_delta:.4f}).",
-                    flush=True,
-                )
+            self._write_history_csv(history_path)
+            print(f"[Epoch {epoch:02d}/{epochs:02d}] Loss={record.get('train_loss', float('nan')):.4f} "
+                  f"(A={record.get('train_loss_a', float('nan')):.4f}, B={record.get('train_loss_b', float('nan')):.4f}, C={record.get('train_loss_c', float('nan')):.4f}) | "
+                  f"S_val={current:.4f} (AUC_A={val_metrics['val_auc_a']:.4f}, AUC_B={val_metrics['val_auc_b']:.4f}, AUC_C={val_metrics['val_auc_c']:.4f}) | "
+                  f"Best={self.best_val_score:.4f} delta={current-previous_best:+.4f} | Patience={self.patience_counter}/{self.early_stopping_patience} | "
+                  f"LR={lrs} | VRAM={record['gpu_peak_mem_mb']:.1f}MB | Time={record['epoch_time_s']:.1f}s | selected={selected}", flush=True)
+            pending = False
+            if self.patience_counter >= self.early_stopping_patience:
+                self.stop_reason = "early_stopping"
+                print(f"[Early Stopping] Triggered at epoch {epoch}, min_delta={self.early_stopping_min_delta:.4f}.", flush=True)
                 break
-
-            if (
-                self.max_runtime_minutes is not None
-                and epoch < epochs
-                and (time.time() - fit_start) / 60.0 >= self.max_runtime_minutes
-            ):
-                print(
-                    f"[Quota Guard] Runtime budget ({self.max_runtime_minutes:.1f}m) reached "
-                    f"after epoch {epoch}; stopping cleanly with checkpoints preserved.",
-                    flush=True,
-                )
+            if self.runtime_exhausted():
+                self.stop_reason = "quota"
+                print(f"[Quota Guard] Budget reached after epoch {epoch}; calibration deferred.", flush=True)
                 break
-
         return self._write_history_csv(history_path)

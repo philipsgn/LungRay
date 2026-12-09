@@ -208,8 +208,8 @@ def test_trainer_min_delta_early_stopping(tmp_path, monkeypatch, capsys):
 
     best_ckpt = torch.load(tmp_path / "ckpt" / "best_test.pth", map_location="cpu", weights_only=False)
     last_ckpt = torch.load(tmp_path / "ckpt" / "last_model.pth", map_location="cpu", weights_only=False)
-    assert best_ckpt["epoch"] == 1
-    assert best_ckpt["best_val_score"] == pytest.approx(0.600)
+    assert best_ckpt["epoch"] == 3
+    assert best_ckpt["best_val_score"] == pytest.approx(0.608)
     assert last_ckpt["epoch"] == 3
     csv_df = pd.read_csv(tmp_path / "res" / "training_history.csv")
     assert len(csv_df) == 3
@@ -223,7 +223,7 @@ def test_trainer_quota_guard_stops_cleanly(tmp_path, monkeypatch, capsys):
     from src.models.trainer import MultiTaskTrainer
 
     clock = {"now": 1000.0}
-    monkeypatch.setattr(trainer_mod.time, "time", lambda: clock["now"])
+    monkeypatch.setattr(trainer_mod.time, "monotonic", lambda: clock["now"])
 
     model = _TinyMultiTaskNet()
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
@@ -284,3 +284,419 @@ def test_kaggle_training_cli_defaults_for_two_models():
     assert overridden.min_delta == pytest.approx(0.002)
     assert overridden.max_runtime_minutes == pytest.approx(120.0)
     assert overridden.resume == "last_model.pth"
+
+# Independent review regressions for commit 1a65e91.
+def _trainer_for_audit(tmp_path, **kwargs):
+    from src.models.trainer import MultiTaskTrainer
+    from src.models.losses import MaskedMultiTaskLoss
+    model = _TinyMultiTaskNet()
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
+    scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=1, gamma=0.5)
+    return MultiTaskTrainer(model, MaskedMultiTaskLoss(), optimizer, scheduler,
+        device=torch.device("cpu"), mixed_precision=False,
+        checkpoint_dir=str(tmp_path / "ckpt"), results_dir=str(tmp_path / "res"), **kwargs)
+
+
+def _audit_val(score):
+    return {"val_auc_a": score, "val_auc_b": score, "val_auc_c": score, "val_combined_score": score}
+
+
+def test_resume_trained_validates_pending_epoch_without_retraining(tmp_path, monkeypatch):
+    first = _trainer_for_audit(tmp_path)
+    def interrupted(*args):
+        raise RuntimeError("validation worker interrupted")
+    monkeypatch.setattr(first, "validate_loaders", interrupted)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        first.fit(_synthetic_train_loader(), epochs=1, save_name="best.pth")
+    last = tmp_path / "ckpt/last_model.pth"
+    saved = torch.load(last, weights_only=False)
+    assert saved["stage"] == "trained" and saved["epoch"] == 1
+    assert saved["train_metrics"]["train_loss"] > 0
+    weights = {k: v.clone() for k, v in saved["model_state_dict"].items()}
+    resumed = _trainer_for_audit(tmp_path)
+    monkeypatch.setattr(resumed, "train_epoch", lambda *args: pytest.fail("must validate the pending epoch first"))
+    monkeypatch.setattr(resumed, "validate_loaders", lambda *args: _audit_val(0.72))
+    history = resumed.fit(_synthetic_train_loader(), epochs=1, save_name="best.pth", resume_from=str(last))
+    assert list(history.epoch) == [1]
+    assert history.lr.iloc[0] == pytest.approx(0.1)
+    validated = torch.load(last, weights_only=False)
+    assert validated["stage"] == "validated"
+    assert validated["optimizer_state_dict"]["param_groups"][0]["lr"] == pytest.approx(0.05)
+    assert all(torch.equal(v, resumed.model.state_dict()[k]) for k, v in weights.items())
+    assert (tmp_path / "ckpt/best.pth").exists()
+
+
+def test_resume_validated_matches_uninterrupted_lr_and_weights(tmp_path, monkeypatch):
+    torch.manual_seed(23)
+    full = _trainer_for_audit(tmp_path / "full")
+    initial = {k: v.clone() for k, v in full.model.state_dict().items()}
+    data = _synthetic_train_loader()
+    monkeypatch.setattr(full, "validate_loaders", lambda *args: _audit_val(0.75))
+    full_history = full.fit(data, epochs=3, save_name="best.pth")
+    split = _trainer_for_audit(tmp_path / "split")
+    split.model.load_state_dict(initial)
+    monkeypatch.setattr(split, "validate_loaders", lambda *args: _audit_val(0.75))
+    split.fit(data, epochs=1, save_name="best.pth")
+    resumed = _trainer_for_audit(tmp_path / "split")
+    monkeypatch.setattr(resumed, "validate_loaders", lambda *args: _audit_val(0.75))
+    actual = resumed.fit(data, epochs=3, save_name="best.pth", resume_from=str(tmp_path / "split/ckpt/last_model.pth"))
+    assert list(actual.epoch) == [1, 2, 3]
+    assert list(actual.lr) == list(full_history.lr)
+    assert resumed.lr_scheduler.state_dict() == full.lr_scheduler.state_dict()
+    for key, value in full.model.state_dict().items():
+        assert torch.equal(value, resumed.model.state_dict()[key])
+
+
+def test_quota_after_train_defers_validation_and_preserves_trained_weights(tmp_path, monkeypatch):
+    import src.models.trainer as module
+    clock = {"now": 0.0}
+    monkeypatch.setattr(module.time, "monotonic", lambda: clock["now"])
+    trainer = _trainer_for_audit(tmp_path, max_runtime_minutes=1)
+    original = trainer.train_epoch
+    def slow_training(*args):
+        result = original(*args)
+        clock["now"] = 61
+        return result
+    monkeypatch.setattr(trainer, "train_epoch", slow_training)
+    monkeypatch.setattr(trainer, "validate_loaders", lambda *args: pytest.fail("quota must defer validation"))
+    history = trainer.fit(_synthetic_train_loader(), epochs=5, save_name="best.pth")
+    assert history.empty and trainer.stop_reason == "quota"
+    saved = torch.load(tmp_path / "ckpt/last_model.pth", weights_only=False)
+    assert saved["stage"] == "trained"
+    assert not (tmp_path / "ckpt/best.pth").exists()
+
+
+def test_quota_before_first_epoch_is_clean_and_does_not_claim_a_best(tmp_path, monkeypatch):
+    import src.models.trainer as module
+    clock = {"now": 0.0}
+    monkeypatch.setattr(module.time, "monotonic", lambda: clock["now"])
+    trainer = _trainer_for_audit(tmp_path, max_runtime_minutes=1)
+    clock["now"] = 61
+    monkeypatch.setattr(trainer, "train_epoch", lambda *args: pytest.fail("no budget"))
+    assert trainer.fit([], epochs=2).empty
+    assert trainer.stop_reason == "quota"
+    assert not (tmp_path / "ckpt/last_model.pth").exists()
+
+
+def test_quota_mid_epoch_keeps_prior_durable_checkpoint(tmp_path, monkeypatch):
+    import src.models.trainer as module
+    clock = {"now": 0.0}
+    monkeypatch.setattr(module.time, "monotonic", lambda: clock["now"])
+    trainer = _trainer_for_audit(tmp_path, max_runtime_minutes=1)
+    monkeypatch.setattr(trainer, "validate_loaders", lambda *args: _audit_val(0.7))
+    trainer.fit(_synthetic_train_loader(), epochs=1, save_name="best.pth")
+    path = tmp_path / "ckpt/last_model.pth"
+    before = path.read_bytes()
+    resumed = _trainer_for_audit(tmp_path, max_runtime_minutes=1)
+    original = resumed.train_step
+    def slow_batch(batch):
+        result = original(batch)
+        clock["now"] = 61
+        return result
+    monkeypatch.setattr(resumed, "train_step", slow_batch)
+    history = resumed.fit(_synthetic_train_loader() * 2, epochs=3, save_name="best.pth", resume_from=str(path))
+    assert list(history.epoch) == [1]
+    assert resumed.stop_reason == "quota" and path.read_bytes() == before
+
+
+def test_atomic_failure_does_not_damage_prior_checkpoint_or_leave_tmp(tmp_path, monkeypatch):
+    import src.models.trainer as module
+    trainer = _trainer_for_audit(tmp_path)
+    path = tmp_path / "ckpt/probe.pth"
+    trainer._save_checkpoint(str(path), 0, None, "trained")
+    before = path.read_bytes()
+    def failed_save(payload, target):
+        Path(target).write_bytes(b"incomplete")
+        raise OSError("disk quota")
+    monkeypatch.setattr(module.torch, "save", failed_save)
+    with pytest.raises(OSError, match="disk quota"):
+        trainer._save_checkpoint(str(path), 1, None, "trained")
+    assert path.read_bytes() == before
+    assert not list(path.parent.glob("*.tmp"))
+
+
+def test_fresh_run_refuses_overwrite_and_missing_resume_fails(tmp_path):
+    trainer = _trainer_for_audit(tmp_path)
+    path = tmp_path / "ckpt/best.pth"
+    path.write_bytes(b"existing best")
+    with pytest.raises(FileExistsError):
+        trainer.fit([], save_name="best.pth")
+    assert path.read_bytes() == b"existing best"
+    with pytest.raises(FileNotFoundError):
+        trainer.fit([], resume_from=str(tmp_path / "missing.pth"))
+    with pytest.raises(ValueError, match="distinct"):
+        trainer.fit([], save_name="last_model.pth")
+
+
+def test_resumed_patience_does_not_train_again(tmp_path, monkeypatch):
+    trainer = _trainer_for_audit(tmp_path, early_stopping_patience=1)
+    monkeypatch.setattr(trainer, "validate_loaders", lambda *args: _audit_val(0.7))
+    trainer.fit(_synthetic_train_loader(), epochs=3, save_name="best.pth")
+    resumed = _trainer_for_audit(tmp_path, early_stopping_patience=1)
+    monkeypatch.setattr(resumed, "train_epoch", lambda *args: pytest.fail("patience exhausted"))
+    history = resumed.fit([], epochs=5, save_name="best.pth", resume_from=str(tmp_path / "ckpt/last_model.pth"))
+    assert len(history) == 2 and resumed.stop_reason == "early_stopping"
+
+
+def test_nonfinite_loss_and_validation_cannot_publish_best(tmp_path, monkeypatch):
+    trainer = _trainer_for_audit(tmp_path)
+    with torch.no_grad():
+        trainer.model.head_a.weight.fill_(float("nan"))
+    with pytest.raises(FloatingPointError):
+        trainer.train_step(_synthetic_train_loader()[0])
+    trainer = _trainer_for_audit(tmp_path / "val")
+    monkeypatch.setattr(trainer, "validate_loaders", lambda *args: _audit_val(float("nan")))
+    with pytest.raises(ValueError, match="Non-finite"):
+        trainer.fit(_synthetic_train_loader(), epochs=1, save_name="best.pth")
+    assert not (tmp_path / "val/ckpt/best.pth").exists()
+    assert torch.load(tmp_path / "val/ckpt/last_model.pth", weights_only=False)["stage"] == "trained"
+
+
+def test_no_validation_does_not_invent_chance_auc(tmp_path):
+    trainer = _trainer_for_audit(tmp_path)
+    with pytest.raises(ValueError, match="AUROC unavailable"):
+        trainer.validate_loaders()
+
+
+def test_worker_initializer_is_spawn_picklable():
+    import pickle
+    from train_kaggle import _dataloader_worker_init
+    assert pickle.loads(pickle.dumps(_dataloader_worker_init)) is _dataloader_worker_init
+
+
+def test_calibration_checks_deadline_before_inference(tmp_path):
+    from src.models.trainer import RuntimeBudgetExceeded
+    from train_multitask_kaggle import collect_probabilities
+    def deadline():
+        raise RuntimeBudgetExceeded("expired")
+    class NeverInfer:
+        def eval(self): pass
+        def predict(self, *args): pytest.fail("must check quota before inference")
+    with pytest.raises(RuntimeBudgetExceeded):
+        collect_probabilities(NeverInfer(), _synthetic_train_loader(), "head_a", torch.device("cpu"), runtime_check=deadline)
+
+
+def test_cli_quota_before_validation_skips_calibration_without_best(tmp_path, monkeypatch):
+    import train_multitask_kaggle as cli
+    from src.models.trainer import MultiTaskTrainer
+    args = cli.parse_args(["--from-scratch", "--epochs", "1", "--batch-size", "3"])
+    monkeypatch.setattr(cli, "parse_args", lambda: args)
+    monkeypatch.setattr(cli, "resolve_dataset_paths", lambda: dict(output_dir=tmp_path / "ckpt", results_dir=tmp_path / "res"))
+    monkeypatch.setattr(cli.train_kaggle, "build_dataloaders", lambda *a, **kw: dict(train_loader=[], val_loader_a=[], val_loader_b=[], val_loader_c=[]))
+    monkeypatch.setattr(cli, "MultiTaskChestXrayNet", lambda **kwargs: _TinyMultiTaskNet())
+    def quota(self, **kwargs):
+        self.stop_reason = "quota"
+        return pd.DataFrame()
+    monkeypatch.setattr(MultiTaskTrainer, "fit", quota)
+    monkeypatch.setattr(cli, "calibrate_thresholds", lambda *a, **kw: pytest.fail("quota must skip calibration"))
+    cli.main()
+    import json
+    summary = json.loads((tmp_path / "res/convnext_tiny/run_summary.json").read_text())
+    assert summary["checkpoint_path"] is summary["thresholds_path"] is None
+    assert summary["calibration_status"] == "deferred_quota_no_validated_checkpoint"
+
+def test_offline_model_state_wrapper_is_supported_without_network(convnext_model, monkeypatch, tmp_path):
+    import src.models.backbones as factory
+    path = tmp_path / "convnext_tiny_trihead.pth"
+    torch.save({"model_state_dict": convnext_model.state_dict()}, path)
+    monkeypatch.setattr(factory, "_find_local_weights", lambda _: str(path))
+    original = factory.timm.create_model
+    def offline(name, **kwargs):
+        assert not kwargs["pretrained"]
+        return original(name, **kwargs)
+    monkeypatch.setattr(factory.timm, "create_model", offline)
+    loaded, _ = factory.build_backbone("convnext_tiny", pretrained=True)
+    assert loaded.pretrained_loaded
+    assert torch.equal(loaded.stem[0].weight, convnext_model.backbone.stem[0].weight)
+
+
+def test_offline_missing_weights_never_attempts_download(monkeypatch):
+    import src.models.backbones as factory
+    monkeypatch.setenv("LUNGRAY_OFFLINE", "1")
+    monkeypatch.setattr(factory, "_find_local_weights", lambda _: None)
+    def create(name, **kwargs):
+        assert kwargs["pretrained"] is False
+        return nn.Linear(1, 1)
+    monkeypatch.setattr(factory.timm, "create_model", create)
+    # The factory may return an explicitly marked uninitialized model; the CLI rejects it.
+    def safe_create(name, **kwargs):
+        result = create(name, **kwargs)
+        result.num_features = 768
+        return result
+    monkeypatch.setattr(factory.timm, "create_model", safe_create)
+    model, _ = factory.build_backbone("convnext_tiny", pretrained=True)
+    assert model.pretrained_loaded is False
+
+
+def test_rad_dino_missing_dependency_is_actionable(monkeypatch):
+    import builtins
+    import train_raddino_probing as probe
+    original = builtins.__import__
+    def without_transformers(name, *args, **kwargs):
+        if name == "transformers":
+            raise ImportError("missing package")
+        return original(name, *args, **kwargs)
+    monkeypatch.setattr(builtins, "__import__", without_transformers)
+    with pytest.raises(RuntimeError, match="dependencies"):
+        probe.load_encoder()
+
+
+def test_rad_dino_offline_snapshot_never_downloads(tmp_path, monkeypatch):
+    import train_raddino_probing as probe
+    calls = []
+    class Loader:
+        @staticmethod
+        def from_pretrained(source, **kwargs):
+            calls.append((source, kwargs))
+            assert kwargs["local_files_only"] is True
+            return object()
+    monkeypatch.setitem(sys.modules, "transformers", SimpleNamespace(AutoImageProcessor=Loader, AutoModel=Loader))
+    processor, encoder, source = probe.load_encoder(model_dir=tmp_path)
+    assert processor is not None and encoder is not None and source == str(tmp_path)
+    assert len(calls) == 2
+
+
+def test_process_locks_reject_concurrent_writer_and_allow_later_resume(tmp_path):
+    from src.models.trainer import artifact_lock
+    path = str(tmp_path / ".training.lock")
+    with artifact_lock(path):
+        with pytest.raises(RuntimeError, match="already in use"):
+            with artifact_lock(path):
+                pass
+    with artifact_lock(path):
+        pass
+
+
+def test_best_before_last_crash_is_recovered_by_pending_validation(tmp_path, monkeypatch):
+    trainer = _trainer_for_audit(tmp_path)
+    scores = iter([0.6, 0.8])
+    monkeypatch.setattr(trainer, "validate_loaders", lambda *args: _audit_val(next(scores)))
+    original = trainer._save_checkpoint
+    def interrupted(path, epoch, metrics, stage):
+        if Path(path).name == "last_model.pth" and stage == "validated" and epoch == 2:
+            raise OSError("interrupted after best commit")
+        return original(path, epoch, metrics, stage)
+    monkeypatch.setattr(trainer, "_save_checkpoint", interrupted)
+    with pytest.raises(OSError, match="after best"):
+        trainer.fit(_synthetic_train_loader(), epochs=2, save_name="best.pth")
+    resumed = _trainer_for_audit(tmp_path)
+    monkeypatch.setattr(resumed, "train_epoch", lambda *args: pytest.fail("pending validation must replay without training"))
+    monkeypatch.setattr(resumed, "validate_loaders", lambda *args: _audit_val(0.8))
+    history = resumed.fit([], epochs=2, save_name="best.pth", resume_from=str(tmp_path / "ckpt/last_model.pth"))
+    assert list(history.epoch) == [1, 2]
+    assert resumed.best_val_score == 0.8
+    assert torch.load(tmp_path / "ckpt/last_model.pth", weights_only=False)["stage"] == "validated"
+
+
+def test_real_loader_cpu_mini_run_and_fixed_validation_cohort(tmp_path, monkeypatch):
+    import cv2
+    import train_kaggle
+    from src.utils.threshold_tuning import NIH_PATHOLOGY_NAMES
+    monkeypatch.setenv("LUNGRAY_NUM_WORKERS", "0")
+    image = np.full((24, 24, 3), 120, dtype=np.uint8)
+    paths = {"split_dir": str(tmp_path)}
+    all_labels = "|".join(NIH_PATHOLOGY_NAMES)
+    for dataset, count, train_end, val_end in [("nih", 100, 70, 80), ("covid", 100, 70, 80), ("tb", 30, 21, 24)]:
+        root = tmp_path / dataset; root.mkdir()
+        rows = []
+        for idx in range(count):
+            name = f"{dataset}_{idx}.png"
+            assert cv2.imwrite(str(root / name), image)
+            rows.append({"filename": name, "patient_id": f"{dataset}_{idx}", "split": "train" if idx < train_end else "val" if idx < val_end else "test",
+                         "data_source": "source_1" if idx % 4 < 2 else "source_2",
+                         "Finding Labels": all_labels if idx % 2 else "No Finding", "label": idx % 2})
+        csv = tmp_path / ("patient_splits.csv" if dataset == "nih" else f"{dataset}_splits.csv")
+        pd.DataFrame(rows).to_csv(csv, index=False)
+        paths[f"{dataset}_dir"] = str(root)
+        paths[f"{dataset}_split_csv"] = str(csv)
+        paths[f"{dataset}_pre_resized"] = False
+    loaders = train_kaggle.build_dataloaders(paths, 3, False)
+    first_ids = [name for batch in loaders["val_loader_a"] for name in batch["image_ids"]]
+    second_ids = [name for batch in loaders["val_loader_a"] for name in batch["image_ids"]]
+    assert first_ids == second_ids and len(first_ids) == 10
+    trainer = _trainer_for_audit(tmp_path / "run", max_batches_per_epoch=1)
+    history = trainer.fit(loaders["train_loader"], loaders["val_loader_a"], loaders["val_loader_b"], loaders["val_loader_c"], epochs=1)
+    assert len(history) == 1 and np.isfinite(history["train_loss"].iloc[0])
+    assert np.isfinite(history[["val_auc_a", "val_auc_b", "val_auc_c"]].to_numpy()).all()
+
+
+def test_rad_dino_cli_quota_without_best_writes_deferred_summary(tmp_path, monkeypatch):
+    import json
+    import train_raddino_probing as probe
+    from src.models.trainer import MultiTaskTrainer
+    monkeypatch.setattr(probe, "load_encoder", lambda *args: (SimpleNamespace(to_dict=lambda: {"size": 518}), object(), "offline-fixture"))
+    monkeypatch.setattr(probe, "RadDinoLinearProbe", lambda encoder: _TinyMultiTaskNet())
+    monkeypatch.setattr(probe, "resolve_dataset_paths", lambda: dict(output_dir=tmp_path / "ckpt", results_dir=tmp_path / "res"))
+    monkeypatch.setattr(probe.train_kaggle, "build_dataloaders", lambda *a, **kw: dict(train_loader=[], val_loader_a=[], val_loader_b=[], val_loader_c=[]))
+    def quota(self, *args, **kwargs):
+        self.stop_reason = "quota"
+        return pd.DataFrame()
+    monkeypatch.setattr(MultiTaskTrainer, "fit", quota)
+    monkeypatch.setattr(probe, "export_validation_metrics", lambda *a, **kw: pytest.fail("no post-quota inference"))
+    monkeypatch.setattr(probe, "calibrate_thresholds", lambda *a, **kw: pytest.fail("no post-quota calibration"))
+    probe.main(["--epochs", "1", "--batch-size", "3"])
+    summary = json.loads((tmp_path / "res/raddino_probing/raddino_run_summary.json").read_text())
+    assert summary["calibration_status"] == "deferred_quota"
+    assert summary["checkpoint_path"] is summary["thresholds_path"] is None
+
+
+def test_nonfinite_runtime_options_fail_before_dataset_discovery(monkeypatch):
+    import train_multitask_kaggle as cli
+    parse = cli.parse_args
+    for flags in (["--min-delta", "nan"], ["--max-runtime-minutes", "inf"], ["--max-runtime-minutes", "-1"]):
+        args = parse(flags)
+        monkeypatch.setattr(cli, "parse_args", lambda: args)
+        monkeypatch.setattr(cli, "resolve_dataset_paths", lambda: pytest.fail("invalid configuration must fail before dataset scan"))
+        with pytest.raises(ValueError):
+            cli.main()
+
+
+def test_cli_calibration_expiry_never_replaces_existing_thresholds(tmp_path, monkeypatch):
+    import json
+    import train_multitask_kaggle as cli
+    from src.models.trainer import MultiTaskTrainer, RuntimeBudgetExceeded
+    destination = tmp_path / "thresholds.json"
+    destination.write_text('{"prior": true}', encoding="utf-8")
+    args = cli.parse_args(["--from-scratch", "--epochs", "1", "--batch-size", "3", "--thresholds-out", str(destination)])
+    monkeypatch.setattr(cli, "parse_args", lambda: args)
+    monkeypatch.setattr(cli, "resolve_dataset_paths", lambda: dict(output_dir=tmp_path / "ckpt", results_dir=tmp_path / "res"))
+    monkeypatch.setattr(cli.train_kaggle, "build_dataloaders", lambda *a, **kw: dict(train_loader=[], val_loader_a=[], val_loader_b=[], val_loader_c=[]))
+    monkeypatch.setattr(cli.train_kaggle, "plot_and_save_curves", lambda *args: None)
+    monkeypatch.setattr(cli, "MultiTaskChestXrayNet", lambda **kwargs: _TinyMultiTaskNet())
+    def fitted(self, **kwargs):
+        self.best_val_score = 0.75
+        self._save_checkpoint(str(Path(self.checkpoint_dir) / kwargs["save_name"]), 1, _audit_val(0.75), "validated")
+        return pd.DataFrame()
+    monkeypatch.setattr(MultiTaskTrainer, "fit", fitted)
+    def expired(*args, **kwargs):
+        raise RuntimeBudgetExceeded("expired in calibration")
+    monkeypatch.setattr(cli, "calibrate_thresholds", expired)
+    cli.main()
+    summary = json.loads((tmp_path / "res/convnext_tiny/run_summary.json").read_text())
+    assert summary["calibration_status"] == "deferred_quota"
+    assert summary["thresholds_path"] is None
+    assert destination.read_text() == '{"prior": true}'
+
+
+def test_resume_rejects_unrelated_best_with_same_numeric_score(tmp_path, monkeypatch):
+    trainer = _trainer_for_audit(tmp_path)
+    monkeypatch.setattr(trainer, "validate_loaders", lambda *args: _audit_val(0.7))
+    trainer.fit(_synthetic_train_loader(), epochs=1, save_name="best.pth")
+    best = tmp_path / "ckpt/best.pth"
+    payload = torch.load(best, weights_only=False)
+    payload["run_id"] = "different-run"
+    torch.save(payload, best)
+    resumed = _trainer_for_audit(tmp_path)
+    with pytest.raises(ValueError, match="different runs"):
+        resumed.fit([], epochs=2, save_name="best.pth", resume_from=str(tmp_path / "ckpt/last_model.pth"))
+
+
+def test_resume_cannot_silently_change_cosine_horizon(tmp_path, monkeypatch):
+    trainer = _trainer_for_audit(tmp_path)
+    trainer.lr_scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(trainer.optimizer, T_max=3)
+    monkeypatch.setattr(trainer, "validate_loaders", lambda *args: _audit_val(0.7))
+    trainer.fit(_synthetic_train_loader(), epochs=1, save_name="best.pth")
+    resumed = _trainer_for_audit(tmp_path)
+    resumed.lr_scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(resumed.optimizer, T_max=5)
+    with pytest.raises(ValueError, match="horizon"):
+        resumed.fit([], epochs=5, save_name="best.pth", resume_from=str(tmp_path / "ckpt/last_model.pth"))

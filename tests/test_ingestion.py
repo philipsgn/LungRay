@@ -171,3 +171,37 @@ def test_sampler_cycles_small_pools_to_full_batch():
     assert sum(1 for index in batch if index < 10) == 10
     assert sum(1 for index in batch if 10 <= index < 20) == 4
     assert sum(1 for index in batch if index >= 20) == 2
+
+
+def test_duplicate_basename_and_official_split_collision_fail_loudly(tmp_path):
+    root = tmp_path / "images"
+    (root / "train").mkdir(parents=True)
+    (root / "test").mkdir()
+    _write_image(str(root / "train/same.png"))
+    _write_image(str(root / "test/same.png"))
+    with pytest.raises(ValueError, match="Ambiguous"):
+        build_recursive_file_map(str(root))
+    (root / "train.txt").write_text("p1 same.png positive source1\n", encoding="utf-8")
+    (root / "test.txt").write_text("p2 same.png negative source2\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="image leakage"):
+        load_covid_dataframe(str(root))
+
+
+def test_unknown_covidx_class_is_not_silently_negative():
+    with pytest.raises(ValueError, match="Unknown COVIDx class"):
+        _parse_covidx_class("not-a-valid-positive-label")
+
+
+def test_manifest_does_not_fabricate_source_from_normal_filename(tmp_path):
+    from src.data.ingestion import _read_covidx_manifest
+    manifest = tmp_path / "train.txt"
+    manifest.write_text("p001 normal_patient.png negative\n", encoding="utf-8")
+    rows = _read_covidx_manifest(str(manifest), "train")
+    assert rows[0]["data_source"] == "covidx_cxr4"
+
+
+def test_rare_covidx_sources_cannot_silently_fall_back_to_random_split():
+    from src.data.ingestion import make_patient_stratified_split
+    frame = pd.DataFrame({"patient_id": [f"p{i}" for i in range(12)], "label": [i % 2 for i in range(12)], "data_source": [f"machine{i}" for i in range(12)], "split": ["train"] * 12})
+    with pytest.raises(ValueError, match="stratified"):
+        make_patient_stratified_split(frame)
