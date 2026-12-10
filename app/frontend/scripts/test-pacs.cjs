@@ -410,3 +410,93 @@ test("Mobile PWA manifest and touch-enabled CTR pointer handlers exist", () => {
   const pageSrc = fs.readFileSync(require.resolve("../app/page.tsx"), "utf8");
   assert.match(pageSrc, /aria-label="Mobile Navigation"/);
 });
+
+const { availableModelIds } = require("../app/lib/pacsUtils.ts");
+function headerWithOpenSettings(props) {
+  const source = fs.readFileSync(require.resolve("../app/components/PacsHeader.tsx"), "utf8");
+  const compiled = ts.transpileModule(source, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX,
+  } }).outputText;
+  const exports = {};
+  vm.runInNewContext(compiled, { exports, require(name) {
+    if (name === "react") return { useState: () => [true, () => {}], useRef: () => ({ current: null }), useEffect() {} };
+    if (name === "next/image") return { default: () => null };
+    if (name === "../lib/pacsUtils") return { installPopoverDismissal() {} };
+    return require(name);
+  } });
+  return exports.default({ selectedModel: "standard", availableModels: ["standard"], onSelectModel() {},
+    failsafeEnabled: true, onToggleFailsafe() {}, ttaEnabled: true, onToggleTta() {},
+    connected: true, disabled: false, ...props });
+}
+function headerButtons(node, found = []) {
+  if (!node || typeof node !== "object") return found;
+  if (Array.isArray(node)) { node.forEach(child => headerButtons(child, found)); return found; }
+  if (node.type === "button") found.push(node);
+  headerButtons(node.props?.children, found);
+  return found;
+}
+function pageHandler(name, context) {
+  const source = fs.readFileSync(require.resolve("../app/page.tsx"), "utf8");
+  const tree = ts.createSourceFile("page.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let initializer;
+  function visit(node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(tree) === name) initializer = node.initializer.getText(tree);
+    ts.forEachChild(node, visit);
+  }
+  visit(tree);
+  assert.ok(initializer, name);
+  const compiled = ts.transpileModule(`exports.handler = ${initializer};`, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  vm.runInNewContext(compiled, { exports, ...context });
+  return exports.handler;
+}
+
+test("Model discovery accepts Standard-only legacy IDs and current ConvNeXt descriptors", async () => {
+  const previous = global.fetch;
+  try {
+    for (const payload of [["standard"], [{ id: "standard" }, { id: "convnext_tiny" }]]) {
+      global.fetch = () => new Response(JSON.stringify(payload), { status: 200 });
+      assert.deepEqual(availableModelIds(await api.getModels()), payload.map(model => typeof model === "string" ? model : model.id));
+    }
+    assert.deepEqual(availableModelIds([null, {}, "", " standard ", { id: "standard" }, { id: 3 }]), ["standard"]);
+  } finally { global.fetch = previous; }
+});
+
+test("Header exposes only available models and disables model buttons during inference", () => {
+  const standardOnly = headerButtons(headerWithOpenSettings({ availableModels: ["standard"] }));
+  assert.equal(standardOnly.filter(button => /ConvNet|DenseNet/.test(button.props.title ?? "")).length, 0);
+  for (const disabled of [false, true]) {
+    const buttons = headerButtons(headerWithOpenSettings({ availableModels: ["standard", "convnext_tiny"], disabled }))
+      .filter(button => /ConvNet|DenseNet/.test(button.props.title ?? ""));
+    assert.equal(buttons.length, 2);
+    assert.ok(buttons.every(button => button.props.disabled === disabled));
+    assert.equal(buttons[1].props.children, "ConvNeXt-Tiny 512");
+  }
+});
+
+test("A restored unavailable ConvNeXt study can switch to a Standard-only server model", () => {
+  const selected = [];
+  const buttons = headerButtons(headerWithOpenSettings({ selectedModel: "convnext_tiny", availableModels: ["standard"],
+    onSelectModel: model => selected.push(model) }));
+  const standard = buttons.find(button => /DenseNet/.test(button.props.title ?? ""));
+  assert.ok(standard, "the sole available model must remain selectable for historical studies");
+  standard.props.onClick();
+  assert.deepEqual(selected, ["standard"]);
+});
+
+test("Unavailable historical models cannot issue fresh prediction or explanation requests", async () => {
+  const errors = [];
+  const context = { file: {}, previewUrl: "blob:history", selectedModel: "convnext_tiny", availableModels: ["standard"],
+    setError: message => errors.push(message) };
+  await pageHandler("handleAnalyze", context)();
+  await pageHandler("fetchExplanation", context)({}, "head_a", 0, "Effusion", true);
+  assert.equal(errors.length, 2);
+  assert.ok(errors.every(message => /unavailable.*Analysis Settings/.test(message)));
+  for (const flags of [{ loading: true, isExplaining: false }, { loading: false, isExplaining: true }, { loading: false, isExplaining: false }]) {
+    const caseVersion = { current: 4 };
+    pageHandler("handleModelChange", { ...flags, availableModels: ["standard"], caseVersion })(flags.loading || flags.isExplaining ? "standard" : "convnext_tiny");
+    assert.equal(caseVersion.current, 4);
+  }
+});

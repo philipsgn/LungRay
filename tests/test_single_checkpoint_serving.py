@@ -128,22 +128,26 @@ async def run():
         image = np.tile(np.linspace(0, 255, 512, dtype=np.uint8), (512, 1))
         stream = io.BytesIO(); Image.fromarray(image).convert("RGB").save(stream, format="PNG")
         files = {"file": ("cxr.png", stream.getvalue(), "image/png")}
-        pred = await client.post("/api/v1/predict?model=convnext_tiny&tta_enabled=false", files=files)
+        pred = await client.post("/api/v1/predict?model=convnext_tiny&tta_enabled=true", files=files)
         assert pred.status_code == 200, pred.text
         pdata = pred.json()
         assert pdata["active_model"] == "convnext_tiny"
         assert len(pdata["head_a_prediction"]) == 14
         assert pdata["head_a_thresholds"]["Atelectasis"] == 0.5
+        assert pdata["calibration_temperature"] == 1.0
+        assert pdata["passes_executed"] == 1 and pdata["tta_enabled"] is False
         exp = await client.post("/api/v1/explain", files=files, data={"model": "convnext_tiny", "target_head": "head_a", "target_class": "2"})
         assert exp.status_code == 200, exp.text
         edata = exp.json()
         assert edata["active_model"] == "convnext_tiny"
         assert edata["cam_resolution"] == "32x32 fused (stage3+stage4)"
         assert edata["heatmap_rgba_base64"]
+        # ExplainResponse intentionally rounds probability to four decimals.
+        assert abs(edata["target_probability"] - pdata["head_a_prediction"]["Effusion"]) <= 0.000051
 asyncio.run(run())
 print("DUAL_CONVNEXT_OK")
 '''
-    environment = dict(os.environ, PYTHONPATH=str(ROOT), LUNGRAY_SERVING_PROFILE="standard_convnext", CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS="2", MKL_NUM_THREADS="2")
+    environment = dict(os.environ, PYTHONPATH=str(ROOT), LUNGRAY_SERVING_PROFILE="standard_convnext", HF_CONVNEXT_ENABLED="1", CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS="2", MKL_NUM_THREADS="2")
     environment.pop("CHECKPOINT_PATH", None)
     environment.pop("CONVNEXT_CHECKPOINT", None)
     environment.pop("CONVNEXT_THRESHOLDS_PATH", None)

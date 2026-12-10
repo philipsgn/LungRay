@@ -1,0 +1,219 @@
+"""Serving contracts for checkpoint-bound calibration and optional model reloads."""
+import copy
+import hashlib
+import io
+import json
+import math
+import os
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import torch
+from PIL import Image
+
+from app.backend.services import LungRayService, NIH_14_DISEASES
+from src.safety.reject_policy import SafetyPolicy
+from src.safety.report_generator import ClinicalReportGenerator
+
+
+def bare_service():
+    service = object.__new__(LungRayService)
+    service.models = {}
+    service.model_info = {}
+    service.device = torch.device("cpu")
+    service.serving_profile = "standard_convnext"
+    service._convnext_attempted_signature = None
+    service.thresholds = {"head_a_nih_14": {name: 0.91 for name in NIH_14_DISEASES}}
+    service.convnext_thresholds, service.convnext_calibrated = service._load_optional_thresholds("")
+    return service
+
+
+def calibration(checkpoint):
+    return {"backbone": "convnext_tiny", "calibration_split": "validation_all",
+            "checkpoint_sha256": hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
+            "head_a_nih_14": {name: 0.37 for name in NIH_14_DISEASES},
+            "head_b_tb": {"threshold": 0.07}, "head_c_covid": {"threshold": 0.58}}
+
+
+@pytest.mark.parametrize("defect", ["array", "empty", "partial", "nan", "boolean", "negative", "above_one",
+                                    "wrong_backbone", "test_split", "missing_hash", "wrong_hash"])
+def test_bad_or_unbound_calibration_remains_complete_half_preview(tmp_path, defect):
+    checkpoint = tmp_path / "model.pth"
+    checkpoint.write_bytes(b"verified model fixture")
+    data = calibration(checkpoint)
+    if defect == "array": data = []
+    elif defect == "empty": data = {}
+    elif defect == "partial": del data["head_a_nih_14"]["Hernia"]
+    elif defect in {"nan", "boolean", "negative", "above_one"}:
+        data["head_b_tb"]["threshold"] = {"nan": math.nan, "boolean": True, "negative": -0.1, "above_one": 1.1}[defect]
+    elif defect == "wrong_backbone": data["backbone"] = "densenet121"
+    elif defect == "test_split": data["calibration_split"] = "test"
+    elif defect == "missing_hash": del data["checkpoint_sha256"]
+    elif defect == "wrong_hash": data["checkpoint_sha256"] = "0" * 64
+    path = tmp_path / "thresholds.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result, calibrated = bare_service()._load_optional_thresholds(str(path), str(checkpoint))
+    assert calibrated is False
+    assert set(result["head_a_nih_14"].values()) == {0.5}
+    assert result["head_b_tb"]["threshold"] == result["head_c_covid"]["threshold"] == 0.5
+
+
+def test_valid_thresholds_require_exact_file_not_just_same_architecture(tmp_path):
+    checkpoint = tmp_path / "model.pth"
+    checkpoint.write_bytes(b"weights A")
+    data = calibration(checkpoint)
+    path = tmp_path / "thresholds.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    service = bare_service()
+    assert service._load_optional_thresholds(str(path), str(checkpoint)) == (data, True)
+    checkpoint.write_bytes(b"weights B")
+    assert service._load_optional_thresholds(str(path), str(checkpoint))[1] is False
+    assert service._load_optional_thresholds(str(path))[1] is False
+
+
+def test_reload_handles_new_thresholds_disable_and_bad_candidate_without_reloading_loop(tmp_path, monkeypatch):
+    service = bare_service()
+    checkpoint = tmp_path / "model.pth"
+    checkpoint.write_bytes(b"candidate A")
+    path = tmp_path / "thresholds.json"
+    path.write_text(json.dumps(calibration(checkpoint)), encoding="utf-8")
+    monkeypatch.setenv("CONVNEXT_CHECKPOINT", str(checkpoint))
+    monkeypatch.setenv("CONVNEXT_THRESHOLDS_PATH", str(path))
+    monkeypatch.setenv("HF_CONVNEXT_ENABLED", "1")
+    loads = []
+    def load(*args, **kwargs):
+        loads.append(True)
+        return SimpleNamespace(_checkpoint_meta={"val_metrics": {"val_auc_c": math.nan}})
+    monkeypatch.setattr(service, "_instantiate_and_load", load)
+    original_standard = copy.deepcopy(service.thresholds)
+    assert service.check_and_reload_checkpoints()["reloaded"] == ["convnext_tiny"]
+    assert service.convnext_calibrated is True
+    assert "head_c_validation_auc" not in service.model_info["convnext_tiny"]["metrics"]
+    assert service.get_model("convnext") is service.models["convnext_tiny"]
+    assert not service.check_and_reload_checkpoints()["reloaded"] and len(loads) == 1
+    data = calibration(checkpoint)
+    data["head_c_covid"]["threshold"] = 0.65123
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert service.check_and_reload_checkpoints()["reloaded"] == ["convnext_tiny"]
+    assert service.convnext_thresholds["head_c_covid"]["threshold"] == 0.65123
+    assert service.thresholds == original_standard
+    previous = service.models["convnext_tiny"]
+    checkpoint.write_bytes(b"invalid replacement candidate")
+    monkeypatch.setattr(service, "_instantiate_and_load", lambda *a, **kw: (_ for _ in ()).throw(ValueError("corrupt")))
+    assert not service.check_and_reload_checkpoints()["reloaded"]
+    assert service.models["convnext_tiny"] is previous
+    assert service.convnext_thresholds["head_c_covid"]["threshold"] == 0.65123
+    monkeypatch.setattr(service, "_instantiate_and_load", lambda *a, **kw: pytest.fail("unchanged invalid file must not retry each prediction"))
+    assert not service.check_and_reload_checkpoints()["reloaded"]
+    monkeypatch.setenv("HF_CONVNEXT_ENABLED", "0")
+    service.check_and_reload_checkpoints()
+    assert "convnext_tiny" not in service.models and "convnext_tiny" not in service.model_info
+    with pytest.raises(ValueError, match="unavailable"):
+        service.get_model("convnext")
+
+
+def test_standard_profile_never_discovers_convnext(monkeypatch):
+    service = bare_service()
+    service.serving_profile = "standard"
+    service.models = {"standard": object()}
+    monkeypatch.setattr(service, "_load_optional_convnext", lambda: pytest.fail("Standard-only must remain isolated"))
+    assert service.check_and_reload_checkpoints()["active_models"] == ["standard"]
+
+
+def test_atomic_publisher_race_cannot_bind_new_calibration_to_old_weights(tmp_path, monkeypatch):
+    service = bare_service()
+    previous_model = object()
+    service.models["convnext_tiny"] = previous_model
+    service.model_info["convnext_tiny"] = {"name": "Prior generation"}
+    service.convnext_calibrated = True
+    previous_thresholds = service.convnext_thresholds
+    checkpoint = tmp_path / "model.pth"
+    checkpoint.write_bytes(b"candidate A")
+    path = tmp_path / "thresholds.json"
+    path.write_text(json.dumps(calibration(checkpoint)), encoding="utf-8")
+    monkeypatch.setenv("HF_CONVNEXT_ENABLED", "1")
+    monkeypatch.setenv("CONVNEXT_CHECKPOINT", str(checkpoint))
+    monkeypatch.setenv("CONVNEXT_THRESHOLDS_PATH", str(path))
+    def load_old_while_publisher_replaces_files(*args, **kwargs):
+        old_checkpoint_stat, old_config_stat = checkpoint.stat(), path.stat()
+        replacement = tmp_path / "next-model.pth"
+        replacement.write_bytes(b"candidate B")  # Same length, preserved timestamp, new inode.
+        os.utime(replacement, ns=(old_checkpoint_stat.st_atime_ns, old_checkpoint_stat.st_mtime_ns))
+        os.replace(replacement, checkpoint)
+        new_config = calibration(checkpoint)
+        new_config["head_c_covid"]["threshold"] = 0.71
+        path.write_text(json.dumps(new_config), encoding="utf-8")
+        os.utime(path, ns=(old_config_stat.st_atime_ns, old_config_stat.st_mtime_ns))
+        return SimpleNamespace(_checkpoint_meta={})
+    monkeypatch.setattr(service, "_instantiate_and_load", load_old_while_publisher_replaces_files)
+    assert not service.check_and_reload_checkpoints()["reloaded"]
+    assert service.models["convnext_tiny"] is previous_model
+    assert service.convnext_thresholds is previous_thresholds and service.convnext_calibrated
+    new_model = SimpleNamespace(_checkpoint_meta={})
+    monkeypatch.setattr(service, "_instantiate_and_load", lambda *a, **kw: new_model)
+    assert service.check_and_reload_checkpoints()["reloaded"] == ["convnext_tiny"]
+    assert service.models["convnext_tiny"] is new_model
+    assert service.convnext_thresholds["head_c_covid"]["threshold"] == 0.71
+
+
+@pytest.mark.parametrize("defect", ["architecture", "resolution", "head_norm", "head_c", "nonfinite"])
+def test_invalid_checkpoint_contract_is_rejected_before_allocating_model(tmp_path, monkeypatch, defect):
+    import app.backend.services as serving
+    payload = {"backbone_name": "convnext_tiny", "img_size": 512, "head_norm": "layernorm",
+               "model_state_dict": {"head_c.weight": torch.ones(1, 768)}}
+    if defect == "architecture": payload["backbone_name"] = "convnext_small"
+    elif defect == "resolution": payload["img_size"] = 256
+    elif defect == "head_norm": payload["head_norm"] = "none"
+    elif defect == "head_c": payload["model_state_dict"]["head_c.weight"] = torch.ones(3, 768)
+    else: payload["model_state_dict"]["head_c.weight"][0, 0] = math.nan
+    checkpoint = tmp_path / "invalid.pth"
+    torch.save(payload, checkpoint)
+    monkeypatch.setattr(serving, "MultiTaskChestXrayNet", lambda **kwargs: pytest.fail("invalid payload must not allocate a new network"))
+    service = bare_service()
+    service.img_size = 512
+    with pytest.raises(ValueError, match="ConvNeXt"):
+        service._instantiate_and_load(str(checkpoint), backbone_name="convnext_tiny", strict=True)
+
+
+def test_convnext_predictions_use_calibrated_single_view_raw_scores_even_with_tta_requested(monkeypatch):
+    service = bare_service()
+    probabilities = {"head_a": torch.full((1, 14), 0.36), "head_b": torch.tensor([[0.06]]), "head_c": torch.tensor([[0.59]])}
+    class Model:
+        def __call__(self, images): return {key: torch.logit(value) for key, value in probabilities.items()}
+        def predict(self, images): return probabilities
+    service.models = {"convnext_tiny": Model()}
+    service.model_info = {"convnext_tiny": {"name": "ConvNeXt"}}
+    service.safety_policy = SafetyPolicy()
+    service.report_generator = ClinicalReportGenerator()
+    service.convnext_thresholds = {"head_a_nih_14": {name: 0.37 for name in NIH_14_DISEASES},
+                                   "head_b_tb": {"threshold": 0.07}, "head_c_covid": {"threshold": 0.58}}
+    monkeypatch.setattr(service, "check_and_reload_checkpoints", lambda: {})
+    seen = []
+    def preprocess(data, **kwargs):
+        seen.append(kwargs)
+        return torch.ones(1, 3, 8, 8)
+    monkeypatch.setattr(service, "preprocess", preprocess)
+    monkeypatch.setattr(service, "preprocess_tta", lambda *a, **kw: pytest.fail("Calibration used no TTA"))
+    image = Image.fromarray(np.tile(np.arange(64, dtype=np.uint8) * 4, (64, 1)))
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    result = service.predict(buffer.getvalue(), model_name="convnext", tta_enabled=True, failsafe_enabled=False)
+    assert result["head_a_prediction"]["Atelectasis"] == pytest.approx(0.36)
+    assert result["head_b_tb_screening"]["tb_probability"] == pytest.approx(0.06)
+    assert result["head_b_tb_screening"]["is_positive"] is False
+    assert result["head_c_covidx"]["covid_probability"] == pytest.approx(0.59)
+    assert result["head_c_covidx"]["model_is_positive"] is True
+    assert result["calibration_temperature"] == 1 and result["passes_executed"] == 1 and result["tta_enabled"] is False
+    assert seen == [{"ag_mtcnet": False, "bypass_gate": True}]
+    with pytest.raises(ValueError, match="unavailable"):
+        service._resolve_model_selection("convnext_ensemble")
+
+
+def test_convnext_preprocess_bypasses_global_anatomical_gate(monkeypatch):
+    service = bare_service()
+    service.device = torch.device("cpu")
+    service.transform = lambda **kwargs: {"image": torch.tensor(np.asarray(kwargs["image"]).copy()).permute(2, 0, 1)}
+    monkeypatch.setattr(service, "_decode_uploaded_image", lambda data: Image.new("RGB", (8, 8), (128, 128, 128)))
+    monkeypatch.setattr(service, "_anatomical_gate", lambda *a, **kw: pytest.fail("ConvNeXt was trained on ungated radiographs"))
+    assert service.preprocess(b"fixture", bypass_gate=True).shape == (1, 3, 8, 8)

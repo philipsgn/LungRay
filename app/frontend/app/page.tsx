@@ -10,7 +10,7 @@ import UploadDropzone from "./components/UploadDropzone";
 import ClinicalRagAssistant from "./components/ClinicalRagAssistant";
 import ScanHistoryDrawer, { ScanHistoryItem } from "./components/ScanHistoryDrawer";
 import { checkBackendHealth, explainImage, predictImage, getModels } from "./lib/api";
-import { countDetectedFindings, resolveDiseaseThreshold } from "./lib/pacsUtils";
+import { availableModelIds, countDetectedFindings, resolveDiseaseThreshold } from "./lib/pacsUtils";
 import {
   clearHistoryDb,
   deleteHistoryItemFromDb,
@@ -160,7 +160,7 @@ export default function Home() {
           setConnected(true);
           try {
             const models = await getModels();
-            if (active) setAvailableModels(models.map(model => model.id));
+            if (active) setAvailableModels(availableModelIds(models));
           } catch {
             // Keep connected status even if optional model list lags on cold start
           }
@@ -194,6 +194,10 @@ export default function Home() {
     grounding: boolean,
     modelName: string = selectedModel
   ) => {
+    if (!availableModels.includes(modelName)) {
+      setError("This model is unavailable on the connected server. Choose an available model in Analysis Settings before requesting a new explanation.");
+      return;
+    }
     const currentCase = caseVersion.current;
     const historyId = activeHistoryRef.current;
     const currentExplanation = ++explanationVersion.current;
@@ -327,6 +331,10 @@ export default function Home() {
 
   const handleAnalyze = async () => {
     if (!file || !previewUrl) return;
+    if (!availableModels.includes(selectedModel)) {
+      setError("This model is unavailable on the connected server. Choose an available model in Analysis Settings before running a new analysis.");
+      return;
+    }
     const selectedFile = file;
     const currentCase = ++caseVersion.current;
     selectHistory(null);
@@ -489,6 +497,7 @@ export default function Home() {
   };
 
   const handleModelChange = (newModel: string) => {
+    if (loading || isExplaining || !availableModels.includes(newModel)) return;
     caseVersion.current += 1;
     selectHistory(null);
     setLoading(false); setIsExplaining(false); setSignedOffAt(null);
@@ -550,6 +559,7 @@ export default function Home() {
         onOpenHistory={() => setHistoryOpen(true)}
       />
 
+      {!availableModels.includes(selectedModel) && <p role="status" className="px-4 py-2 text-xs text-amber-300">This study used a model unavailable on this server. Its saved results retain their original model; choose an available model in Analysis Settings to analyze again.</p>}
       {historyStorageIssue && <p role="status" className="px-4 py-2 text-xs text-amber-300">Local history could not be updated. This session remains usable; reload to verify changes or clear site storage in browser settings.</p>}
       <ScanHistoryDrawer
         isOpen={historyOpen}

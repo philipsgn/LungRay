@@ -191,8 +191,8 @@ export default function PacsHeader({
                   </button>
                 </div>
 
-                {/* Model Selector (only when >1 model is exposed) */}
-                {visibleModels.length > 1 && (
+                {/* A restored study may reference a model absent from this server. */}
+                {(visibleModels.length > 1 || !availableModels.includes(selectedModel)) && (
                   <div className="pt-3 border-t border-[#1C2937] space-y-2">
                     <div className="text-[11px] font-bold uppercase tracking-wider text-[#8C9DB0]">
                       Active Model

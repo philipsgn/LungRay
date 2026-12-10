@@ -478,3 +478,11 @@ Notebook 09: CẦN NÂNG CẤP trước phiên GPU thật. (1) Profile hiện l�
 
 
 Nghiệm thu đợt kiểm toán hai notebook ngày 09/12/2026: powershell -ExecutionPolicy Bypass -File scripts/verify.ps1 kết thúc mã 0 trên Python 3.10.11; 305/305 kiểm thử đạt chuẩn trong 176,33 giây, compileall, Ruff và kiểm tra toàn vẹn tài liệu đều đạt chuẩn. Có 24 kiểm thử mới so với đợt 281 kiểm thử trước: 21 kiểm thử notebook và 3 kiểm thử retry/protection của trainer. JSON/schema nbformat và AST toàn bộ 4 cell code Notebook 11 cùng 6 cell code Notebook 09 hợp lệ. Biên dịch bổ sung notebooks/src/tests/kaggle và lint hai entrypoint training đạt chuẩn. Frontend: 27/27 kiểm thử test-pacs.cjs và npm run build kết thúc mã 0, không lỗi TypeScript/ESLint. Lệnh PowerShell không chỉ định policy ban đầu bị Execution Policy của máy chặn; chỉ bypass cho tiến trình nghiệm thu, không đổi policy hệ thống. Notebook 11 đạt kiểm chứng phần mềm; Notebook 09 vẫn cần nâng cấp các lỗi sampling, preprocessing, metadata, resume/quota và initialization nêu trên trước full Run All. Không có CUDA/Kaggle T4 thật trong môi trường kiểm thử; không xác nhận VRAM, tốc độ hay chất lượng checkpoint mới. Tệp tạm của lượt kiểm thử đã được dọn; giữ nguyên dữ liệu images có sẵn. Không commit/push.
+
+
+---
+
+## Cập nhật tiến độ tích hợp ConvNeXt-Tiny 512x512 — 10/12/2026
+
+- **Huấn luyện & Đánh giá Kaggle**: Hoàn tất huấn luyện `phanphat/9-12-train-convnext` (Epoch 3 `S_val = 0.9253`) và hiệu chuẩn/đánh giá độc lập `phanphat/10-12-eval-convnext` (`NIH-14 Test Macro AUROC = 0.8316`, `TB Test AUROC = 1.0000`, `COVID Test AUROC = 0.6763`, `S_test = 0.8355`).
+- **Tích hợp Serving & UI**: Cài đặt cặp artifact khớp SHA-256 `bd127b45...` (`checkpoints/best_convnext_tiny.pth` + `configs/optimal_thresholds_convnext.json`), triển khai suy luận `single-pass` `T=1`, Multi-Scale Grad-CAM++ `stage3+stage4`, SHA-256 verification tại `deploy/hf/start.py` và bộ kiểm thử 369/369 Python + 31/31 Frontend.

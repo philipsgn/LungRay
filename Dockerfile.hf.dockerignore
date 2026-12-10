@@ -7,6 +7,7 @@
 !app/backend/**
 !configs/
 !configs/optimal_thresholds_20_11.json
+!configs/optimal_thresholds_convnext.json
 !configs/optimal_thresholds.json
 !configs/ood_thresholds.json
 !deploy/
@@ -14,5 +15,6 @@
 !deploy/hf/start.py
 !checkpoints/
 !checkpoints/best_model_20_11.pth
+!checkpoints/best_convnext_tiny.pth
 **/__pycache__/**
 **/*.pyc

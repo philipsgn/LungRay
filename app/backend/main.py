@@ -53,7 +53,8 @@ async def health() -> HealthResponse:
 
 @app.get("/api/v1/models", response_model=list[ModelInfo])
 async def list_models() -> list[ModelInfo]:
-    return [ModelInfo(**m) for m in service.list_models()]
+    models = await run_in_threadpool(execute_model, service.list_models)
+    return [ModelInfo(**m) for m in models]
 
 
 @app.post("/api/v1/models/reload")
@@ -68,7 +69,7 @@ async def reload_models() -> dict[str, Any]:
 @app.post("/api/v1/predict", response_model=PredictionResponse)
 async def predict(
     file: UploadFile = File(...),
-    model: str = Query(default="standard", description="Model variant: 'standard' (SOTA CADx), 'wsol' (Grounding Specialist), 'resnet50' (Residual Specialist), or 'ensemble' (Consensus Multi-Backbone)"),
+    model: str = Query(default="standard", description="Model ID returned by /api/v1/models, including standard and optional convnext_tiny; ConvNeXt uses validation-calibrated single-view T=1 scores"),
     failsafe_enabled: bool = Query(default=True, description="Whether OOD Fail-Safe policy is enforced"),
     tta_enabled: bool = Query(default=True, description="Use three test-time views"),
 ) -> PredictionResponse:

@@ -876,3 +876,15 @@ Notebook 09: CẦN NÂNG CẤP trước phiên GPU thật. (1) Profile hiện l�
 
 
 Nghiệm thu đợt kiểm toán hai notebook ngày 09/12/2026: powershell -ExecutionPolicy Bypass -File scripts/verify.ps1 kết thúc mã 0 trên Python 3.10.11; 305/305 kiểm thử đạt chuẩn trong 176,33 giây, compileall, Ruff và kiểm tra toàn vẹn tài liệu đều đạt chuẩn. Có 24 kiểm thử mới so với đợt 281 kiểm thử trước: 21 kiểm thử notebook và 3 kiểm thử retry/protection của trainer. JSON/schema nbformat và AST toàn bộ 4 cell code Notebook 11 cùng 6 cell code Notebook 09 hợp lệ. Biên dịch bổ sung notebooks/src/tests/kaggle và lint hai entrypoint training đạt chuẩn. Frontend: 27/27 kiểm thử test-pacs.cjs và npm run build kết thúc mã 0, không lỗi TypeScript/ESLint. Lệnh PowerShell không chỉ định policy ban đầu bị Execution Policy của máy chặn; chỉ bypass cho tiến trình nghiệm thu, không đổi policy hệ thống. Notebook 11 đạt kiểm chứng phần mềm; Notebook 09 vẫn cần nâng cấp các lỗi sampling, preprocessing, metadata, resume/quota và initialization nêu trên trước full Run All. Không có CUDA/Kaggle T4 thật trong môi trường kiểm thử; không xác nhận VRAM, tốc độ hay chất lượng checkpoint mới. Tệp tạm của lượt kiểm thử đã được dọn; giữ nguyên dữ liệu images có sẵn. Không commit/push.
+
+
+---
+
+PHỤ LỤC CẬP NHẬT NGÀY 10/12/2026: KẾT QUẢ THỰC NGHIỆM ĐỐI CHIẾU CONVNEXT-TINY 512X512
+
+Mô hình ConvNeXt-Tiny (đầu vào 512x512, Mixed Precision FP16, Gradient Checkpointing với mức tiêu thụ bộ nhớ đồ họa 1.824,3 MiB) đạt điểm chọn validation cao nhất tại Epoch 3 (S_val bằng 0,9253). Sau khi hiệu chuẩn 16 ngưỡng Youden's J hoàn toàn trên tập validation và đánh giá một lần trên tập kiểm thử độc lập (SHA-256 checkpoint suy luận bd127b45bac9bd5af441c03017a66e56417907a5d206edbdbf2489e62d78ae84):
+
+- Head A (14 bệnh lý NIH-14, 21.884 ảnh kiểm thử): Macro AUROC đạt 0,8316 (tăng 0,0808 so với mô hình DenseNet-121 mức 0,7508; nổi bật Emphysema 0,9424, Hernia 0,9145, Edema 0,8949, Cardiomegaly 0,8864, Pneumothorax 0,8807, Effusion 0,8757).
+- Head B (Lao phổi TB, 841 ảnh kiểm thử): AUROC đạt 1,0000, độ nhạy 0,9929, độ đặc hiệu 1,0000, F1 bằng 0,9964 tại ngưỡng 0,0510.
+- Head C (COVIDx CXR-4, 8.482 ảnh kiểm thử): AUROC đạt 0,6763, độ nhạy 0,9844, độ đặc hiệu 0,0943 tại ngưỡng 0,5747; tiếp tục giữ ở trạng thái thăm dò và chưa xác thực lâm sàng.
+- Chỉ số tổng hợp trọng số S_test đạt 0,8355. Hệ thống phục vụ áp dụng suy luận một lượt với hệ số nhiệt T bằng 1,0, giải thích Multi-Scale Grad-CAM++ hai tầng stage 3 và stage 4, và đạt 369 trên 369 kiểm thử tự động Python cùng 31 trên 31 kiểm thử giao diện.

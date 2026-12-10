@@ -26,6 +26,7 @@ from torch.utils.data import DataLoader
 
 CURRENT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = CURRENT_DIR.parent
+KAGGLE_INPUT = Path("/kaggle/input")
 for path in (str(PROJECT_ROOT), str(CURRENT_DIR)):
     if path not in sys.path:
         sys.path.insert(0, path)
@@ -66,14 +67,16 @@ def discover_convnext_checkpoint(explicit: Optional[str] = None) -> Path:
         PROJECT_ROOT / "checkpoints" / "best_convnext_tiny.pth",
         PROJECT_ROOT / "results" / "10_12_convnext_tiny" / "convnext_tiny" / "best_convnext_tiny.pth",
     ]
-    kaggle_input = Path("/kaggle/input")
-    if kaggle_input.is_dir():
-        for name in ("best_convnext_tiny.pth", "best_convnext_tiny_inference.pth"):
-            candidates.extend(sorted(kaggle_input.rglob(name)))
-
     for candidate in candidates:
         if candidate.is_file():
             return candidate
+    if KAGGLE_INPUT.is_dir():
+        for name in ("best_convnext_tiny.pth", "best_convnext_tiny_inference.pth"):
+            mounted = sorted(KAGGLE_INPUT.rglob(name))
+            if len(mounted) > 1:
+                raise RuntimeError("Multiple ConvNeXt checkpoints found; select --checkpoint explicitly")
+            if mounted:
+                return mounted[0]
     raise FileNotFoundError(
         "Unable to find best_convnext_tiny.pth. Pass --checkpoint explicitly or mount the training output dataset."
     )
@@ -81,9 +84,30 @@ def discover_convnext_checkpoint(explicit: Optional[str] = None) -> Path:
 
 def export_inference_checkpoint(source_path: Path, dest_path: Path) -> Dict[str, Any]:
     """Strips optimizer/history states into a compact verified inference checkpoint."""
+    if source_path.resolve() == dest_path.resolve():
+        raise ValueError("Inference export must not overwrite the source training checkpoint")
     source_sha = _sha256_file(source_path)
     raw = torch.load(source_path, map_location="cpu", weights_only=False)
-    state = raw.get("model_state_dict", raw) if isinstance(raw, dict) else raw
+    if not isinstance(raw, dict):
+        raise ValueError("Checkpoint must contain a state dictionary")
+    if raw.get("backbone_name", "convnext_tiny") != "convnext_tiny" or int(raw.get("img_size", 512)) != 512:
+        raise ValueError("Expected a convnext_tiny checkpoint trained at 512px")
+    if raw.get("stage", "validated") != "validated":
+        raise ValueError("Use a validated best checkpoint, not pending trained/last weights")
+    if raw.get("head_norm", "layernorm") != "layernorm":
+        raise ValueError("ConvNeXt evaluation requires the training LayerNorm projection")
+    state = raw.get("model_state_dict", raw.get("state_dict", raw))
+    if not isinstance(state, dict) or not state or any(not isinstance(value, torch.Tensor) for value in state.values()):
+        raise ValueError("Checkpoint state must contain only named tensors")
+    if any(not torch.isfinite(value).all().item() for value in state.values() if value.is_floating_point()):
+        raise ValueError("Checkpoint contains non-finite weights")
+    # Validate before the atomic publication: incompatible weights must never replace a good export.
+    validation_model = MultiTaskChestXrayNet(
+        backbone_name="convnext_tiny", pretrained=False, img_size=512,
+        num_classes_c=1, head_norm="layernorm",
+    )
+    validation_model.load_state_dict(state, strict=True)
+    del validation_model
     state_cpu = {key: value.detach().cpu().clone() for key, value in state.items()}
     payload = {
         "epoch": raw.get("epoch") if isinstance(raw, dict) else None,
@@ -93,6 +117,7 @@ def export_inference_checkpoint(source_path: Path, dest_path: Path) -> Dict[str,
         "best_val_score": raw.get("best_val_score") if isinstance(raw, dict) else None,
         "val_metrics": raw.get("val_metrics") if isinstance(raw, dict) else None,
         "source_training_checkpoint_sha256": source_sha,
+        "head_norm": "layernorm",
         "model_state_dict": state_cpu,
     }
     dest_path.parent.mkdir(parents=True, exist_ok=True)
@@ -115,8 +140,18 @@ def compute_binary_classification_metrics(
     threshold: float,
 ) -> Dict[str, Any]:
     """Computes AUROC, sensitivity, specificity, and F1 at a fixed threshold."""
-    y_t = np.asarray(y_true, dtype=np.int32).ravel()
+    y_t = np.asarray(y_true).ravel()
     y_p = np.asarray(y_prob, dtype=np.float64).ravel()
+    if y_t.size == 0 or y_t.size != y_p.size:
+        raise ValueError("Labels/probabilities must be nonempty and have equal lengths")
+    if not np.isin(y_t, (0, 1)).all():
+        raise ValueError("Labels must be binary 0/1 before integer conversion")
+    if not np.isfinite(y_p).all() or ((y_p < 0) | (y_p > 1)).any():
+        raise ValueError("Probabilities must be finite and lie in [0, 1]")
+    threshold = float(threshold)
+    if not np.isfinite(threshold) or not 0 <= threshold <= 1:
+        raise ValueError("Threshold must be finite and lie in [0, 1]")
+    y_t = y_t.astype(np.int32)
     positives = int(np.sum(y_t == 1))
     negatives = int(np.sum(y_t == 0))
     preds = (y_p >= float(threshold)).astype(np.int32)
@@ -134,11 +169,43 @@ def compute_binary_classification_metrics(
         "positives": positives,
         "negatives": negatives,
         "threshold": round(float(threshold), 4),
+        "tp": tp, "tn": tn, "fp": fp, "fn": fn,
         "auroc": round(auroc, 6) if auroc is not None else None,
         "sensitivity": round(sensitivity, 6) if sensitivity is not None else None,
         "specificity": round(specificity, 6) if specificity is not None else None,
         "f1": round(f1, 6),
     }
+
+
+def _weighted_test_score(auc_a: Optional[float], auc_b: Optional[float], auc_c: Optional[float]) -> Optional[float]:
+    """An undefined head AUROC is missing evidence, never an invented zero."""
+    if any(value is None or not np.isfinite(value) for value in (auc_a, auc_b, auc_c)):
+        return None
+    return 0.40 * auc_a + 0.30 * auc_b + 0.30 * auc_c
+
+
+def _validate_tb_splits(df: pd.DataFrame) -> None:
+    """Reject image leakage, invalid labels and incomplete TB evaluation partitions."""
+    filename = train_kaggle._select_column(df, ["filename", "Image Index", "image_id"])
+    label = train_kaggle._select_column(df, ["label", "Finding Labels"])
+    if "split" not in df or set(df["split"].unique()) != {"train", "val", "test"}:
+        raise ValueError("TB requires explicit train/val/test splits")
+    for column in (filename, label):
+        if df[column].isna().any() or df[column].astype(str).str.strip().eq("").any():
+            raise ValueError(f"TB: missing {column} metadata")
+    if not pd.to_numeric(df[label], errors="coerce").isin([0, 1]).all():
+        raise ValueError("TB requires binary 0/1 labels")
+    if df.groupby(filename)["split"].nunique().gt(1).any():
+        raise ValueError("TB image leakage across partitions")
+    if df.groupby(filename)[label].nunique().gt(1).any():
+        raise ValueError("TB conflicting labels for the same image")
+    for patient in ("patient_id", "Patient_ID", "Patient ID"):
+        if patient in df:
+            if df[patient].isna().any() or df[patient].astype(str).str.strip().eq("").any():
+                raise ValueError("TB: missing patient metadata")
+            if df.assign(_patient=df[patient].astype(str).str.strip()).groupby("_patient")["split"].nunique().gt(1).any():
+                raise ValueError("TB patient leakage across partitions")
+            break
 
 
 def _build_eval_loaders(
@@ -147,6 +214,8 @@ def _build_eval_loaders(
     allow_missing: bool,
 ) -> Dict[str, DataLoader]:
     """Builds audited validation and held-out test loaders for all 3 heads."""
+    if allow_missing:
+        raise ValueError("--allow-missing is unsafe for independent evaluation: mock/filtered cohorts are forbidden")
     for split_key in ("nih_split_csv", "tb_split_csv"):
         split_path = paths.get(split_key)
         if not split_path or not os.path.exists(str(split_path)):
@@ -161,6 +230,7 @@ def _build_eval_loaders(
 
     train_kaggle.validate_training_splits(df_nih, "NIH", ["Patient ID", "Patient_ID", "patient_id"])
     train_kaggle.validate_training_splits(df_covid, "COVIDx", ["patient_id", "Patient_ID"])
+    _validate_tb_splits(df_tb)
 
     nih_col = train_kaggle._select_column(df_nih, ["Image Index", "filename", "image_id"])
     tb_col = train_kaggle._select_column(df_tb, ["filename", "Image Index", "image_id"])
@@ -181,7 +251,10 @@ def _build_eval_loaders(
 
     val_transforms = get_val_transforms(image_size=512)
     ignore_missing = bool(allow_missing)
-    num_workers = max(0, int(os.environ.get("LUNGRAY_NUM_WORKERS", "2" if os.name != "nt" else "0")))
+    num_workers = int(os.environ.get("LUNGRAY_NUM_WORKERS", "2" if os.name != "nt" else "0"))
+    if num_workers < 0:
+        raise ValueError("LUNGRAY_NUM_WORKERS must be nonnegative")
+    train_kaggle.cv2.setNumThreads(0)
     loader_kwargs: Dict[str, Any] = {
         "batch_size": batch_size,
         "shuffle": False,
@@ -228,13 +301,15 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--output-dir", type=str, default=default_out)
     parser.add_argument("--thresholds-out", type=str, default=None)
-    parser.add_argument("--allow-missing", action="store_true")
+    parser.add_argument("--allow-missing", action="store_true", help="Deprecated: refused to prevent mock images in clinical evaluation")
     return parser.parse_args(argv)
 
 
 def main(argv=None) -> None:
     started = time.monotonic()
     args = parse_args(argv)
+    if args.allow_missing:
+        raise ValueError("--allow-missing is unsafe for independent evaluation; attach the complete audited dataset")
     if args.batch_size < 1:
         raise ValueError("batch-size must be positive")
     if os.path.isdir("/kaggle") and not torch.cuda.is_available():
@@ -299,7 +374,7 @@ def main(argv=None) -> None:
             per_class_rows.append({"pathology": name, **metrics})
 
     eligible_aucs = [row["auroc"] for row in per_class_rows if row["auroc"] is not None]
-    macro_auc_a = float(np.mean(eligible_aucs)) if eligible_aucs else 0.0
+    macro_auc_a = float(np.mean(eligible_aucs)) if eligible_aucs else None
 
     probs_b, labels_b = collect_probabilities(model, loaders["test_loader_b"], "head_b", device)
     tb_thresh = float(thresholds.get("head_b_tb", {}).get("threshold", 0.50))
@@ -317,9 +392,7 @@ def main(argv=None) -> None:
         else {"samples": 0, "auroc": None, "f1": 0.0}
     )
 
-    auc_b = float(metrics_b["auroc"] or 0.0)
-    auc_c = float(metrics_c["auroc"] or 0.0)
-    s_test = 0.40 * macro_auc_a + 0.30 * auc_b + 0.30 * auc_c
+    s_test = _weighted_test_score(macro_auc_a, metrics_b.get("auroc"), metrics_c.get("auroc"))
 
     per_class_csv = output_dir / "convnext_tiny_per_class_test_auroc.csv"
     with atomic_output(str(per_class_csv)) as temporary:
@@ -333,22 +406,26 @@ def main(argv=None) -> None:
         "source_training_checkpoint_sha256": inference_meta["source_training_checkpoint_sha256"],
         "thresholds_path": str(thresholds_out.resolve()),
         "validation_metadata": inference_meta["val_metrics"],
+        "evaluation_protocol": {"view": "single_original", "temperature": 1.0,
+                                "precision": "cuda_autocast" if device.type == "cuda" else "cpu_float32",
+                                "cpu_cuda_parity_measured": False, "allow_missing": False},
         "independent_test": {
-            "head_a_macro_auroc": round(macro_auc_a, 6),
+            "head_a_macro_auroc": round(macro_auc_a, 6) if macro_auc_a is not None else None,
+            "head_a_eligible_auroc_classes": len(eligible_aucs),
             "head_a_samples": int(len(labels_a)),
             "head_a_mean_f1": round(float(np.mean([r["f1"] for r in per_class_rows])) if per_class_rows else 0.0, 6),
             "head_b_tb": metrics_b,
             "head_c_covid": metrics_c,
-            "s_test_weighted": round(s_test, 6),
+            "s_test_weighted": round(s_test, 6) if s_test is not None else None,
         },
         "elapsed_seconds": round(time.monotonic() - started, 2),
     }
     report_path = output_dir / "convnext_tiny_independent_test_report.json"
     with atomic_output(str(report_path)) as temporary:
-        Path(temporary).write_text(json.dumps(report, indent=2), encoding="utf-8")
+        Path(temporary).write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
 
     print("=== CONVNEXT-TINY INDEPENDENT TEST REPORT ===", flush=True)
-    print(json.dumps(report, indent=2), flush=True)
+    print(json.dumps(report, indent=2, allow_nan=False), flush=True)
 
 
 if __name__ == "__main__":

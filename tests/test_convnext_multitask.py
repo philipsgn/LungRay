@@ -733,7 +733,7 @@ def test_convnext_multiscale_gradcam_plus_plus_512(convnext_model):
     assert heatmap.min() >= 0.0 and heatmap.max() <= 1.0
 
 
-def test_calibrate_and_eval_convnext_helpers(tmp_path):
+def test_calibrate_and_eval_convnext_helpers(tmp_path, monkeypatch):
     import calibrate_and_eval_convnext as eval_cli
 
     args = eval_cli.parse_args([])
@@ -754,6 +754,12 @@ def test_calibrate_and_eval_convnext_helpers(tmp_path):
         },
         src_ckpt,
     )
+    class TinyStrictFixture(torch.nn.Module):
+        def __init__(self, **kwargs):
+            super().__init__()
+            self.head_a = torch.nn.Linear(768, 14, bias=False)
+            self.head_b = torch.nn.Linear(768, 1, bias=False)
+    monkeypatch.setattr(eval_cli, "MultiTaskChestXrayNet", TinyStrictFixture)
     meta = eval_cli.export_inference_checkpoint(src_ckpt, tmp_path / "best_inf.pth")
     exported = torch.load(meta["inference_checkpoint_path"], map_location="cpu", weights_only=False)
     assert "optimizer_state_dict" not in exported

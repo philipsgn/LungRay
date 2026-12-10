@@ -2,6 +2,15 @@ export function cardiothoracicRatio(cardiacWidth: number, thoracicWidth: number)
   return Math.abs(cardiacWidth) / Math.max(0.1, Math.abs(thoracicWidth));
 }
 
+/** Accept both model descriptors and the legacy list of model IDs. */
+export function availableModelIds(entries: unknown): string[] {
+  if (!Array.isArray(entries)) return [];
+  const ids = entries.map(entry => typeof entry === "string" ? entry : entry?.id)
+    .filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+    .map(id => id.trim());
+  return Array.from(new Set(ids));
+}
+
 export function installPopoverDismissal(element: HTMLElement, close: () => void): () => void {
   const outside = (event: MouseEvent) => { if (!element.contains(event.target as Node)) close(); };
   const keyboard = (event: KeyboardEvent) => {

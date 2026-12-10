@@ -16,16 +16,10 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 os.environ.setdefault("OMP_NUM_THREADS", "2")
 os.environ.setdefault("NO_ALBUMENTATIONS_UPDATE", "1")
 
-from deploy.hf.start import ensure_checkpoint, ensure_optional_convnext_checkpoint
+from deploy.hf.start import configure_verified_serving
 
 os.chdir(ROOT)  # Threshold and OOD configs must resolve beside the verified checkpoint.
-checkpoint_path = ensure_checkpoint(ROOT)
-os.environ["CHECKPOINT_PATH"] = str(checkpoint_path)
-convnext_path = ensure_optional_convnext_checkpoint(ROOT)
-if convnext_path is not None:
-    os.environ["CONVNEXT_CHECKPOINT"] = str(convnext_path)
-    if os.getenv("LUNGRAY_SERVING_PROFILE", "standard") == "standard":
-        os.environ["LUNGRAY_SERVING_PROFILE"] = "standard_convnext"
+checkpoint_path, convnext_path = configure_verified_serving(ROOT)
 
 import gradio as gr
 

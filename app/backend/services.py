@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import io
+import hashlib
 import json
 import logging
 import math
@@ -78,19 +79,16 @@ class LungRayService:
         if getattr(self, "_initialized", False):
             return
 
-        self.serving_profile = os.getenv("LUNGRAY_SERVING_PROFILE", "auto")
+        self.serving_profile = os.getenv("LUNGRAY_SERVING_PROFILE", "auto").strip().lower()
+        if self.serving_profile not in {"auto", "standard", "standard_convnext"}:
+            raise ValueError("Unsupported LUNGRAY_SERVING_PROFILE")
         self.device = self._resolve_device()
         self.version = "v7.0"
         self.img_size = 512
         self.thresholds = self._load_thresholds("configs/optimal_thresholds_20_11.json")
         self.ag_thresholds = self._load_thresholds("configs/ag_mtcnet_thresholds.json") if self.serving_profile != "standard" else {}
-        self.convnext_thresholds, self.convnext_calibrated = (
-            self._load_optional_thresholds(
-                os.getenv("CONVNEXT_THRESHOLDS_PATH", "configs/optimal_thresholds_convnext.json")
-            )
-            if self.serving_profile != "standard"
-            else ({}, False)
-        )
+        self.convnext_thresholds, self.convnext_calibrated = self._load_optional_thresholds("")
+        self._convnext_attempted_signature = None
         self.models: dict[str, MultiTaskChestXrayNet] = {}
         self.model_info: dict[str, dict[str, Any]] = {}
         self._load_hybrid_models()
@@ -248,19 +246,45 @@ class LungRayService:
                 "head_c_covid": {"threshold": 0.5},
             }
 
-    def _load_optional_thresholds(self, path: str) -> tuple[dict[str, Any], bool]:
+    def _load_optional_thresholds(
+        self, path: str, checkpoint_path: str | None = None
+    ) -> tuple[dict[str, Any], bool]:
+        """Accept complete validation thresholds only for the exact served weights."""
         fallback = {
             "head_a_nih_14": {d: 0.5 for d in NIH_14_DISEASES},
             "head_b_tb": {"threshold": 0.5},
             "head_c_covid": {"threshold": 0.5},
         }
-        if not path or not os.path.exists(path):
+        if not path or not os.path.isfile(path):
             return fallback, False
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                return json.load(f), True
-        except Exception as exc:  # pragma: no cover - defensive fallback
-            logger.warning("Could not load optional thresholds from %s: %s", path, exc)
+            with open(path, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+            if not isinstance(data, dict):
+                raise ValueError("Threshold configuration must be an object")
+            if data.get("backbone") != "convnext_tiny":
+                raise ValueError("Threshold backbone must be convnext_tiny")
+            if data.get("calibration_split") not in {"validation", "validation_all", "val"}:
+                raise ValueError("ConvNeXt thresholds must be calibrated on validation")
+            values = [data["head_a_nih_14"][name] for name in NIH_14_DISEASES]
+            values += [data[key]["threshold"] for key in ("head_b_tb", "head_c_covid")]
+            if any(isinstance(value, bool) or not isinstance(value, (int, float))
+                   or not math.isfinite(value) or not 0 <= value <= 1 for value in values):
+                raise ValueError("All 16 thresholds must be finite probabilities")
+            expected = data.get("checkpoint_sha256", "")
+            if not isinstance(expected, str) or len(expected) != 64 or any(c not in "0123456789abcdef" for c in expected.lower()):
+                raise ValueError("A valid checkpoint_sha256 is required for calibrated serving")
+            if not checkpoint_path or not os.path.isfile(checkpoint_path):
+                raise ValueError("Cannot bind calibration without a checkpoint")
+            digest = hashlib.sha256()
+            with open(checkpoint_path, "rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            if digest.hexdigest() != expected.lower():
+                raise ValueError("Thresholds do not match the served checkpoint SHA-256")
+            return data, True
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            logger.warning("ConvNeXt calibration unavailable (%s): %s; using 0.50 preview", path, exc)
             return fallback, False
 
     def _instantiate_and_load(
@@ -271,7 +295,7 @@ class LungRayService:
         meta: dict[str, Any] = {}
         if os.path.exists(checkpoint_path):
             logger.info("Loading checkpoint from %s for %s", checkpoint_path, backbone_name)
-            raw_state = torch.load(checkpoint_path, map_location=self.device, weights_only=False)
+            raw_state = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
             if isinstance(raw_state, dict):
                 meta = {
                     key: raw_state.get(key)
@@ -287,6 +311,18 @@ class LungRayService:
 
             if isinstance(state, dict) and "head_c.weight" in state:
                 num_classes_c = int(state["head_c.weight"].shape[0])
+            if backbone_name == "convnext_tiny":
+                if raw_state.get("backbone_name", "convnext_tiny") != "convnext_tiny" or raw_state.get("img_size", 512) != 512:
+                    raise ValueError("ConvNeXt serving requires convnext_tiny at 512 pixels")
+                if raw_state.get("head_norm", "layernorm") not in {"layernorm", "layer_norm", "ln"}:
+                    raise ValueError("ConvNeXt serving requires the audited LayerNorm head contract")
+                if num_classes_c != 1:
+                    raise ValueError("ConvNeXt serving requires a binary Head C")
+                if not isinstance(state, dict) or any(
+                    not torch.is_tensor(value) or not torch.isfinite(value).all()
+                    for value in state.values()
+                ):
+                    raise ValueError("ConvNeXt checkpoint contains invalid or non-finite weights")
 
         model = MultiTaskChestXrayNet(
             backbone_name=backbone_name,
@@ -313,13 +349,43 @@ class LungRayService:
         model.eval()
         return model
 
-    def _load_optional_convnext(self) -> None:
+    def _load_optional_convnext(self) -> bool:
+        """Refresh one optional generation; retain a previous valid generation on failure."""
+        enabled = os.getenv("HF_CONVNEXT_ENABLED")
+        if enabled is not None and enabled.strip().lower() not in {"1", "true", "yes"}:
+            removed = self.models.pop("convnext_tiny", None) is not None
+            self.model_info.pop("convnext_tiny", None)
+            self.convnext_thresholds, self.convnext_calibrated = self._load_optional_thresholds("")
+            self._convnext_attempted_signature = None
+            return removed
         convnext_ckpt = os.getenv("CONVNEXT_CHECKPOINT", "").strip() or "checkpoints/best_convnext_tiny.pth"
+        thresholds_path = os.getenv("CONVNEXT_THRESHOLDS_PATH", "configs/optimal_thresholds_convnext.json")
+        def signature(path: str) -> tuple:
+            try:
+                info = os.stat(path)
+                return (os.path.abspath(path), info.st_ino, info.st_mtime_ns, info.st_size)
+            except OSError:
+                return (os.path.abspath(path), None, None)
+        generation = (signature(convnext_ckpt), signature(thresholds_path))
+        if generation == getattr(self, "_convnext_attempted_signature", None):
+            return False
+        self._convnext_attempted_signature = generation
         if not os.path.isfile(convnext_ckpt):
-            return
-        convnext_model = self._instantiate_and_load(
-            convnext_ckpt, backbone_name="convnext_tiny", strict=True
-        )
+            return False
+        try:
+            convnext_model = self._instantiate_and_load(
+                convnext_ckpt, backbone_name="convnext_tiny", strict=True
+            )
+            thresholds, calibrated = self._load_optional_thresholds(thresholds_path, convnext_ckpt)
+            if generation != (signature(convnext_ckpt), signature(thresholds_path)):
+                # A publisher may atomically replace the files between load and hash.
+                # Never bind newly hashed config bytes to an older in-memory model.
+                logger.warning("ConvNeXt files changed during reload; retaining prior generation")
+                return False
+        except Exception:
+            logger.exception("Rejected optional ConvNeXt checkpoint; retaining available models")
+            return False
+        self.convnext_thresholds, self.convnext_calibrated = thresholds, calibrated
         meta = getattr(convnext_model, "_checkpoint_meta", {}) or {}
         val_metrics = meta.get("val_metrics") if isinstance(meta.get("val_metrics"), dict) else {}
         metrics: dict[str, Any] = {
@@ -332,8 +398,11 @@ class LungRayService:
                 "calibrated_validation" if self.convnext_calibrated else "uncalibrated_fallback_0.50"
             ),
             "metric_source": "checkpoint_validation_metadata_independent_test_pending",
+            "score_protocol": "single_view_raw_sigmoid_T1_no_anatomical_gate",
+            "clinical_use": "not_validated",
+            "ood_policy_status": "shared_thresholds_not_validated_for_convnext",
         }
-        metrics = {k: v for k, v in metrics.items() if v is not None}
+        metrics = {k: v for k, v in metrics.items() if v is not None and (not isinstance(v, (int, float)) or math.isfinite(v))}
         self.convnext_path = convnext_ckpt
         self.models["convnext_tiny"] = convnext_model
         self.model_info["convnext_tiny"] = {
@@ -347,6 +416,7 @@ class LungRayService:
             "checkpoint": convnext_ckpt,
             "metrics": metrics,
         }
+        return True
 
     def _load_hybrid_models(self) -> None:
         configured_standard = os.getenv("CHECKPOINT_PATH")
@@ -467,14 +537,11 @@ class LungRayService:
         Dynamically detects new or updated checkpoints (e.g., best_resnet50.pth)
         and reloads them into the running inference service with zero downtime.
         """
-        if self.serving_profile in {"standard", "standard_convnext"}:
-            return {
-                "status": "success",
-                "active_models": list(self.models.keys()),
-                "reloaded": [],
-                "triple_consensus_ready": False,
-            }
-        reloaded = []
+        if self.serving_profile == "standard":
+            return {"status": "success", "active_models": list(self.models), "reloaded": [], "triple_consensus_ready": False}
+        reloaded = ["convnext_tiny"] if self._load_optional_convnext() else []
+        if self.serving_profile == "standard_convnext":
+            return {"status": "success", "active_models": list(self.models), "reloaded": reloaded, "triple_consensus_ready": False}
         if os.path.exists(self.resnet_path) and "resnet50" not in self.models:
             logger.info("New ResNet-50 checkpoint detected at %s. Hot-reloading...", self.resnet_path)
             self.models["resnet50"] = self._instantiate_and_load(self.resnet_path, backbone_name="resnet50")
@@ -641,12 +708,13 @@ class LungRayService:
                 f"Cannot decode uploaded image as PNG/JPEG (error: {raster_error})."
             ) from raster_error
 
-    def preprocess(self, image_bytes: bytes, ag_mtcnet: bool = False) -> torch.Tensor:
+    def preprocess(self, image_bytes: bytes, ag_mtcnet: bool = False, bypass_gate: bool = False) -> torch.Tensor:
         """Convert uploaded raster or DICOM bytes to the selected model's input size."""
         image = self._decode_uploaded_image(image_bytes)
 
         image_np = np.array(image)
-        image_np = self._anatomical_gate(image_np, force=ag_mtcnet)
+        if not bypass_gate:
+            image_np = self._anatomical_gate(image_np, force=ag_mtcnet)
         transform = self.ag_transform if ag_mtcnet else self.transform
         transformed = transform(image=image_np)["image"]
         return transformed.unsqueeze(0).to(self.device)
@@ -713,13 +781,15 @@ class LungRayService:
     @staticmethod
     def _is_convnext(model_name: str) -> bool:
         normalized = model_name.strip().lower().replace("-", "_")
-        return "convnext" in normalized
+        return normalized in {"convnext", "convnext_tiny", "convnexttiny"}
 
     def _resolve_model_selection(
         self, model_name: str, for_explain: bool = False
     ) -> tuple[str, dict[str, Any], bool, bool]:
         is_ag_mtcnet = self._is_ag_mtcnet(model_name)
         is_convnext = self._is_convnext(model_name)
+        if "convnext" in model_name.lower() and not is_convnext:
+            raise ValueError(f"Model unavailable: {model_name}")
         name_lower = model_name.lower()
         active_thresholds = (
             self.ag_thresholds
@@ -769,12 +839,16 @@ class LungRayService:
         # Dynamic hot-reload check
         self.check_and_reload_checkpoints()
 
-        selected_key, active_thresholds, is_ag_mtcnet, _ = self._resolve_model_selection(
+        selected_key, active_thresholds, is_ag_mtcnet, is_convnext = self._resolve_model_selection(
             model_name, for_explain=False
         )
 
         if selected_key not in self.model_info:
             raise ValueError(f"Model unavailable: {selected_key}")
+        # Validation Youden thresholds were fitted to single-view raw sigmoid scores.
+        # ConvNeXt therefore uses that exact score protocol, including when UI TTA is on.
+        tta_enabled = bool(tta_enabled and not is_convnext)
+        temperature = 1.0 if is_convnext else 1.20
         source_image = np.asarray(self._decode_uploaded_image(image_bytes))
         quality_reasons = self._input_quality_reasons(source_image)
         if quality_reasons:
@@ -804,15 +878,16 @@ class LungRayService:
                 "inference_time_ms": round((time.perf_counter() - request_started_at) * 1000.0, 2),
                 "tta_enabled": False,
                 "passes_executed": 0,
-                "calibration_temperature": 1.20,
+                "calibration_temperature": temperature,
                 "safety": safety_decision.to_dict(),
                 "report": report.to_dict(),
             }
 
         # 3-Pass Medical TTA Tensor Generation (applies anatomical gate automatically if AG-MTCNet)
-        batch_tensor = self.preprocess_tta(image_bytes, force_gate=is_ag_mtcnet)
-        if not tta_enabled:
-            batch_tensor = batch_tensor[:1]
+        batch_tensor = (
+            self.preprocess_tta(image_bytes, force_gate=is_ag_mtcnet)
+            if tta_enabled else self.preprocess(image_bytes, ag_mtcnet=is_ag_mtcnet, bypass_gate=is_convnext)
+        )
         standard_tensor = batch_tensor[:1]
 
         # ---------------------------------------------------------
@@ -979,9 +1054,9 @@ class LungRayService:
         prob_b = float(outputs["head_b"].mean().item())
         prob_c = self._extract_covid_prob(outputs["head_c"])
 
-        prob_a = self.apply_temperature_scaling(prob_a, temperature=1.20)
-        prob_b = float(self.apply_temperature_scaling(prob_b, temperature=1.20))
-        prob_c = float(self.apply_temperature_scaling(prob_c, temperature=1.20))
+        prob_a = self.apply_temperature_scaling(prob_a, temperature=temperature)
+        prob_b = float(self.apply_temperature_scaling(prob_b, temperature=temperature))
+        prob_c = float(self.apply_temperature_scaling(prob_c, temperature=temperature))
 
         # 2. Fail-Safe OOD & Uncertainty Evaluation
         energy_val = float(compute_sigmoid_energy(logits_a).item())
@@ -1062,7 +1137,7 @@ class LungRayService:
             "inference_time_ms": round(elapsed_ms, 2),
             "tta_enabled": tta_enabled,
             "passes_executed": 3 if tta_enabled else 1,
-            "calibration_temperature": 1.20,
+            "calibration_temperature": temperature,
             "safety": safety_decision.to_dict(),
             "report": clinical_report.to_dict(),
             "in_lung_energy_ratio": in_lung_ratio,
@@ -1107,11 +1182,12 @@ class LungRayService:
         target_disease_name: str = "",
         model_name: str = "standard",
     ) -> dict[str, Any]:
+        self.check_and_reload_checkpoints()
         active_key, active_thresholds, is_ag_mtcnet, is_convnext = self._resolve_model_selection(
             model_name, for_explain=True
         )
         started_at = time.perf_counter()
-        tensor = self.preprocess(image_bytes, ag_mtcnet=is_ag_mtcnet)
+        tensor = self.preprocess(image_bytes, ag_mtcnet=is_ag_mtcnet, bypass_gate=is_convnext)
         active_model = self.get_model(active_key)
 
         image = self._decode_uploaded_image(image_bytes)

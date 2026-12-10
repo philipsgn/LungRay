@@ -783,3 +783,17 @@ Notebook 09: CẦN NÂNG CẤP trước phiên GPU thật. (1) Profile hiện l�
 
 
 Nghiệm thu đợt kiểm toán hai notebook ngày 09/12/2026: powershell -ExecutionPolicy Bypass -File scripts/verify.ps1 kết thúc mã 0 trên Python 3.10.11; 305/305 kiểm thử đạt chuẩn trong 176,33 giây, compileall, Ruff và kiểm tra toàn vẹn tài liệu đều đạt chuẩn. Có 24 kiểm thử mới so với đợt 281 kiểm thử trước: 21 kiểm thử notebook và 3 kiểm thử retry/protection của trainer. JSON/schema nbformat và AST toàn bộ 4 cell code Notebook 11 cùng 6 cell code Notebook 09 hợp lệ. Biên dịch bổ sung notebooks/src/tests/kaggle và lint hai entrypoint training đạt chuẩn. Frontend: 27/27 kiểm thử test-pacs.cjs và npm run build kết thúc mã 0, không lỗi TypeScript/ESLint. Lệnh PowerShell không chỉ định policy ban đầu bị Execution Policy của máy chặn; chỉ bypass cho tiến trình nghiệm thu, không đổi policy hệ thống. Notebook 11 đạt kiểm chứng phần mềm; Notebook 09 vẫn cần nâng cấp các lỗi sampling, preprocessing, metadata, resume/quota và initialization nêu trên trước full Run All. Không có CUDA/Kaggle T4 thật trong môi trường kiểm thử; không xác nhận VRAM, tốc độ hay chất lượng checkpoint mới. Tệp tạm của lượt kiểm thử đã được dọn; giữ nguyên dữ liệu images có sẵn. Không commit/push.
+
+
+---
+
+## Phụ lục Bổ sung: Khảo sát Đối chiếu Đa Kiến trúc — ConvNeXt-Tiny 512x512 (Cập nhật 10/12/2026)
+
+Trong đợt thực nghiệm bổ sung ngày 10/12/2026, kiến trúc ConvNeXt-Tiny đầu vào 512x512 được huấn luyện bằng Weighted Multi-Task Sampler (`60:25:15`), Focal Loss (`pos_weight` kẹp trần 50), Mixed Precision (FP16) và Gradient Checkpointing (`VRAM = 1,824.3 MiB`). Tại điểm chọn validation Epoch 3 (`S_val = 0.9253`), kết quả hiệu chuẩn ngưỡng Youden's J trên tập validation và đánh giá một lần trên tập test độc lập (`phanphat/10-12-eval-convnext`) đạt:
+
+| Kiến trúc | Head A (NIH-14 Test) | Head B (TB Test) | Head C (COVIDx Test) | Chỉ số tổng hợp `S_test` |
+|:---|:---:|:---:|:---:|:---:|
+| DenseNet-121 Baseline (`20_11`) | 0.7508 | 1.0000 | 0.7692 | 0.8311 |
+| ConvNeXt-Tiny (`Epoch 3`) | **0.8316** | **1.0000** | 0.6763 | **0.8355** |
+
+ConvNeXt-Tiny cải thiện đáng kể khả năng phân tách 14 bệnh lý lồng ngực NIH (+0.0808 AUROC), đạt F1 `0.9964` trên TB ở ngưỡng `0.0510`, nhưng có độ đặc hiệu `0.0943` trên nhánh COVIDx (ngưỡng `0.5747`), do đó nhánh Head C tiếp tục duy trì nhãn thăm dò (`EXPLORATORY`) và cơ chế kiểm toán an toàn khi trình diễn. Toàn bộ chuỗi kiểm thử tự động sau kiểm toán đạt 369/369 kiểm thử Python và 31/31 kiểm thử Frontend.

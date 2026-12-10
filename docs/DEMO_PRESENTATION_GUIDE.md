@@ -437,3 +437,11 @@ Notebook 09: CẦN NÂNG CẤP trước phiên GPU thật. (1) Profile hiện l�
 
 
 Nghiệm thu đợt kiểm toán hai notebook ngày 09/12/2026: powershell -ExecutionPolicy Bypass -File scripts/verify.ps1 kết thúc mã 0 trên Python 3.10.11; 305/305 kiểm thử đạt chuẩn trong 176,33 giây, compileall, Ruff và kiểm tra toàn vẹn tài liệu đều đạt chuẩn. Có 24 kiểm thử mới so với đợt 281 kiểm thử trước: 21 kiểm thử notebook và 3 kiểm thử retry/protection của trainer. JSON/schema nbformat và AST toàn bộ 4 cell code Notebook 11 cùng 6 cell code Notebook 09 hợp lệ. Biên dịch bổ sung notebooks/src/tests/kaggle và lint hai entrypoint training đạt chuẩn. Frontend: 27/27 kiểm thử test-pacs.cjs và npm run build kết thúc mã 0, không lỗi TypeScript/ESLint. Lệnh PowerShell không chỉ định policy ban đầu bị Execution Policy của máy chặn; chỉ bypass cho tiến trình nghiệm thu, không đổi policy hệ thống. Notebook 11 đạt kiểm chứng phần mềm; Notebook 09 vẫn cần nâng cấp các lỗi sampling, preprocessing, metadata, resume/quota và initialization nêu trên trước full Run All. Không có CUDA/Kaggle T4 thật trong môi trường kiểm thử; không xác nhận VRAM, tốc độ hay chất lượng checkpoint mới. Tệp tạm của lượt kiểm thử đã được dọn; giữ nguyên dữ liệu images có sẵn. Không commit/push.
+
+
+---
+
+### Cập nhật trình diễn mô hình ConvNeXt-Tiny 512 — 10/12/2026
+- **Nạp checkpoint**: Cặp artifact khớp hash `checkpoints/best_convnext_tiny.pth` (`106.23 MiB`, SHA-256 `bd127b45bac9bd5af441c03017a66e56417907a5d206edbdbf2489e62d78ae84`) và `configs/optimal_thresholds_convnext.json`.
+- **Chỉ số Test độc lập**: Head A NIH-14 Macro AUROC `0.8316` (21.884 ảnh), Head B TB `1.0000` (F1 `0.9964`, 841 ảnh), Head C COVIDx `0.6763` (Spec `0.0943`, 8.482 ảnh; giữ nhãn thăm dò `EXPLORATORY`), tổng hợp `S_test = 0.8355`.
+- **Giao thức khi trình diễn**: Trong Settings PACS có thể chuyển đổi giữa `Standard CADx` và `ConvNeXt-Tiny 512`. `ConvNeXt-Tiny 512` chạy suy luận một lượt chuẩn (`T=1`) khớp với bộ ngưỡng Youden's J và dùng Multi-Scale Grad-CAM++ (`stage3+stage4`). Kiểm thử nghiệm thu đạt 369/369 Python tests và 31/31 Frontend tests.

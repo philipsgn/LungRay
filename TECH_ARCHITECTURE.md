@@ -674,3 +674,19 @@ Notebook 09: CẦN NÂNG CẤP trước phiên GPU thật. (1) Profile hiện l�
 
 
 Nghiệm thu đợt kiểm toán hai notebook ngày 09/12/2026: powershell -ExecutionPolicy Bypass -File scripts/verify.ps1 kết thúc mã 0 trên Python 3.10.11; 305/305 kiểm thử đạt chuẩn trong 176,33 giây, compileall, Ruff và kiểm tra toàn vẹn tài liệu đều đạt chuẩn. Có 24 kiểm thử mới so với đợt 281 kiểm thử trước: 21 kiểm thử notebook và 3 kiểm thử retry/protection của trainer. JSON/schema nbformat và AST toàn bộ 4 cell code Notebook 11 cùng 6 cell code Notebook 09 hợp lệ. Biên dịch bổ sung notebooks/src/tests/kaggle và lint hai entrypoint training đạt chuẩn. Frontend: 27/27 kiểm thử test-pacs.cjs và npm run build kết thúc mã 0, không lỗi TypeScript/ESLint. Lệnh PowerShell không chỉ định policy ban đầu bị Execution Policy của máy chặn; chỉ bypass cho tiến trình nghiệm thu, không đổi policy hệ thống. Notebook 11 đạt kiểm chứng phần mềm; Notebook 09 vẫn cần nâng cấp các lỗi sampling, preprocessing, metadata, resume/quota và initialization nêu trên trước full Run All. Không có CUDA/Kaggle T4 thật trong môi trường kiểm thử; không xác nhận VRAM, tốc độ hay chất lượng checkpoint mới. Tệp tạm của lượt kiểm thử đã được dọn; giữ nguyên dữ liệu images có sẵn. Không commit/push.
+
+
+---
+
+## Cập nhật tích hợp mô hình ConvNeXt-Tiny 512x512 và kiểm toán độc lập — 10/12/2026
+
+Phiên huấn luyện `phanphat/9-12-train-convnext` (`batch_size=16`, `--grad-checkpointing`, AMP FP16, `VRAM=1,824.3 MB`) đạt điểm dừng ngân sách thời gian ở Epoch 4 và chọn checkpoint tốt nhất tại Epoch 3 (`S_val = 0.9253`). Qua phiên `phanphat/10-12-eval-convnext` (hiệu chuẩn Youden's J hoàn toàn trên tập validation, đánh giá một lần trên tập test độc lập), cặp artifact khớp hash (`best_convnext_tiny.pth`, `106.23 MiB`, SHA-256 `bd127b45bac9bd5af441c03017a66e56417907a5d206edbdbf2489e62d78ae84` và `configs/optimal_thresholds_convnext.json`) ghi nhận:
+
+| Nhánh nhiệm vụ | Tập Test độc lập | AUROC Test | Ngưỡng / Chỉ số nổi bật | Trạng thái |
+|:---|:---:|:---:|:---|:---|
+| **Head A (NIH-14)** | 21.884 ảnh | **0.8316** | Mean F1 `0.2259`; Emphysema `0.9424`, Hernia `0.9145`, Edema `0.8949`, Cardiomegaly `0.8864` | Đạt chuẩn nghiên cứu |
+| **Head B (TB)** | 841 ảnh | **1.0000** | Ngưỡng `0.0510`, Sens `0.9929`, Spec `1.0000`, F1 `0.9964` | Đạt chuẩn kỹ thuật |
+| **Head C (COVIDx)** | 8.482 ảnh | **0.6763** | Ngưỡng `0.5747`, Sens `0.9844`, Spec `0.0943`, F1 `0.6812` | Thăm dò (`EXPLORATORY`) |
+| **Tổng hợp `S_test`** | — | **0.8355** | So với baseline DenseNet-121 `0.8311` (`0.7508 / 1.0000 / 0.7692`) | Vượt baseline ở Head A |
+
+Kiến trúc phục vụ (`app/backend/services.py`, `deploy/hf/start.py`, `src/explainability/grad_cam.py`) hỗ trợ đồng thời `Standard CADx` và `ConvNeXt-Tiny 512` (hồ sơ `standard_convnext`), suy luận `single-pass` `T=1`, Multi-Scale Grad-CAM++ `stage3 (32x32) + stage4 (16x16)`, xác thực SHA-256 khi tải lên Hugging Face Spaces và khóa đồng bộ luồng an toàn. Nghiệm thu kiểm thử đạt 369/369 kiểm thử Python và 31/31 kiểm thử Frontend.

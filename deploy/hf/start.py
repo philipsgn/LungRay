@@ -1,9 +1,10 @@
-"""Download and verify the single serving checkpoint before starting uvicorn."""
+"""Provision verified serving checkpoints before starting the HF API."""
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import tempfile
 
@@ -46,10 +47,11 @@ def ensure_checkpoint(root: Path = Path("/app")) -> Path:
 
 
 def ensure_optional_convnext_checkpoint(root: Path = Path("/app")) -> Optional[Path]:
-    """Download and verify ConvNeXt-Tiny inference weights when enabled or bundled."""
+    """Download and verify ConvNeXt-Tiny only after explicit deployment opt-in."""
+    root = root.resolve()
     checkpoint = root / "checkpoints" / CONVNEXT_FILENAME
     enabled = os.getenv("HF_CONVNEXT_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
-    if not enabled and not checkpoint.is_file():
+    if not enabled:
         return None
 
     expected = os.getenv("CONVNEXT_CHECKPOINT_SHA256", "").strip().lower()
@@ -64,7 +66,7 @@ def ensure_optional_convnext_checkpoint(root: Path = Path("/app")) -> Optional[P
             except Exception:
                 expected = ""
 
-    if not expected:
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
         raise RuntimeError(
             "ConvNeXt checkpoint verification requires CONVNEXT_CHECKPOINT_SHA256 or "
             "configs/optimal_thresholds_convnext.json with checkpoint_sha256."
@@ -96,8 +98,27 @@ def ensure_optional_convnext_checkpoint(root: Path = Path("/app")) -> Optional[P
     return checkpoint
 
 
+def configure_verified_serving(root: Path = Path("/app")) -> tuple[Path, Optional[Path]]:
+    """Share checkpoint verification and profile selection across HF entrypoints."""
+    root = root.resolve()
+    # Deployment must not inherit local auto-discovery when opt-in is absent.
+    os.environ.setdefault("HF_CONVNEXT_ENABLED", "0")
+    standard_path = ensure_checkpoint(root)
+    convnext_path = ensure_optional_convnext_checkpoint(root)
+    os.environ["CHECKPOINT_PATH"] = str(standard_path)
+    profile = os.getenv("LUNGRAY_SERVING_PROFILE", "standard").strip().lower()
+    if convnext_path is not None:
+        os.environ["CONVNEXT_CHECKPOINT"] = str(convnext_path)
+        if profile == "standard":
+            profile = "standard_convnext"
+    else:
+        # Do not retain a stale verified path from an earlier bootstrap.
+        os.environ.pop("CONVNEXT_CHECKPOINT", None)
+    os.environ["LUNGRAY_SERVING_PROFILE"] = profile
+    return standard_path, convnext_path
+
+
 if __name__ == "__main__":
-    ensure_checkpoint()
-    os.environ["LUNGRAY_SERVING_PROFILE"] = "standard"
-    os.environ["CHECKPOINT_PATH"] = "/app/checkpoints/" + FILENAME
+    os.chdir("/app")
+    configure_verified_serving()
     os.execvp("uvicorn", ["uvicorn", "app.backend.main:app", "--host", "0.0.0.0", "--port", "7860", "--workers", "1"])
