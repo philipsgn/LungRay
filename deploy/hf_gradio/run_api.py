@@ -16,11 +16,16 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 os.environ.setdefault("OMP_NUM_THREADS", "2")
 os.environ.setdefault("NO_ALBUMENTATIONS_UPDATE", "1")
 
-from deploy.hf.start import ensure_checkpoint
+from deploy.hf.start import ensure_checkpoint, ensure_optional_convnext_checkpoint
 
 os.chdir(ROOT)  # Threshold and OOD configs must resolve beside the verified checkpoint.
 checkpoint_path = ensure_checkpoint(ROOT)
 os.environ["CHECKPOINT_PATH"] = str(checkpoint_path)
+convnext_path = ensure_optional_convnext_checkpoint(ROOT)
+if convnext_path is not None:
+    os.environ["CONVNEXT_CHECKPOINT"] = str(convnext_path)
+    if os.getenv("LUNGRAY_SERVING_PROFILE", "standard") == "standard":
+        os.environ["LUNGRAY_SERVING_PROFILE"] = "standard_convnext"
 
 import gradio as gr
 
@@ -47,10 +52,16 @@ def verify_zerogpu_runtime() -> str:
     return f"Probe sees {torch.cuda.get_device_name(0)}. REST inference remains CPU."
 
 
-with gr.Blocks(title="LungRay Standard API") as status_ui:
+active_models_desc = (
+    "Standard CADx `best_model_20_11.pth` + `ConvNeXt-Tiny 512`"
+    if convnext_path is not None
+    else "Single-Checkpoint Standard CADx `best_model_20_11.pth`"
+)
+
+with gr.Blocks(title="LungRay Clinical API") as status_ui:
     gr.Markdown(
         "# LungRay Enterprise Clinical API\n"
-        "**Status:** CPU REST API (Single-Checkpoint Standard CADx `best_model_20_11.pth`)\n\n"
+        f"**Status:** CPU REST API ({active_models_desc})\n\n"
         "### Active Endpoints for Vercel PACS Frontend\n"
         "- `GET /health`\n"
         "- `GET /api/v1/models`\n"

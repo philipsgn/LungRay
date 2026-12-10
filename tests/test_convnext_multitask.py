@@ -718,3 +718,51 @@ def test_nonempty_history_without_checkpoint_remains_protected(tmp_path):
     history_path.write_text("epoch,train_loss\n1,0.5\n", encoding="utf-8")
     with pytest.raises(FileExistsError, match="Validated history"):
         trainer.fit([], epochs=1)
+
+
+def test_convnext_multiscale_gradcam_plus_plus_512(convnext_model):
+    from src.explainability.grad_cam import MultiScaleGradCAMPlusPlus
+
+    with MultiScaleGradCAMPlusPlus(convnext_model) as explainer:
+        assert len(explainer.target_layers) == 2
+        assert explainer.target_layers[0] is convnext_model.backbone.stages[-2].blocks[-1]
+        assert explainer.target_layers[1] is convnext_model.backbone.stages[-1].blocks[-1]
+        heatmap = explainer.generate(torch.randn(1, 3, 512, 512), head_name="head_a", target_class_idx=1)
+    assert heatmap.shape == (512, 512)
+    assert np.isfinite(heatmap).all()
+    assert heatmap.min() >= 0.0 and heatmap.max() <= 1.0
+
+
+def test_calibrate_and_eval_convnext_helpers(tmp_path):
+    import calibrate_and_eval_convnext as eval_cli
+
+    args = eval_cli.parse_args([])
+    assert args.batch_size == 32 and args.allow_missing is False
+
+    src_ckpt = tmp_path / "best_convnext_tiny.pth"
+    tiny_state = {"head_a.weight": torch.ones(14, 768), "head_b.weight": torch.zeros(1, 768)}
+    torch.save(
+        {
+            "epoch": 3,
+            "stage": "validated",
+            "backbone_name": "convnext_tiny",
+            "img_size": 512,
+            "best_val_score": 0.925,
+            "val_metrics": {"val_auc_a": 0.823},
+            "optimizer_state_dict": {"large": torch.zeros(1000)},
+            "model_state_dict": tiny_state,
+        },
+        src_ckpt,
+    )
+    meta = eval_cli.export_inference_checkpoint(src_ckpt, tmp_path / "best_inf.pth")
+    exported = torch.load(meta["inference_checkpoint_path"], map_location="cpu", weights_only=False)
+    assert "optimizer_state_dict" not in exported
+    assert torch.equal(exported["model_state_dict"]["head_a.weight"], tiny_state["head_a.weight"])
+
+    metrics = eval_cli.compute_binary_classification_metrics(
+        np.array([0, 0, 1, 1]), np.array([0.1, 0.4, 0.6, 0.9]), threshold=0.5
+    )
+    assert metrics["auroc"] == pytest.approx(1.0)
+    assert metrics["sensitivity"] == pytest.approx(1.0)
+    assert metrics["specificity"] == pytest.approx(1.0)
+    assert metrics["f1"] == pytest.approx(1.0)

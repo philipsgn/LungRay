@@ -490,6 +490,11 @@ class MultiScaleGradCAMPlusPlus:
         if hasattr(model, "backbone"):
             if hasattr(model.backbone, "layer3") and hasattr(model.backbone, "layer4"):
                 return [model.backbone.layer3, model.backbone.layer4]
+        # ConvNeXt architecture (stage 3 32x32 + stage 4 16x16 at 512px)
+        if hasattr(model, "backbone") and hasattr(model.backbone, "stages"):
+            stages = model.backbone.stages
+            if len(stages) >= 2 and hasattr(stages[-2], "blocks") and hasattr(stages[-1], "blocks"):
+                return [stages[-2].blocks[-1], stages[-1].blocks[-1]]
         # Fallback to single last layer
         getter = getattr(model, "get_last_conv_layer", None)
         if callable(getter):

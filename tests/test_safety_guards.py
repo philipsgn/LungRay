@@ -98,7 +98,10 @@ def test_tier4_clinical_report_downgrades_unsupported_covid_suspicion() -> None:
 def test_tier5_checkpoint_registry_uses_current_artifacts() -> None:
     project = Path(__file__).resolve().parents[1]
     registry = {model["id"]: model for model in service.list_models()}
-    assert set(registry) == {"standard", "wsol", "resnet50", "ensemble", "ag_mtcnet"}
+    assert {"standard", "wsol", "resnet50", "ensemble", "ag_mtcnet"}.issubset(set(registry))
+    if "convnext_tiny" in registry:
+        assert (project / registry["convnext_tiny"]["checkpoint"]).is_file()
+        assert registry["convnext_tiny"]["metrics"]["metric_source"] == "checkpoint_validation_metadata_independent_test_pending"
     assert registry["standard"]["checkpoint"] == "checkpoints/best_model_20_11.pth"
     assert registry["ag_mtcnet"]["checkpoint"] == "checkpoints/ag_mtcnet_best.pth"
     assert (project / registry["standard"]["checkpoint"]).is_file()

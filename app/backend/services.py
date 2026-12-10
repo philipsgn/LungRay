@@ -84,6 +84,13 @@ class LungRayService:
         self.img_size = 512
         self.thresholds = self._load_thresholds("configs/optimal_thresholds_20_11.json")
         self.ag_thresholds = self._load_thresholds("configs/ag_mtcnet_thresholds.json") if self.serving_profile != "standard" else {}
+        self.convnext_thresholds, self.convnext_calibrated = (
+            self._load_optional_thresholds(
+                os.getenv("CONVNEXT_THRESHOLDS_PATH", "configs/optimal_thresholds_convnext.json")
+            )
+            if self.serving_profile != "standard"
+            else ({}, False)
+        )
         self.models: dict[str, MultiTaskChestXrayNet] = {}
         self.model_info: dict[str, dict[str, Any]] = {}
         self._load_hybrid_models()
@@ -130,7 +137,7 @@ class LungRayService:
             DENSE_UNET_CHECKPOINT: path to the trained lung-segmentation weights
                 (default ``checkpoints/dense_unet.pth``).
         """
-        if self.serving_profile == "standard":
+        if self.serving_profile in {"standard", "standard_convnext"}:
             return None
         checkpoint = os.getenv("DENSE_UNET_CHECKPOINT", "checkpoints/dense_unet_best.pth")
         if not os.path.exists(checkpoint):
@@ -241,14 +248,36 @@ class LungRayService:
                 "head_c_covid": {"threshold": 0.5},
             }
 
+    def _load_optional_thresholds(self, path: str) -> tuple[dict[str, Any], bool]:
+        fallback = {
+            "head_a_nih_14": {d: 0.5 for d in NIH_14_DISEASES},
+            "head_b_tb": {"threshold": 0.5},
+            "head_c_covid": {"threshold": 0.5},
+        }
+        if not path or not os.path.exists(path):
+            return fallback, False
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return json.load(f), True
+        except Exception as exc:  # pragma: no cover - defensive fallback
+            logger.warning("Could not load optional thresholds from %s: %s", path, exc)
+            return fallback, False
+
     def _instantiate_and_load(
         self, checkpoint_path: str, backbone_name: str = "densenet121", strict: bool = False
     ) -> MultiTaskChestXrayNet:
         num_classes_c = 1
         state = None
+        meta: dict[str, Any] = {}
         if os.path.exists(checkpoint_path):
             logger.info("Loading checkpoint from %s for %s", checkpoint_path, backbone_name)
             raw_state = torch.load(checkpoint_path, map_location=self.device, weights_only=False)
+            if isinstance(raw_state, dict):
+                meta = {
+                    key: raw_state.get(key)
+                    for key in ("epoch", "best_val_score", "val_metrics")
+                    if key in raw_state
+                }
             if isinstance(raw_state, dict) and "model_state_dict" in raw_state:
                 state = raw_state["model_state_dict"]
             elif isinstance(raw_state, dict) and "state_dict" in raw_state:
@@ -279,9 +308,45 @@ class LungRayService:
                 backbone_name,
             )
 
+        model._checkpoint_meta = meta  # type: ignore[attr-defined]
         model.to(self.device)
         model.eval()
         return model
+
+    def _load_optional_convnext(self) -> None:
+        convnext_ckpt = os.getenv("CONVNEXT_CHECKPOINT", "").strip() or "checkpoints/best_convnext_tiny.pth"
+        if not os.path.isfile(convnext_ckpt):
+            return
+        convnext_model = self._instantiate_and_load(
+            convnext_ckpt, backbone_name="convnext_tiny", strict=True
+        )
+        meta = getattr(convnext_model, "_checkpoint_meta", {}) or {}
+        val_metrics = meta.get("val_metrics") if isinstance(meta.get("val_metrics"), dict) else {}
+        metrics: dict[str, Any] = {
+            "head_a_validation_auc": val_metrics.get("val_auc_a"),
+            "head_b_validation_auc": val_metrics.get("val_auc_b"),
+            "head_c_validation_auc": val_metrics.get("val_auc_c"),
+            "val_combined_score": meta.get("best_val_score"),
+            "epoch": meta.get("epoch"),
+            "calibration_status": (
+                "calibrated_validation" if self.convnext_calibrated else "uncalibrated_fallback_0.50"
+            ),
+            "metric_source": "checkpoint_validation_metadata_independent_test_pending",
+        }
+        metrics = {k: v for k, v in metrics.items() if v is not None}
+        self.convnext_path = convnext_ckpt
+        self.models["convnext_tiny"] = convnext_model
+        self.model_info["convnext_tiny"] = {
+            "id": "convnext_tiny",
+            "name": (
+                "ConvNeXt-Tiny 512"
+                if self.convnext_calibrated
+                else "ConvNeXt-Tiny 512 (uncalibrated preview)"
+            ),
+            "role": "Modern 512x512 ConvNet encoder with Multi-Scale Grad-CAM++ localization",
+            "checkpoint": convnext_ckpt,
+            "metrics": metrics,
+        }
 
     def _load_hybrid_models(self) -> None:
         configured_standard = os.getenv("CHECKPOINT_PATH")
@@ -311,6 +376,10 @@ class LungRayService:
         }
 
         if self.serving_profile == "standard":
+            return
+
+        self._load_optional_convnext()
+        if self.serving_profile == "standard_convnext":
             return
 
         # 2. WSOL Specialist model (Attention-Regularized WSOL Net)
@@ -398,8 +467,13 @@ class LungRayService:
         Dynamically detects new or updated checkpoints (e.g., best_resnet50.pth)
         and reloads them into the running inference service with zero downtime.
         """
-        if self.serving_profile == "standard":
-            return {"status": "success", "active_models": ["standard"], "reloaded": [], "triple_consensus_ready": False}
+        if self.serving_profile in {"standard", "standard_convnext"}:
+            return {
+                "status": "success",
+                "active_models": list(self.models.keys()),
+                "reloaded": [],
+                "triple_consensus_ready": False,
+            }
         reloaded = []
         if os.path.exists(self.resnet_path) and "resnet50" not in self.models:
             logger.info("New ResNet-50 checkpoint detected at %s. Hot-reloading...", self.resnet_path)
@@ -448,6 +522,10 @@ class LungRayService:
 
     def get_model(self, model_name: str = "standard") -> MultiTaskChestXrayNet:
         name_lower = model_name.lower()
+        if self._is_convnext(model_name):
+            if "convnext_tiny" not in self.model_info:
+                raise ValueError(f"Model unavailable: {model_name}. Select a model returned by /api/v1/models.")
+            return self.models["convnext_tiny"]
         if model_name not in self.model_info:
             raise ValueError(f"Model unavailable: {model_name}. Select a model returned by /api/v1/models.")
         if "ag_mtcnet" in name_lower or "ag-mtcnet" in name_lower:
@@ -633,6 +711,36 @@ class LungRayService:
         return "ag_mtcnet" in normalized
 
     @staticmethod
+    def _is_convnext(model_name: str) -> bool:
+        normalized = model_name.strip().lower().replace("-", "_")
+        return "convnext" in normalized
+
+    def _resolve_model_selection(
+        self, model_name: str, for_explain: bool = False
+    ) -> tuple[str, dict[str, Any], bool, bool]:
+        is_ag_mtcnet = self._is_ag_mtcnet(model_name)
+        is_convnext = self._is_convnext(model_name)
+        name_lower = model_name.lower()
+        active_thresholds = (
+            self.ag_thresholds
+            if is_ag_mtcnet
+            else (self.convnext_thresholds if is_convnext else self.thresholds)
+        )
+        if is_ag_mtcnet:
+            key = "ag_mtcnet"
+        elif is_convnext:
+            key = "convnext_tiny"
+        elif "wsol" in name_lower or (for_explain and "ensemble" in name_lower):
+            key = "wsol"
+        elif "resnet" in name_lower:
+            key = "resnet50"
+        elif "ensemble" in name_lower:
+            key = "ensemble"
+        else:
+            key = "standard"
+        return key, active_thresholds, is_ag_mtcnet, is_convnext
+
+    @staticmethod
     def _thresholds_for_task(config: dict[str, Any], task: str) -> dict[str, Any]:
         if task == "head_a":
             value = config.get("head_a_nih_14", config.get("head_a", {}))
@@ -661,13 +769,8 @@ class LungRayService:
         # Dynamic hot-reload check
         self.check_and_reload_checkpoints()
 
-        is_ag_mtcnet = self._is_ag_mtcnet(model_name)
-        active_thresholds = self.ag_thresholds if is_ag_mtcnet else self.thresholds
-        selected_key = (
-            "ag_mtcnet" if is_ag_mtcnet else
-            "wsol" if "wsol" in model_name.lower() else
-            "resnet50" if "resnet" in model_name.lower() else
-            "ensemble" if "ensemble" in model_name.lower() else "standard"
+        selected_key, active_thresholds, is_ag_mtcnet, _ = self._resolve_model_selection(
+            model_name, for_explain=False
         )
 
         if selected_key not in self.model_info:
@@ -857,9 +960,9 @@ class LungRayService:
             }
 
         # ---------------------------------------------------------
-        # Branch B: Single Backbone (Standard, WSOL, ResNet-50, or AG-MTCNet)
+        # Branch B: Single Backbone (Standard, ConvNeXt, WSOL, ResNet-50, or AG-MTCNet)
         # ---------------------------------------------------------
-        active_key = "ag_mtcnet" if is_ag_mtcnet else ("wsol" if "wsol" in model_name.lower() else ("resnet50" if "resnet" in model_name.lower() else "standard"))
+        active_key = selected_key
         active_model = self.get_model(active_key)
         display_name = self.model_info.get(active_key, {}).get("name", "Standard Diagnostic CADx")
 
@@ -1004,18 +1107,11 @@ class LungRayService:
         target_disease_name: str = "",
         model_name: str = "standard",
     ) -> dict[str, Any]:
-        is_ag_mtcnet = self._is_ag_mtcnet(model_name)
-        active_thresholds = self.ag_thresholds if is_ag_mtcnet else self.thresholds
+        active_key, active_thresholds, is_ag_mtcnet, is_convnext = self._resolve_model_selection(
+            model_name, for_explain=True
+        )
         started_at = time.perf_counter()
         tensor = self.preprocess(image_bytes, ag_mtcnet=is_ag_mtcnet)
-        if is_ag_mtcnet:
-            active_key = "ag_mtcnet"
-        elif "wsol" in model_name.lower() or "ensemble" in model_name.lower():
-            active_key = "wsol"
-        elif "resnet" in model_name.lower():
-            active_key = "resnet50"
-        else:
-            active_key = "standard"
         active_model = self.get_model(active_key)
 
         image = self._decode_uploaded_image(image_bytes)
@@ -1037,13 +1133,13 @@ class LungRayService:
             outputs = active_model(tensor)
             if target_head == "head_a":
                 target_prob = float(torch.sigmoid(outputs["head_a"])[0, target_class].item())
-                target_thresh = float(self._thresholds_for_task(active_thresholds, "head_a").get(target_disease_name, 0.45))
+                target_thresh = float(self._thresholds_for_task(active_thresholds, "head_a").get(target_disease_name, 0.5 if is_convnext else 0.45))
             elif target_head == "head_b":
                 target_prob = float(torch.sigmoid(outputs["head_b"])[0, 0].item())
-                target_thresh = float(self._thresholds_for_task(active_thresholds, "head_b").get("threshold", 0.45))
+                target_thresh = float(self._thresholds_for_task(active_thresholds, "head_b").get("threshold", 0.5 if is_convnext else 0.45))
             elif target_head == "head_c":
                 target_prob = self._covid_prob_from_logits(outputs["head_c"])
-                target_thresh = float(self._thresholds_for_task(active_thresholds, "head_c").get("threshold", 0.70))
+                target_thresh = float(self._thresholds_for_task(active_thresholds, "head_c").get("threshold", 0.5 if is_convnext else 0.70))
             else:
                 target_prob = 1.0
                 target_thresh = 0.5
@@ -1219,7 +1315,11 @@ class LungRayService:
             "contour_rgba_base64": contour_rgba_b64,
             "lesion_bounding_boxes": lesion_bounding_boxes,
             "lesion_area_ratio": lesion_area_ratio,
-            "cam_resolution": "32x32 fused (denseblock3+denseblock4)",
+            "cam_resolution": (
+                "32x32 fused (stage3+stage4)"
+                if active_key == "convnext_tiny"
+                else "32x32 fused (denseblock3+denseblock4)"
+            ),
             "target_head": target_head,
             "target_class": target_class,
             "target_disease_name": target_disease_name,

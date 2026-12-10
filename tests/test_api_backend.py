@@ -429,11 +429,13 @@ def test_list_models_endpoint(client: TestClient) -> None:
     models = response.json()
     assert isinstance(models, list)
     model_ids = [m["id"] for m in models]
-    assert set(model_ids) == {"standard", "wsol", "resnet50", "ensemble", "ag_mtcnet"}
+    assert {"standard", "wsol", "resnet50", "ensemble", "ag_mtcnet"}.issubset(set(model_ids))
     by_id = {model["id"]: model for model in models}
     assert by_id["standard"]["checkpoint"] == "checkpoints/best_model_20_11.pth"
     assert by_id["ag_mtcnet"]["checkpoint"] == "checkpoints/ag_mtcnet_best.pth"
     assert by_id["ag_mtcnet"]["metrics"]["head_c_status"] == "exploratory"
+    if "convnext_tiny" in by_id:
+        assert by_id["convnext_tiny"]["checkpoint"].endswith("best_convnext_tiny.pth")
 
 
 def test_predict_with_wsol_model(client: TestClient) -> None:

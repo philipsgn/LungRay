@@ -21,6 +21,7 @@ interface Props {
 
 const MODELS: [string, string, string][] = [
   ["standard", "Standard CADx", "DenseNet-121 primary clinical backbone"],
+  ["convnext_tiny", "ConvNeXt-Tiny 512", "Modern ConvNet 512px (Multi-Scale Grad-CAM++)"],
   ["ag_mtcnet", "AG-MTCNet", "Anatomically gated dual-pathway network"],
   ["wsol", "WSOL Specialist", "Attention-regularized weak localization model"],
   ["resnet50", "ResNet-50", "Residual 50-layer representation"],
