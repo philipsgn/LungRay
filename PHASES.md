@@ -486,3 +486,10 @@ Nghiệm thu đợt kiểm toán hai notebook ngày 09/12/2026: powershell -Exec
 
 - **Huấn luyện & Đánh giá Kaggle**: Hoàn tất huấn luyện `phanphat/9-12-train-convnext` (Epoch 3 `S_val = 0.9253`) và hiệu chuẩn/đánh giá độc lập `phanphat/10-12-eval-convnext` (`NIH-14 Test Macro AUROC = 0.8316`, `TB Test AUROC = 1.0000`, `COVID Test AUROC = 0.6763`, `S_test = 0.8355`).
 - **Tích hợp Serving & UI**: Cài đặt cặp artifact khớp SHA-256 `bd127b45...` (`checkpoints/best_convnext_tiny.pth` + `configs/optimal_thresholds_convnext.json`), triển khai suy luận `single-pass` `T=1`, Multi-Scale Grad-CAM++ `stage3+stage4`, SHA-256 verification tại `deploy/hf/start.py` và bộ kiểm thử 369/369 Python + 31/31 Frontend.
+
+
+### AG-ConvNeXt-Tiny 512 training audit, 10 December 2026
+
+Notebook 12 uses the frozen Dense-UNet anatomical preprocessor in pixel space before ImageNet normalization, warm-starts ConvNeXt-Tiny, and isolates artifacts under ag_convnext_tiny. Independent review of commit 5d05752 adds unambiguous checkpoint discovery, a SHA-256-verified download with deadline checks, checkpointed anatomical pipeline identity on resume, warm-start normalization/resolution validation and quota checks before preprocessing. NB12 retains SHA locks on both initialization and anatomical artifacts; resume must keep the original cosine horizon. Tensor/OpenCV morphology is not claimed to be numerically identical. No new clinical metrics are asserted. T4 batch-16 VRAM and CUDA AMP require a separate measured smoke run before an unattended 300-minute session. See the independent audit for test evidence and acceptance limits.
+
+Acceptance evidence for this audit: verify.ps1 returned exit code 0 with 404/404 Python tests, Compileall, Ruff and Rule 10 integrity checks. NB12 JSON/schema and AST are valid. Frontend checks completed with 32/32 tests and a successful Next.js build including TypeScript/lint. Software is ready for an isolated T4 smoke run; unattended 300-minute execution remains conditional on measured CUDA AMP and batch-16 VRAM. No training result or new clinical metric is claimed.

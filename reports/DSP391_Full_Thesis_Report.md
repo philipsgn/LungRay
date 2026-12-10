@@ -797,3 +797,10 @@ Trong đợt thực nghiệm bổ sung ngày 10/12/2026, kiến trúc ConvNeXt-T
 | ConvNeXt-Tiny (`Epoch 3`) | **0.8316** | **1.0000** | 0.6763 | **0.8355** |
 
 ConvNeXt-Tiny cải thiện đáng kể khả năng phân tách 14 bệnh lý lồng ngực NIH (+0.0808 AUROC), đạt F1 `0.9964` trên TB ở ngưỡng `0.0510`, nhưng có độ đặc hiệu `0.0943` trên nhánh COVIDx (ngưỡng `0.5747`), do đó nhánh Head C tiếp tục duy trì nhãn thăm dò (`EXPLORATORY`) và cơ chế kiểm toán an toàn khi trình diễn. Toàn bộ chuỗi kiểm thử tự động sau kiểm toán đạt 369/369 kiểm thử Python và 31/31 kiểm thử Frontend.
+
+
+### AG-ConvNeXt-Tiny 512 training audit, 10 December 2026
+
+Notebook 12 uses the frozen Dense-UNet anatomical preprocessor in pixel space before ImageNet normalization, warm-starts ConvNeXt-Tiny, and isolates artifacts under ag_convnext_tiny. Independent review of commit 5d05752 adds unambiguous checkpoint discovery, a SHA-256-verified download with deadline checks, checkpointed anatomical pipeline identity on resume, warm-start normalization/resolution validation and quota checks before preprocessing. NB12 retains SHA locks on both initialization and anatomical artifacts; resume must keep the original cosine horizon. Tensor/OpenCV morphology is not claimed to be numerically identical. No new clinical metrics are asserted. T4 batch-16 VRAM and CUDA AMP require a separate measured smoke run before an unattended 300-minute session. See the independent audit for test evidence and acceptance limits.
+
+Acceptance evidence for this audit: verify.ps1 returned exit code 0 with 404/404 Python tests, Compileall, Ruff and Rule 10 integrity checks. NB12 JSON/schema and AST are valid. Frontend checks completed with 32/32 tests and a successful Next.js build including TypeScript/lint. Software is ready for an isolated T4 smoke run; unattended 300-minute execution remains conditional on measured CUDA AMP and batch-16 VRAM. No training result or new clinical metric is claimed.

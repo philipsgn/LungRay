@@ -114,7 +114,7 @@ class FrozenAnatomicalGatePreprocessor:
         mean = self._mean.to(device=device, dtype=normalized_images.dtype)
         std = self._std.to(device=device, dtype=normalized_images.dtype)
 
-        # Recover [0, 1] intensities so exterior attenuation preserves exact backend serving parity.
+        # Match serving's pixel-space ordering; tensor and OpenCV mask kernels differ.
         pixel_images = (normalized_images * std + mean).clamp_(0.0, 1.0)
 
         gate_input = F.interpolate(
@@ -172,6 +172,11 @@ def load_initial_weights(model: MultiTaskChestXrayNet, checkpoint_path: str, exp
         raise ValueError(
             f"Init checkpoint backbone mismatch: expected {expected_backbone!r}, got {payload.get('backbone_name')!r}"
         )
+    if isinstance(payload, dict):
+        for key, actual in (("img_size", getattr(model, "img_size", None)),
+                            ("head_norm", getattr(model, "head_norm_name", None))):
+            if key in payload and payload[key] is not None and payload[key] != actual:
+                raise ValueError(f"Init checkpoint {key} mismatch: {payload[key]!r} != {actual!r}")
     model.load_state_dict(_extract_state_dict(payload), strict=True)
 
 
@@ -468,9 +473,18 @@ def main() -> None:
 
     if not args.from_scratch and not args.resume and not args.init_checkpoint and not getattr(model.backbone, "pretrained_loaded", False):
         raise RuntimeError("Pretrained encoder unavailable. Attach offline weights or explicitly use --from-scratch.")
+    # Strict CPU warm-start is complete; establish final parameter objects before optimizer construction.
+    model = model.to(device)
     input_preprocessor = None
+    input_pipeline_identity = None
     if args.anatomical_gate_checkpoint:
         input_preprocessor = load_frozen_anatomical_gate(args.anatomical_gate_checkpoint, device)
+        input_pipeline_identity = {
+            "version": 1,
+            "gate_sha256": _sha256_file(args.anatomical_gate_checkpoint),
+            "gate_input_size": input_preprocessor.gate_input_size,
+            "masking": "pixel_space_dilated_soft_mask_tensor_v1",
+        }
         print(f"[Anatomical Gate] Loaded frozen Dense-UNet (strict=True) from {args.anatomical_gate_checkpoint}", flush=True)
     optimizer = build_optimizer(model, args)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
@@ -495,6 +509,7 @@ def main() -> None:
         ),
         log_interval=50,
         input_preprocessor=input_preprocessor,
+        input_pipeline_identity=input_pipeline_identity,
     )
 
     trainer.runtime_started = run_started
@@ -552,6 +567,7 @@ def main() -> None:
                     thresholds["init_checkpoint"] = os.path.abspath(args.init_checkpoint)
                 if args.anatomical_gate_checkpoint:
                     thresholds["anatomical_gate_checkpoint"] = os.path.abspath(args.anatomical_gate_checkpoint)
+                thresholds["input_pipeline_identity"] = input_pipeline_identity
                 os.makedirs(os.path.dirname(os.path.abspath(thresholds_out)), exist_ok=True)
                 with atomic_output(thresholds_out) as temporary:
                     save_thresholds_json(thresholds, temporary)
@@ -571,6 +587,7 @@ def main() -> None:
         "checkpoint_path": os.path.abspath(best_path) if best_path else None,
         "init_checkpoint": os.path.abspath(args.init_checkpoint) if args.init_checkpoint else None,
         "anatomical_gate_checkpoint": os.path.abspath(args.anatomical_gate_checkpoint) if args.anatomical_gate_checkpoint else None,
+        "input_pipeline_identity": input_pipeline_identity,
         "stop_reason": trainer.stop_reason,
         "calibration_status": calibration_status,
         "thresholds_path": thresholds_path,

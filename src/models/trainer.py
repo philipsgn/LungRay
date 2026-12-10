@@ -120,6 +120,7 @@ class MultiTaskTrainer:
         max_val_batches_per_head: Optional[int] = None,
         log_interval: int = 50,
         input_preprocessor: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
+        input_pipeline_identity: Optional[Dict[str, Any]] = None,
     ):
         self.device = device or (torch.device("cuda") if torch.cuda.is_available() else torch.device("cpu"))
         self.model = model.to(self.device)
@@ -170,12 +171,14 @@ class MultiTaskTrainer:
         self.max_val_batches_per_head = max_val_batches_per_head
         self.log_interval = max(1, log_interval)
         self.input_preprocessor = input_preprocessor
+        self.input_pipeline_identity = input_pipeline_identity
 
         self.best_val_score = -1.0
         self.patience_counter = 0
         self.history: List[Dict[str, Any]] = []
 
     def _prepare_images(self, images: torch.Tensor) -> torch.Tensor:
+        self.check_runtime()
         images = images.to(self.device)
         if self.input_preprocessor is not None:
             with torch.no_grad():
@@ -482,6 +485,7 @@ class MultiTaskTrainer:
             "backbone_name": getattr(self.model, "backbone_name", None),
             "img_size": getattr(self.model, "img_size", None),
             "head_norm": getattr(self.model, "head_norm_name", None),
+            "input_pipeline_identity": self.input_pipeline_identity,
             "stage": stage,
             "model_state_dict": self.model.state_dict(),
             "optimizer_state_dict": self.optimizer.state_dict(),
@@ -549,6 +553,8 @@ class MultiTaskTrainer:
             checkpoint = torch.load(resume_from, map_location="cpu", weights_only=False)
             if checkpoint.get("stage") not in {"trained", "validated"}:
                 raise ValueError("Resume requires a trained/validated checkpoint")
+            if checkpoint.get("input_pipeline_identity") != self.input_pipeline_identity:
+                raise ValueError("Resume input pipeline identity mismatch; restore the original anatomical checkpoint/configuration")
             if checkpoint.get("backbone_name") not in {None, getattr(self.model, "backbone_name", None)}:
                 raise ValueError("Resume backbone mismatch")
             for key, actual in (("img_size", getattr(self.model, "img_size", None)), ("head_norm", getattr(self.model, "head_norm_name", None))):
@@ -584,6 +590,8 @@ class MultiTaskTrainer:
                 if not os.path.isfile(source_best):
                     raise FileNotFoundError("Resume requires the matching best checkpoint beside last_model.pth")
                 selected = torch.load(source_best, map_location="cpu", weights_only=False)
+                if selected.get("input_pipeline_identity") != self.input_pipeline_identity:
+                    raise ValueError("Best checkpoint input pipeline identity mismatch")
                 if checkpoint.get("run_id") and selected.get("run_id") != self.run_id:
                     raise ValueError("Best and last checkpoints belong to different runs")
                 selected_score = float(selected.get("best_val_score", -1))

@@ -846,11 +846,28 @@ def test_ag_convnext_cli_options_warm_start_and_run_tag(tmp_path, monkeypatch):
             captured["pretrained_flag"] = kwargs.get("pretrained")
             super().__init__()
 
+        def load_state_dict(self, *args, **kwargs):
+            assert kwargs["strict"] is True
+            captured["strict_loaded"] = True
+            return super().load_state_dict(*args, **kwargs)
+
+        def to(self, *args, **kwargs):
+            assert captured.get("strict_loaded"), "Warm-start must load before device movement"
+            captured["device_ready"] = True
+            return super().to(*args, **kwargs)
+
+    original_optimizer = cli.build_optimizer
+
+    def ordered_optimizer(model, args):
+        assert captured.get("device_ready"), "Move classifier before constructing optimizer"
+        return original_optimizer(model, args)
+
     monkeypatch.setattr(cli, "parse_args", lambda: good_args)
     monkeypatch.setattr(cli, "resolve_dataset_paths", lambda: dict(output_dir=tmp_path / "ckpt", results_dir=tmp_path / "res"))
     monkeypatch.setattr(cli.train_kaggle, "build_dataloaders", lambda *a, **kw: dict(train_loader=[], val_loader_a=[], val_loader_b=[], val_loader_c=[]))
     monkeypatch.setattr(cli.train_kaggle, "plot_and_save_curves", lambda *args: None)
     monkeypatch.setattr(cli, "MultiTaskChestXrayNet", TinyWarmStartNet)
+    monkeypatch.setattr(cli, "build_optimizer", ordered_optimizer)
 
     def fake_fit(self, **kwargs):
         captured["trainer_preprocessor"] = self.input_preprocessor
@@ -876,3 +893,129 @@ def test_ag_convnext_cli_options_warm_start_and_run_tag(tmp_path, monkeypatch):
     saved_thresh = json.loads((tmp_path / "thresholds_ag.json").read_text())
     assert saved_thresh["run_tag"] == "ag_convnext_tiny"
     assert len(saved_thresh["checkpoint_sha256"]) == 64
+    assert saved_thresh["input_pipeline_identity"]["gate_sha256"] == cli._sha256_file(gate_path)
+    assert summary["input_pipeline_identity"] == saved_thresh["input_pipeline_identity"]
+
+
+@pytest.mark.parametrize("key,value", [("head_norm", "none"), ("img_size", 256), ("backbone_name", "resnet50")])
+def test_ag_warm_start_checks_parameter_free_metadata_on_cpu(tmp_path, monkeypatch, key, value):
+    import train_multitask_kaggle as cli
+    model = _TinyMultiTaskNet()
+    model.head_norm_name = "layernorm"
+    metadata = {"head_norm": "layernorm", "img_size": model.img_size, "backbone_name": "convnext_tiny"}
+    metadata[key] = value
+    path = tmp_path / "init.pth"
+    torch.save({"model_state_dict": model.state_dict(), **metadata}, path)
+    original = torch.load
+    def cpu_load(*args, **kwargs):
+        assert kwargs["map_location"] == "cpu"
+        return original(*args, **kwargs)
+    monkeypatch.setattr(torch, "load", cpu_load)
+    before = {k: v.clone() for k, v in model.state_dict().items()}
+    with pytest.raises(ValueError, match="mismatch"):
+        cli.load_initial_weights(model, str(path), "convnext_tiny")
+    assert all(torch.equal(before[k], v) for k, v in model.state_dict().items())
+
+
+def test_ag_warm_start_requires_strict_state_dictionary(tmp_path):
+    import train_multitask_kaggle as cli
+    model = _TinyMultiTaskNet()
+    path = tmp_path / "partial.pth"
+    torch.save({"model_state_dict": {"proj.weight": model.proj.weight}}, path)
+    with pytest.raises(RuntimeError, match="Missing key"):
+        cli.load_initial_weights(model, str(path), "convnext_tiny")
+
+
+@pytest.mark.parametrize("identity", [None, {"gate_sha256": "changed"}])
+@pytest.mark.parametrize("stage", ["trained", "validated"])
+def test_ag_resume_rejects_changed_or_removed_gate_before_loading_weights(tmp_path, monkeypatch, identity, stage):
+    first = _trainer_for_audit(tmp_path, input_pipeline_identity={"gate_sha256": "original"})
+    last = tmp_path / "ckpt/last_model.pth"
+    first._save_checkpoint(str(last), 1, None, stage)
+    resumed = _trainer_for_audit(tmp_path, input_pipeline_identity=identity)
+    monkeypatch.setattr(resumed.model, "load_state_dict", lambda *a, **kw: pytest.fail("identity must be checked before weights"))
+    with pytest.raises(ValueError, match="input pipeline identity mismatch"):
+        resumed.fit([], epochs=2, resume_from=str(last))
+
+
+def test_ag_matching_gate_resume_preserves_cosine_horizon_and_lr(tmp_path, monkeypatch):
+    identity = {"version": 1, "gate_sha256": "original"}
+    first = _trainer_for_audit(tmp_path, input_pipeline_identity=identity)
+    first.lr_scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(first.optimizer, T_max=2)
+    monkeypatch.setattr(first, "validate_loaders", lambda *a: _audit_val(.7))
+    first.fit(_synthetic_train_loader(), epochs=1, save_name="best.pth")
+    expected_lr = first.optimizer.param_groups[0]["lr"]
+    last = str(tmp_path / "ckpt/last_model.pth")
+    resumed = _trainer_for_audit(tmp_path, input_pipeline_identity=identity)
+    resumed.lr_scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(resumed.optimizer, T_max=3)
+    with pytest.raises(ValueError, match="horizon changed"):
+        resumed.fit([], epochs=2, save_name="best.pth", resume_from=last)
+    resumed.lr_scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(resumed.optimizer, T_max=2)
+    seen = []
+    original = resumed.train_step
+    def step(batch):
+        seen.append(resumed.optimizer.param_groups[0]["lr"])
+        return original(batch)
+    monkeypatch.setattr(resumed, "train_step", step)
+    monkeypatch.setattr(resumed, "validate_loaders", lambda *a: _audit_val(.8))
+    resumed.fit(_synthetic_train_loader(), epochs=2, save_name="best.pth", resume_from=last)
+    assert seen == [expected_lr]
+    saved = torch.load(last, map_location="cpu", weights_only=False)
+    assert saved["input_pipeline_identity"] == identity
+    assert saved["lr_scheduler_state_dict"]["last_epoch"] == 2
+
+
+def test_ag_gate_stays_frozen_through_108_training_samples_validation_and_calibration(tmp_path):
+    import train_multitask_kaggle as cli
+    from src.data.transforms import IMAGENET_MEAN, IMAGENET_STD
+    class Gate(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.bn = nn.BatchNorm2d(3)
+            self.calls = 0
+        def predict_mask_batch(self, images, **kwargs):
+            assert not self.training and not self.bn.training
+            assert not torch.is_grad_enabled()
+            self.bn(images)
+            self.calls += 1
+            mask = torch.zeros_like(images[:, :1])
+            mask[:, :, 2:14, 2:6] = 1
+            mask[:, :, 2:14, 10:14] = 1
+            return mask
+    torch.manual_seed(17)
+    gate = Gate()
+    before_gate = {k: v.clone() for k, v in gate.state_dict().items()}
+    preprocessor = cli.FrozenAnatomicalGatePreprocessor(gate, gate_input_size=16)
+    trainer = _trainer_for_audit(tmp_path, input_preprocessor=preprocessor)
+    before_model = {k: v.clone() for k, v in trainer.model.state_dict().items()}
+    mean = torch.tensor(IMAGENET_MEAN).view(1, 3, 1, 1)
+    std = torch.tensor(IMAGENET_STD).view(1, 3, 1, 1)
+    batch = _synthetic_train_loader()[0]
+    batch["images"] = (torch.rand_like(batch["images"]) - mean) / std
+    for _ in range(36):
+        gate.train()  # Even an accidental caller mode change is corrected.
+        loss, _ = trainer.train_step(batch)
+        assert np.isfinite(loss)
+    loaders = {}
+    for head, classes in (("a", 14), ("b", 1), ("c", 1)):
+        loaders[f"val_loader_{head}"] = [{"images": batch["images"][:2], "labels": torch.stack([torch.zeros(classes), torch.ones(classes)])}]
+    gate.train()
+    metrics = trainer.validate_loaders(**loaders)
+    gate.train()
+    thresholds = cli.calibrate_thresholds(trainer.model, loaders, torch.device("cpu"), input_preprocessor=preprocessor)
+    assert gate.calls == 42
+    assert np.isfinite(metrics["val_combined_score"])
+    assert all(k in thresholds for k in ("head_a_nih_14", "head_b_tb", "head_c_covid"))
+    assert all(torch.equal(before_gate[k], v) for k, v in gate.state_dict().items())
+    assert all(not p.requires_grad and p.grad is None for p in gate.parameters())
+    assert any(not torch.equal(before_model[k], v) for k, v in trainer.model.state_dict().items())
+
+
+def test_ag_expired_quota_does_not_invoke_gate_for_validation(tmp_path):
+    from src.models.trainer import RuntimeBudgetExceeded
+    calls = []
+    trainer = _trainer_for_audit(tmp_path, max_runtime_minutes=1, input_preprocessor=lambda images: calls.append(True) or images)
+    trainer.runtime_started -= 61
+    with pytest.raises(RuntimeBudgetExceeded):
+        trainer.validate_loaders(val_loader_a=[{"images": torch.ones(2, 3, 16, 16), "labels": torch.zeros(2, 14)}])
+    assert not calls

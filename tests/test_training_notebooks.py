@@ -233,8 +233,9 @@ def test_notebook09_calibrates_validation_before_heldout_test_evaluation():
     assert "test_loaders" not in "".join(notebook(NB09)["cells"][7]["source"])
 
 
-def test_notebook11_launch_has_unbuffered_full_caps_and_preserves_offline_parameter():
-    data = notebook(NB11)
+@pytest.mark.parametrize("path", [NB11, NB12])
+def test_notebook_launch_has_unbuffered_full_caps_and_preserves_offline_parameter(path):
+    data = notebook(path)
     assert data["cells"][1]["metadata"]["tags"] == ["parameters"]
     preflight = "".join(data["cells"][2]["source"])
     launch = "".join(data["cells"][3]["source"])
@@ -323,3 +324,177 @@ def test_nb12_ag_convnext_discovers_checkpoints_and_isolates_run_tag(tmp_path):
     launch_src = "".join(notebook(NB12)["cells"][3]["source"])
     assert "--run-tag" in launch_src and "--anatomical-gate-checkpoint" in launch_src
     assert "--init-checkpoint" in launch_src and "best_ag_convnext_tiny.pth" in launch_src
+
+
+@pytest.mark.parametrize("names", [[], ["../dense_unet_best.pth"], ["x\\dense_unet_best.pth"], ["C:evil.pth"], ["."]])
+def test_nb12_checkpoint_candidates_must_be_safe_basenames(tmp_path, names):
+    with pytest.raises(ValueError, match="safe exact basenames"):
+        function("resolve_checkpoint_artifact", NB12)("", names, [tmp_path])
+
+
+def test_nb12_checkpoint_ambiguity_requires_explicit_selection_and_deduplicates_roots(tmp_path):
+    first = tmp_path / "first/dense_unet_best.pth"
+    first.parent.mkdir(); first.write_bytes(b"first")
+    resolve = function("resolve_checkpoint_artifact", NB12)
+    assert resolve("", [first.name], [tmp_path, first.parent]) == first
+    # Near matches are never selected.
+    (tmp_path / "dense_unet_best.pth.backup").write_bytes(b"wrong")
+    second = tmp_path / "second/dense_unet_best.pth"
+    second.parent.mkdir(); second.write_bytes(b"second")
+    with pytest.raises(RuntimeError, match="Multiple checkpoint artifacts") as exc:
+        resolve("", [first.name], [tmp_path])
+    assert str(first) in str(exc.value) and str(second) in str(exc.value)
+    assert resolve(str(second), [first.name], [tmp_path]) == second
+    with pytest.raises(FileNotFoundError, match="Configured checkpoint not found"):
+        resolve(str(tmp_path / "absent.pth"), [first.name], [tmp_path])
+
+
+@pytest.mark.parametrize("mode", ["success", "checksum", "deadline", "timeout", "missing_digest"])
+def test_nb12_fallback_download_is_bounded_verified_and_atomic(tmp_path, monkeypatch, mode):
+    import hashlib
+    import urllib.request
+    from src.models.trainer import atomic_output
+    resolve = function("resolve_checkpoint_artifact", NB12)
+    payload = b"inference weights fixture"
+    resolve.__globals__.update(urllib=__import__("urllib"), atomic_output=atomic_output,
+        sha256_file=lambda path: hashlib.sha256(Path(path).read_bytes()).hexdigest())
+    called = []
+    def urlopen(url, *, timeout):
+        called.append(timeout)
+        assert 0 < timeout <= 30
+        if mode == "timeout":
+            raise TimeoutError("network timeout")
+        return io.BytesIO(payload)
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(time, "monotonic", lambda: 100.0)
+    kwargs = dict(fallback_url="https://example.invalid/model", work_root=tmp_path, allow_network=True,
+        expected_sha256=hashlib.sha256(payload).hexdigest(), deadline=120.0)
+    if mode == "checksum":
+        kwargs["expected_sha256"] = "0" * 64
+    if mode == "deadline":
+        kwargs["deadline"] = 99.0
+    if mode == "missing_digest":
+        kwargs["expected_sha256"] = None
+    if mode == "success":
+        assert resolve("", ["best_convnext_tiny.pth"], [], **kwargs).read_bytes() == payload
+        assert called == [20.0]
+    else:
+        with pytest.raises((RuntimeError, TimeoutError, ValueError)):
+            resolve("", ["best_convnext_tiny.pth"], [], **kwargs)
+        assert list(tmp_path.iterdir()) == []
+        if mode in {"deadline", "missing_digest"}:
+            assert not called
+
+
+@pytest.mark.parametrize("path", [NB11, NB12])
+def test_gpu_preflight_precedes_repository_and_parent_torch_import(path):
+    source = "".join(notebook(path)["cells"][2]["source"])
+    assert source.index("probe =") < source.index("REPO = resolve_notebook_repository")
+    assert source.index('if not gpu["available"]') < source.index("ensure_notebook_dependencies(ALLOW_NETWORK")
+    assert source.index("probe =") < source.index("\nimport torch\n")
+
+
+@pytest.mark.parametrize("path", [NB11, NB12])
+def test_shared_notebook_interrupt_terminates_training_child(path, monkeypatch):
+    calls = []
+    class Output:
+        def __iter__(self):
+            raise KeyboardInterrupt()
+        def close(self):
+            calls.append("close")
+    process = SimpleNamespace(stdout=Output(), poll=lambda: None,
+        terminate=lambda: calls.append("terminate"), wait=lambda **kw: calls.append("wait"))
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: process)
+    with pytest.raises(KeyboardInterrupt):
+        function("stream_notebook_training", path)(["python", "train.py"], {}, Path.cwd())
+    assert calls == ["terminate", "wait", "close"]
+
+
+def test_nb12_all_cells_lock_both_checkpoint_hashes_resume_and_preserve_baseline(tmp_path, monkeypatch):
+    import src.data.ingestion as ingestion
+    monkeypatch.chdir(tmp_path)
+    for key in ("PYTHONUNBUFFERED", "NO_ALBUMENTATIONS_UPDATE"):
+        monkeypatch.setenv(key, os.environ.get(key, ""))
+    init = tmp_path / "init.pth"; init.write_bytes(b"init fixture")
+    gate = tmp_path / "gate.pth"; gate.write_bytes(b"gate fixture")
+    for key, value in {"LUNGRAY_REPO_SOURCE": str(ROOT), "LUNGRAY_OFFLINE": "1", "LUNGRAY_NUM_WORKERS": "0",
+        "LUNGRAY_INIT_CHECKPOINT": str(init), "LUNGRAY_GATE_CHECKPOINT": str(gate)}.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **kw: json.dumps(dict(available=True, name="control-flow fixture", vram_gib=16)))
+    nih = pd.DataFrame({"Patient ID": range(100), "filename": [f"n{i}.png" for i in range(100)], "split": ["train"] * 70 + ["val"] * 10 + ["test"] * 20})
+    covid = pd.DataFrame({"patient_id": range(100), "filename": [f"c{i}.png" for i in range(100)], "split": nih["split"], "data_source": ["source"] * 100, "label": [i % 2 for i in range(100)]})
+    nih.to_csv(tmp_path / "nih.csv", index=False)
+    (tmp_path / "tb.csv").write_text("patient_id,split,label\nt1,train,0\n", encoding="utf-8")
+    paths = dict(output_dir=str(tmp_path / "checkpoints"), results_dir=str(tmp_path / "results"), split_dir=str(tmp_path), nih_split_csv=str(tmp_path / "nih.csv"), tb_split_csv=str(tmp_path / "tb.csv"), covid_dir=str(tmp_path), missing=[])
+    monkeypatch.setattr(ingestion, "resolve_dataset_paths", lambda: dict(paths))
+    monkeypatch.setattr(ingestion, "load_covid_dataframe", lambda *a, **kw: covid.copy())
+    baseline = tmp_path / "checkpoints/convnext_tiny/best_convnext_tiny.pth"
+    baseline.parent.mkdir(parents=True); baseline.write_bytes(b"baseline must survive")
+    cells = notebook(NB12)["cells"]
+    namespace = {}
+    for index in (1, 2):
+        exec(compile("".join(cells[index]["source"]), f"nb12-cell{index}", "exec"), namespace)
+    commands = []
+    def child(command, env, cwd):
+        commands.append(command)
+        assert env["PYTHONUNBUFFERED"] == "1" and env["LUNGRAY_OFFLINE"] == "1"
+        assert command[command.index("--run-tag") + 1] == "ag_convnext_tiny"
+        result = tmp_path / "results/ag_convnext_tiny"; result.mkdir(parents=True, exist_ok=True)
+        (result / "run_summary.json").write_text(json.dumps(dict(calibration_status="deferred_quota_no_validated_checkpoint", checkpoint_path=None, thresholds_path=None)), encoding="utf8")
+    namespace["stream_notebook_training"] = child
+    exec(compile("".join(cells[3]["source"]), "nb12-launch", "exec"), namespace)
+    exec(compile("".join(cells[4]["source"]), "nb12-artifacts", "exec"), namespace)
+    assert "--init-checkpoint" in commands[-1] and "--resume" not in commands[-1]
+    last = tmp_path / "checkpoints/ag_convnext_tiny/last_model.pth"
+    torch.save(dict(stage="trained", best_val_score=-1, backbone_name="convnext_tiny", img_size=512), last)
+    bootstrap = compile("".join(cells[2]["source"]), "nb12-resume", "exec")
+    exec(bootstrap, namespace)
+    assert namespace["RESUMING"] is True
+    namespace["stream_notebook_training"] = child
+    exec(compile("".join(cells[3]["source"]), "nb12-resumed-launch", "exec"), namespace)
+    assert "--resume" in commands[-1] and "--init-checkpoint" not in commands[-1]
+    for checkpoint in (init, gate):
+        original = checkpoint.read_bytes()
+        checkpoint.write_bytes(b"changed")
+        with pytest.raises(RuntimeError, match="configuration/code/split"):
+            exec(bootstrap, namespace)
+        checkpoint.write_bytes(original)
+    namespace["remaining_notebook_runtime"] = lambda *a: 0.0
+    namespace["stream_notebook_training"] = lambda *a: pytest.fail("expired budget must not launch")
+    exec(compile("".join(cells[3]["source"]), "nb12-expired", "exec"), namespace)
+    summary = json.loads((tmp_path / "results/ag_convnext_tiny/run_summary.json").read_text())
+    assert summary["calibration_status"] == "deferred_quota_before_launch"
+    assert summary["checkpoint_path"] is summary["thresholds_path"] is None
+    assert baseline.read_bytes() == b"baseline must survive"
+
+
+
+def test_nb12_checkpoint_discovery_rejects_resolved_path_outside_scanned_root(tmp_path, monkeypatch):
+    root = tmp_path / "input"; root.mkdir()
+    apparent = root / "dense_unet_best.pth"; apparent.write_bytes(b"link fixture")
+    outside = tmp_path / "outside.pth"; outside.write_bytes(b"outside")
+    original = Path.resolve
+    monkeypatch.setattr(Path, "resolve", lambda self, *a, **kw: outside if self == apparent else original(self, *a, **kw))
+    with pytest.raises(RuntimeError, match="escapes search root"):
+        function("resolve_checkpoint_artifact", NB12)("", [apparent.name], [root])
+
+
+def test_nb12_checkpoint_download_deadline_interrupts_stream_and_removes_staging(tmp_path, monkeypatch):
+    import hashlib
+    import urllib.request
+    from src.models.trainer import atomic_output
+    resolve = function("resolve_checkpoint_artifact", NB12)
+    clock = [100.0]
+    class Response(io.BytesIO):
+        def read1(self, size):
+            clock[0] = 121.0
+            return b"partial checkpoint"
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: Response())
+    resolve.__globals__.update(urllib=__import__("urllib"), atomic_output=atomic_output,
+        sha256_file=lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest())
+    with pytest.raises(RuntimeError, match="Quota Guard"):
+        resolve("", ["init.pth"], [], fallback_url="https://example.invalid/model", expected_sha256="0" * 64,
+                work_root=tmp_path, allow_network=True, deadline=120.0)
+    assert list(tmp_path.iterdir()) == []

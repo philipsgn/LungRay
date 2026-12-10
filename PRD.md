@@ -370,3 +370,10 @@ Nghiệm thu đợt kiểm toán hai notebook ngày 09/12/2026: powershell -Exec
 ## Cập nhật danh mục mô hình và tiêu chuẩn nghiệm thu ConvNeXt-Tiny — 10/12/2026
 
 Hệ thống bổ sung hỗ trợ mô hình `ConvNeXt-Tiny 512` (`convnext_tiny`, SHA-256 `bd127b45bac9bd5af441c03017a66e56417907a5d206edbdbf2489e62d78ae84`) song song với `Standard CADx (DenseNet-121)`. Kết quả đánh giá độc lập sau hiệu chuẩn Youden's J trên tập validation: Head A (NIH-14, 21.884 ảnh) đạt Macro AUROC `0.8316`, Head B (TB, 841 ảnh) đạt AUROC `1.0000` (F1 `0.9964`), Head C (COVIDx, 8.482 ảnh) đạt AUROC `0.6763` (Spec `0.0943`, giữ trạng thái `EXPLORATORY` có rào chắn lâm sàng). Giao diện PACS tự động đồng bộ danh sách mô hình từ `/api/v1/models` và khôi phục lịch sử an toàn khi backend chỉ phục vụ `standard`.
+
+
+### AG-ConvNeXt-Tiny 512 training audit, 10 December 2026
+
+Notebook 12 uses the frozen Dense-UNet anatomical preprocessor in pixel space before ImageNet normalization, warm-starts ConvNeXt-Tiny, and isolates artifacts under ag_convnext_tiny. Independent review of commit 5d05752 adds unambiguous checkpoint discovery, a SHA-256-verified download with deadline checks, checkpointed anatomical pipeline identity on resume, warm-start normalization/resolution validation and quota checks before preprocessing. NB12 retains SHA locks on both initialization and anatomical artifacts; resume must keep the original cosine horizon. Tensor/OpenCV morphology is not claimed to be numerically identical. No new clinical metrics are asserted. T4 batch-16 VRAM and CUDA AMP require a separate measured smoke run before an unattended 300-minute session. See the independent audit for test evidence and acceptance limits.
+
+Acceptance evidence for this audit: verify.ps1 returned exit code 0 with 404/404 Python tests, Compileall, Ruff and Rule 10 integrity checks. NB12 JSON/schema and AST are valid. Frontend checks completed with 32/32 tests and a successful Next.js build including TypeScript/lint. Software is ready for an isolated T4 smoke run; unattended 300-minute execution remains conditional on measured CUDA AMP and batch-16 VRAM. No training result or new clinical metric is claimed.

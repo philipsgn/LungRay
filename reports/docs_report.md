@@ -888,3 +888,10 @@ Mô hình ConvNeXt-Tiny (đầu vào 512x512, Mixed Precision FP16, Gradient Che
 - Head B (Lao phổi TB, 841 ảnh kiểm thử): AUROC đạt 1,0000, độ nhạy 0,9929, độ đặc hiệu 1,0000, F1 bằng 0,9964 tại ngưỡng 0,0510.
 - Head C (COVIDx CXR-4, 8.482 ảnh kiểm thử): AUROC đạt 0,6763, độ nhạy 0,9844, độ đặc hiệu 0,0943 tại ngưỡng 0,5747; tiếp tục giữ ở trạng thái thăm dò và chưa xác thực lâm sàng.
 - Chỉ số tổng hợp trọng số S_test đạt 0,8355. Hệ thống phục vụ áp dụng suy luận một lượt với hệ số nhiệt T bằng 1,0, giải thích Multi-Scale Grad-CAM++ hai tầng stage 3 và stage 4, và đạt 369 trên 369 kiểm thử tự động Python cùng 31 trên 31 kiểm thử giao diện.
+
+
+### AG-ConvNeXt-Tiny 512 training audit, 10 December 2026
+
+Notebook 12 uses the frozen Dense-UNet anatomical preprocessor in pixel space before ImageNet normalization, warm-starts ConvNeXt-Tiny, and isolates artifacts under ag_convnext_tiny. Independent review of commit 5d05752 adds unambiguous checkpoint discovery, a SHA-256-verified download with deadline checks, checkpointed anatomical pipeline identity on resume, warm-start normalization/resolution validation and quota checks before preprocessing. NB12 retains SHA locks on both initialization and anatomical artifacts; resume must keep the original cosine horizon. Tensor/OpenCV morphology is not claimed to be numerically identical. No new clinical metrics are asserted. T4 batch-16 VRAM and CUDA AMP require a separate measured smoke run before an unattended 300-minute session. See the independent audit for test evidence and acceptance limits.
+
+Acceptance evidence for this audit: verify.ps1 returned exit code 0 with 404/404 Python tests, Compileall, Ruff and Rule 10 integrity checks. NB12 JSON/schema and AST are valid. Frontend checks completed with 32/32 tests and a successful Next.js build including TypeScript/lint. Software is ready for an isolated T4 smoke run; unattended 300-minute execution remains conditional on measured CUDA AMP and batch-16 VRAM. No training result or new clinical metric is claimed.

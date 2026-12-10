@@ -690,3 +690,10 @@ Phiên huấn luyện `phanphat/9-12-train-convnext` (`batch_size=16`, `--grad-c
 | **Tổng hợp `S_test`** | — | **0.8355** | So với baseline DenseNet-121 `0.8311` (`0.7508 / 1.0000 / 0.7692`) | Vượt baseline ở Head A |
 
 Kiến trúc phục vụ (`app/backend/services.py`, `deploy/hf/start.py`, `src/explainability/grad_cam.py`) hỗ trợ đồng thời `Standard CADx` và `ConvNeXt-Tiny 512` (hồ sơ `standard_convnext`), suy luận `single-pass` `T=1`, Multi-Scale Grad-CAM++ `stage3 (32x32) + stage4 (16x16)`, xác thực SHA-256 khi tải lên Hugging Face Spaces và khóa đồng bộ luồng an toàn. Nghiệm thu kiểm thử đạt 369/369 kiểm thử Python và 31/31 kiểm thử Frontend.
+
+
+### AG-ConvNeXt-Tiny 512 training audit, 10 December 2026
+
+Notebook 12 uses the frozen Dense-UNet anatomical preprocessor in pixel space before ImageNet normalization, warm-starts ConvNeXt-Tiny, and isolates artifacts under ag_convnext_tiny. Independent review of commit 5d05752 adds unambiguous checkpoint discovery, a SHA-256-verified download with deadline checks, checkpointed anatomical pipeline identity on resume, warm-start normalization/resolution validation and quota checks before preprocessing. NB12 retains SHA locks on both initialization and anatomical artifacts; resume must keep the original cosine horizon. Tensor/OpenCV morphology is not claimed to be numerically identical. No new clinical metrics are asserted. T4 batch-16 VRAM and CUDA AMP require a separate measured smoke run before an unattended 300-minute session. See the independent audit for test evidence and acceptance limits.
+
+Acceptance evidence for this audit: verify.ps1 returned exit code 0 with 404/404 Python tests, Compileall, Ruff and Rule 10 integrity checks. NB12 JSON/schema and AST are valid. Frontend checks completed with 32/32 tests and a successful Next.js build including TypeScript/lint. Software is ready for an isolated T4 smoke run; unattended 300-minute execution remains conditional on measured CUDA AMP and batch-16 VRAM. No training result or new clinical metric is claimed.
