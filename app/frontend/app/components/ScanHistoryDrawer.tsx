@@ -41,6 +41,11 @@ interface Props {
   onClear: () => void;
 }
 
+const getHistoryModelLabel = (item: ScanHistoryItem): string =>
+  item.modelName === "convnext_tiny" || item.prediction?.active_model === "convnext_tiny"
+    ? "ConvNeXt-Tiny 512"
+    : "Standard CADx";
+
 export default function ScanHistoryDrawer({
   isOpen,
   onClose,
@@ -58,7 +63,8 @@ export default function ScanHistoryDrawer({
     return items.filter(
       (item) =>
         item.filename.toLowerCase().includes(q) ||
-        item.summaryLabel.toLowerCase().includes(q)
+        item.summaryLabel.toLowerCase().includes(q) ||
+        getHistoryModelLabel(item).toLowerCase().includes(q)
     );
   }, [items, query]);
 
@@ -175,6 +181,12 @@ export default function ScanHistoryDrawer({
                     <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${badgeClass(item.tone)}`}>
                       {item.tone === "rejected" && <ShieldAlert className="inline h-2.5 w-2.5 mr-1" />}
                       {item.summaryLabel}
+                    </span>
+                    <span
+                      data-testid="history-model-badge"
+                      className="px-2 py-0.5 rounded text-[10px] font-medium border border-[#243447] bg-[#0B131E] text-[#8FA8BF]"
+                    >
+                      {getHistoryModelLabel(item)}
                     </span>
                     {item.signedOffAt && (
                       <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-400">

@@ -198,15 +198,21 @@ class LungRayService:
         if contrast < 2.0:
             return ["Input image is near-uniform and lacks sufficient contrast for safe diagnostic analysis."]
         if gray.shape[0] > 1 and gray.shape[1] > 1:
-            adjacent_difference = 0.5 * (
-                float(np.abs(np.diff(gray, axis=0)).mean())
-                + float(np.abs(np.diff(gray, axis=1)).mean())
-            )
+            dy = float(np.abs(np.diff(gray, axis=0)).mean())
+            dx = float(np.abs(np.diff(gray, axis=1)).mean())
+            adjacent_difference = 0.5 * (dy + dx)
             normalized_high_frequency = adjacent_difference / max(contrast, 1e-6)
             if normalized_high_frequency > 1.05:
                 return [
                     "High-frequency pixel variance consistent with synthetic noise; "
                     "verify original diagnostic chest radiograph before analysis."
+                ]
+            major_grad = max(dy, dx)
+            minor_grad = max(min(dy, dx), 1e-6)
+            if major_grad > 8.0 and (major_grad / minor_grad) > 4.0:
+                return [
+                    "Severe directional scanline/banding corruption detected; "
+                    "input does not match a valid diagnostic chest radiograph."
                 ]
         return []
 

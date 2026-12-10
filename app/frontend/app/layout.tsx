@@ -7,10 +7,8 @@ const workstationFont = localFont({ src: "./fonts/GeistVF.woff", display: "swap"
 export const metadata: Metadata = {
   title: "LungRay · CXR Diagnostics",
   description: "Chest Radiography Diagnostics & Visual Localization",
-  appleWebApp: {
-    capable: true,
-    title: "LungRay",
-    statusBarStyle: "black-translucent",
+  other: {
+    "mobile-web-app-capable": "yes",
   },
 };
 

@@ -404,11 +404,37 @@ test("Mobile PWA manifest and touch-enabled CTR pointer handlers exist", () => {
   const manifest = require("../app/manifest.ts").default();
   assert.equal(manifest.display, "standalone");
   assert.equal(manifest.short_name, "LungRay");
+  assert.equal(manifest.icons[0].sizes, "128x128");
+  const layoutSrc = fs.readFileSync(require.resolve("../app/layout.tsx"), "utf8");
+  assert.doesNotMatch(layoutSrc, /appleWebApp/);
+  assert.match(layoutSrc, /mobile-web-app-capable/);
   const viewerSrc = fs.readFileSync(require.resolve("../app/components/HeatmapViewer.tsx"), "utf8");
   assert.match(viewerSrc, /onPointerDown=\{handlePointerDown\}/);
   assert.match(viewerSrc, /touch-none/);
   const pageSrc = fs.readFileSync(require.resolve("../app/page.tsx"), "utf8");
   assert.match(pageSrc, /aria-label="Mobile Navigation"/);
+});
+
+test("History cards render visible Standard CADx and ConvNeXt-Tiny 512 model labels", () => {
+  require.extensions[".tsx"] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX }
+  }).outputText, filename);
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const ScanHistoryDrawer = require("../app/components/ScanHistoryDrawer.tsx").default;
+  const html = renderToStaticMarkup(React.createElement(ScanHistoryDrawer, {
+    isOpen: true,
+    onClose() {},
+    activeId: null,
+    onSelect() {},
+    onClear() {},
+    items: [
+      { ...item(1), modelName: "standard", prediction: { active_model: "standard" } },
+      { ...item(2), modelName: "convnext_tiny", prediction: { active_model: "convnext_tiny" } },
+    ],
+  }));
+  assert.match(html, /Standard CADx/);
+  assert.match(html, /ConvNeXt-Tiny 512/);
 });
 
 const { availableModelIds } = require("../app/lib/pacsUtils.ts");

@@ -31,6 +31,24 @@ def test_tier1_ood_guard_rejects_white_noise_and_solid_images() -> None:
         assert result["report"]["is_blocked"] is True, name
 
 
+def test_tier1_ood_guard_rejects_banding_corruption_and_accepts_real_demo_cxrs() -> None:
+    demo_dir = Path(__file__).resolve().parents[1] / "app" / "frontend" / "public" / "demo_samples"
+    for filename in ("01_normal_cxr.png", "02_effusion_cardiomegaly.png", "03_active_tuberculosis.png"):
+        sample_np = np.array(Image.open(demo_dir / filename).convert("RGB"))
+        assert service._input_quality_reasons(sample_np) == [], filename
+
+    ood_path = demo_dir / "04_ood_anomaly_synthetic.png"
+    ood_np = np.array(Image.open(ood_path).convert("RGB"))
+    reasons = service._input_quality_reasons(ood_np)
+    assert reasons and any("scanline/banding" in reason for reason in reasons)
+
+    result = service.predict(ood_path.read_bytes(), model_name="standard", failsafe_enabled=True)
+    assert result["safety"]["decision"] == "REJECT"
+    assert result["safety"]["is_safe"] is False
+    assert result["report"]["is_blocked"] is True
+    assert result["report"]["active_findings"] == []
+
+
 def test_tier2_anatomical_mask_is_binary_at_512_and_whiteout_fails_open() -> None:
     model = service.dense_unet
     if model is None:
