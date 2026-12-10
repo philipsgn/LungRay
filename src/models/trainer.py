@@ -16,7 +16,7 @@ import tempfile
 import uuid
 from contextlib import contextmanager, ExitStack
 import time
-from typing import Dict, List, Optional, Tuple, Any
+from typing import Any, Callable, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 import torch
@@ -119,6 +119,7 @@ class MultiTaskTrainer:
         max_batches_per_epoch: Optional[int] = None,
         max_val_batches_per_head: Optional[int] = None,
         log_interval: int = 50,
+        input_preprocessor: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
     ):
         self.device = device or (torch.device("cuda") if torch.cuda.is_available() else torch.device("cpu"))
         self.model = model.to(self.device)
@@ -168,10 +169,18 @@ class MultiTaskTrainer:
         self.max_batches_per_epoch = max_batches_per_epoch
         self.max_val_batches_per_head = max_val_batches_per_head
         self.log_interval = max(1, log_interval)
+        self.input_preprocessor = input_preprocessor
 
         self.best_val_score = -1.0
         self.patience_counter = 0
         self.history: List[Dict[str, Any]] = []
+
+    def _prepare_images(self, images: torch.Tensor) -> torch.Tensor:
+        images = images.to(self.device)
+        if self.input_preprocessor is not None:
+            with torch.no_grad():
+                images = self.input_preprocessor(images)
+        return images
 
     def train_step(self, batch: Dict[str, Any]) -> Tuple[float, Dict[str, float]]:
         """
@@ -185,7 +194,7 @@ class MultiTaskTrainer:
             parameter.requires_grad for parameter in backbone.parameters()
         ):
             backbone.eval()
-        images = batch["images"].to(self.device)
+        images = self._prepare_images(batch["images"])
         task_ids = batch["task_ids"].to(self.device)
         targets = batch["labels"]
 
@@ -326,9 +335,9 @@ class MultiTaskTrainer:
                 if batch_idx >= val_total_a:
                     break
                 if isinstance(batch, dict):
-                    images = batch["images"].to(self.device)
+                    images = self._prepare_images(batch["images"])
                 else:
-                    images = batch[0].to(self.device)
+                    images = self._prepare_images(batch[0])
                 targets = batch["labels"] if isinstance(batch, dict) else batch[1]
                 self.check_runtime()
                 with self._val_autocast():
@@ -370,9 +379,9 @@ class MultiTaskTrainer:
                 if batch_idx >= val_total_b:
                     break
                 if isinstance(batch, dict):
-                    images = batch["images"].to(self.device)
+                    images = self._prepare_images(batch["images"])
                 else:
-                    images = batch[0].to(self.device)
+                    images = self._prepare_images(batch[0])
                 targets = batch["labels"] if isinstance(batch, dict) else batch[1]
                 self.check_runtime()
                 with self._val_autocast():
@@ -410,9 +419,9 @@ class MultiTaskTrainer:
                 if batch_idx >= val_total_c:
                     break
                 if isinstance(batch, dict):
-                    images = batch["images"].to(self.device)
+                    images = self._prepare_images(batch["images"])
                 else:
-                    images = batch[0].to(self.device)
+                    images = self._prepare_images(batch[0])
                 targets = batch["labels"] if isinstance(batch, dict) else batch[1]
                 self.check_runtime()
                 with self._val_autocast():

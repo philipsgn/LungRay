@@ -772,3 +772,107 @@ def test_calibrate_and_eval_convnext_helpers(tmp_path, monkeypatch):
     assert metrics["sensitivity"] == pytest.approx(1.0)
     assert metrics["specificity"] == pytest.approx(1.0)
     assert metrics["f1"] == pytest.approx(1.0)
+
+
+def test_frozen_anatomical_gate_masks_in_pixel_space_before_normalization():
+    import train_multitask_kaggle as cli
+    from src.data.transforms import IMAGENET_MEAN, IMAGENET_STD
+    from src.models.dense_unet import DenseUNet
+
+    gate_model = DenseUNet(pretrained=False).eval()
+    mean = torch.tensor(IMAGENET_MEAN, dtype=torch.float32).view(1, 3, 1, 1)
+    std = torch.tensor(IMAGENET_STD, dtype=torch.float32).view(1, 3, 1, 1)
+
+    pixels = torch.full((1, 3, 128, 128), 0.8, dtype=torch.float32)
+    normalized = (pixels - mean) / std
+
+    # Normal bilateral lung mask covering ~39% (>18% white-out threshold)
+    bilateral_mask = torch.zeros((1, 1, 256, 256), dtype=torch.float32)
+    bilateral_mask[:, :, 40:210, 30:110] = 1.0
+    bilateral_mask[:, :, 40:210, 146:226] = 1.0
+    gate_model.predict_mask_batch = lambda x, threshold=0.5, as_tensor=True: bilateral_mask
+
+    preprocessor = cli.FrozenAnatomicalGatePreprocessor(gate_model, gate_input_size=256)
+    assert all(not p.requires_grad for p in gate_model.parameters())
+    assert not gate_model.training
+
+    gated = preprocessor(normalized)
+    assert gated.shape == normalized.shape
+    assert torch.isfinite(gated).all()
+    expected_corner = (0.10 * 0.8 - mean.view(3)) / std.view(3)
+    assert torch.allclose(gated[0, :, 0, 0], expected_corner, atol=1e-4)
+
+    # White-out fail-safe (<18% coverage) must leave tensor unattenuated
+    tiny_mask = torch.zeros((1, 1, 256, 256), dtype=torch.float32)
+    tiny_mask[:, :, 110:140, 110:140] = 1.0
+    gate_model.predict_mask_batch = lambda x, threshold=0.5, as_tensor=True: tiny_mask
+    bypassed = preprocessor(normalized)
+    assert torch.allclose(bypassed, normalized, atol=1e-5)
+
+
+def test_ag_convnext_cli_options_warm_start_and_run_tag(tmp_path, monkeypatch):
+    import json
+    import train_multitask_kaggle as cli
+    from src.models.dense_unet import DenseUNet
+    from src.models.trainer import MultiTaskTrainer
+
+    init_path = tmp_path / "best_convnext_tiny.pth"
+    gate_path = tmp_path / "dense_unet_best.pth"
+    tiny_net = _TinyMultiTaskNet()
+    torch.save({"model_state_dict": tiny_net.state_dict(), "backbone_name": "convnext_tiny"}, init_path)
+    gate_net = DenseUNet(pretrained=False)
+    torch.save({"model_state_dict": gate_net.state_dict()}, gate_path)
+
+    # Mutual exclusion with --resume fails before dataset discovery
+    parse = cli.parse_args
+    bad_args = parse(["--resume", "--init-checkpoint", str(init_path)])
+    monkeypatch.setattr(cli, "parse_args", lambda: bad_args)
+    monkeypatch.setattr(cli, "resolve_dataset_paths", lambda: pytest.fail("must validate before dataset scan"))
+    with pytest.raises(ValueError, match="cannot be combined"):
+        cli.main()
+
+    good_args = parse([
+        "--run-tag", "ag_convnext_tiny",
+        "--init-checkpoint", str(init_path),
+        "--anatomical-gate-checkpoint", str(gate_path),
+        "--epochs", "1",
+        "--batch-size", "3",
+        "--thresholds-out", str(tmp_path / "thresholds_ag.json"),
+    ])
+    captured = {}
+
+    class TinyWarmStartNet(_TinyMultiTaskNet):
+        def __init__(self, **kwargs):
+            captured["pretrained_flag"] = kwargs.get("pretrained")
+            super().__init__()
+
+    monkeypatch.setattr(cli, "parse_args", lambda: good_args)
+    monkeypatch.setattr(cli, "resolve_dataset_paths", lambda: dict(output_dir=tmp_path / "ckpt", results_dir=tmp_path / "res"))
+    monkeypatch.setattr(cli.train_kaggle, "build_dataloaders", lambda *a, **kw: dict(train_loader=[], val_loader_a=[], val_loader_b=[], val_loader_c=[]))
+    monkeypatch.setattr(cli.train_kaggle, "plot_and_save_curves", lambda *args: None)
+    monkeypatch.setattr(cli, "MultiTaskChestXrayNet", TinyWarmStartNet)
+
+    def fake_fit(self, **kwargs):
+        captured["trainer_preprocessor"] = self.input_preprocessor
+        self.best_val_score = 0.85
+        self._save_checkpoint(str(Path(self.checkpoint_dir) / kwargs["save_name"]), 1, _audit_val(0.85), "validated")
+        return pd.DataFrame([{"epoch": 1, "train_loss": 0.1, "val_combined_score": 0.85}])
+
+    def fake_cal(model, loaders, device, max_batches=None, runtime_check=None, input_preprocessor=None):
+        captured["cal_preprocessor"] = input_preprocessor
+        return {"head_a_nih_14": {}, "head_b_tb": {"threshold": 0.5}, "head_c_covid": {"threshold": 0.5}}
+
+    monkeypatch.setattr(MultiTaskTrainer, "fit", fake_fit)
+    monkeypatch.setattr(cli, "calibrate_thresholds", fake_cal)
+    cli.main()
+
+    assert captured["pretrained_flag"] is False
+    assert isinstance(captured["trainer_preprocessor"], cli.FrozenAnatomicalGatePreprocessor)
+    assert captured["cal_preprocessor"] is captured["trainer_preprocessor"]
+    summary = json.loads((tmp_path / "res/ag_convnext_tiny/run_summary.json").read_text())
+    assert summary["run_tag"] == "ag_convnext_tiny"
+    assert summary["init_checkpoint"] == str(init_path.resolve())
+    assert summary["anatomical_gate_checkpoint"] == str(gate_path.resolve())
+    saved_thresh = json.loads((tmp_path / "thresholds_ag.json").read_text())
+    assert saved_thresh["run_tag"] == "ag_convnext_tiny"
+    assert len(saved_thresh["checkpoint_sha256"]) == 64

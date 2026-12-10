@@ -21,26 +21,27 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "kaggle"))
 NB11 = ROOT / "notebooks/11_train_convnext_tiny_kaggle.ipynb"
 NB09 = ROOT / "notebooks/09_finetune_ag_mtcnet_backbones.ipynb"
+NB12 = ROOT / "notebooks/12_train_ag_convnext_tiny_kaggle.ipynb"
 
 
 def notebook(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def function(name):
-    for cell in notebook(NB11)["cells"]:
+def function(name, nb_path=NB11):
+    for cell in notebook(nb_path)["cells"]:
         if cell["cell_type"] != "code":
             continue
         for node in ast.parse("".join(cell["source"])).body:
             if isinstance(node, ast.FunctionDef) and node.name == name:
                 namespace = dict(Path=Path, os=os, sys=sys, subprocess=subprocess,
                                  importlib=importlib, torch=torch, pd=pd, time=time)
-                exec(compile(ast.Module(body=[node], type_ignores=[]), str(NB11), "exec"), namespace)
+                exec(compile(ast.Module(body=[node], type_ignores=[]), str(nb_path), "exec"), namespace)
                 return namespace[name]
     raise AssertionError(name)
 
 
-@pytest.mark.parametrize("path", [NB11, NB09])
+@pytest.mark.parametrize("path", [NB11, NB09, NB12])
 def test_notebook_json_and_every_code_cell_ast(path):
     data = notebook(path)
     assert data["nbformat"] == 4
@@ -304,3 +305,21 @@ def test_interrupting_notebook_stops_child_instead_of_orphaning_gpu_work(monkeyp
     with pytest.raises(KeyboardInterrupt):
         function("stream_notebook_training")(["python", "train.py"], {}, Path.cwd())
     assert calls == ["terminate", "wait", "close"]
+
+
+def test_nb12_ag_convnext_discovers_checkpoints_and_isolates_run_tag(tmp_path):
+    gate_dir = tmp_path / "input/seg"
+    gate_dir.mkdir(parents=True)
+    gate_file = gate_dir / "dense_unet_best.pth"
+    gate_file.write_bytes(b"gate")
+    resolved = function("resolve_checkpoint_artifact", NB12)(
+        "", ["dense_unet_best.pth"], [tmp_path / "working", tmp_path / "input"]
+    )
+    assert resolved == gate_file
+    with pytest.raises(FileNotFoundError, match="Missing required checkpoint"):
+        function("resolve_checkpoint_artifact", NB12)(
+            "", ["missing.pth"], [tmp_path / "input"]
+        )
+    launch_src = "".join(notebook(NB12)["cells"][3]["source"])
+    assert "--run-tag" in launch_src and "--anatomical-gate-checkpoint" in launch_src
+    assert "--init-checkpoint" in launch_src and "best_ag_convnext_tiny.pth" in launch_src
