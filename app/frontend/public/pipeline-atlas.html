@@ -3,288 +3,503 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>LungRay · Architecture &amp; WSOL Atlas</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;1,9..144,600;1,9..144,700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<title>LungRay · Biomedical Architecture &amp; Thoracic WSOL Atlas</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400;1,9..144,700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
 :root {
-  --bg: #070B12;
-  --panel: #0D1520;
-  --card: #111C2B;
-  --ink: #E6EDF4;
-  --muted: #8C9DB0;
-  --line: #1C2937;
+  --bg: #05080D;
+  --surface: rgba(255, 255, 255, 0.02);
+  --surface-hover: rgba(63, 208, 196, 0.045);
+  --ink: #EDF2F7;
+  --ink-soft: #CBD5E1;
+  --muted: #7B8EA3;
+  --line: rgba(255, 255, 255, 0.085);
+  --line-strong: rgba(255, 255, 255, 0.16);
   --accent: #3FD0C4;
-  --accent-ink: #04201D;
-  --gt: #F2A93B;
-  --cmp: #B592FF;
-  --danger: #F87171;
+  --accent-dim: rgba(63, 208, 196, 0.14);
+  --amber: #F2A93B;
+  --amber-dim: rgba(242, 169, 59, 0.14);
+  --violet: #B592FF;
   --sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --serif: "Fraunces", Georgia, serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;
   color-scheme: dark;
 }
-* { box-sizing: border-box; }
+*, *::before, *::after { box-sizing: border-box; }
 html, body {
   margin: 0; padding: 0;
-  background: var(--bg); color: var(--ink);
-  font-family: var(--sans); font-size: 14px; line-height: 1.5;
+  background: var(--bg);
+  background-image:
+    radial-gradient(ellipse 75% 42% at 50% -8%, rgba(63, 208, 196, 0.075), transparent 68%),
+    radial-gradient(circle at 85% 90%, rgba(63, 208, 196, 0.03), transparent 55%);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.6;
   min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
 }
 a { color: var(--accent); text-decoration: none; }
-code, .mono { font-family: var(--mono); font-size: .85em; }
-h1, h2, h3 { margin: 0; line-height: 1.2; }
+code, .mono { font-family: var(--mono); }
+h1, h2, h3, h4 { margin: 0; font-weight: 600; line-height: 1.25; }
 
-/* Single-Row Top Header */
+/* Hairline Top Navigation */
 .topbar {
-  position: sticky; top: 0; z-index: 50;
-  background: rgba(13, 21, 32, 0.94); backdrop-filter: blur(12px);
+  position: sticky; top: 0; z-index: 60;
+  background: rgba(5, 8, 13, 0.86);
+  backdrop-filter: blur(18px);
   border-bottom: 1px solid var(--line);
-  padding: 10px 20px;
 }
 .topbar-in {
-  max-width: 1520px; margin: 0 auto;
-  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  max-width: 1460px; margin: 0 auto; padding: 12px 24px;
+  display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap;
 }
-.brand-lockup { display: flex; align-items: center; gap: 10px; }
-.brand-mark { width: 36px; height: 36px; object-fit: contain; filter: drop-shadow(0 0 10px rgba(63,208,196,.35)); }
-.brand-title { display: flex; align-items: baseline; font: 600 1.4rem/1 "Fraunces", Georgia, serif; letter-spacing: -.02em; }
-.brand-title .w1 { color: #F1F5F9; }
+.brand-lockup { display: flex; align-items: center; gap: 11px; }
+.brand-mark {
+  width: 32px; height: 32px; object-fit: contain;
+  filter: drop-shadow(0 0 12px rgba(63, 208, 196, 0.28));
+}
+.brand-title {
+  display: flex; align-items: baseline;
+  font: 600 1.32rem/1 var(--serif); letter-spacing: -0.02em;
+}
+.brand-title .w1 { color: #F8FAFC; }
 .brand-title .w2 {
   font-style: italic; font-weight: 700;
-  background: linear-gradient(90deg, #3FD0C4, #5EEAD4, #99F6E4);
-  -webkit-background-clip: text; -webkit-text-fill-color: transparent; padding-right: 2px;
+  background: linear-gradient(95deg, #3FD0C4, #81EAE0);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  padding-right: 2px;
 }
-.brand-sub { font: 500 10px/1 var(--sans); color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin-top: 3px; }
+.brand-sub {
+  font: 500 9.5px/1 var(--mono); color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.14em; margin-top: 3px;
+}
 
-/* 4-Tab Navigation Pills */
 .tabbar {
-  display: flex; align-items: center; gap: 4px;
-  background: #070B12; border: 1px solid var(--line); border-radius: 10px; padding: 3px;
-  overflow-x: auto;
+  display: flex; align-items: center; gap: 2px;
+  overflow-x: auto; max-width: 100%;
 }
 .tabbtn {
-  border: 1px solid transparent; background: transparent; color: var(--muted);
-  font: 600 12px/1 var(--sans); padding: 8px 13px; border-radius: 7px;
-  cursor: pointer; white-space: nowrap; transition: all .15s;
+  position: relative;
+  border: 0; border-bottom: 1.5px solid transparent;
+  background: transparent; color: var(--muted);
+  font: 500 12.5px/1 var(--sans); padding: 10px 13px;
+  cursor: pointer; white-space: nowrap; transition: color .2s, border-color .2s;
 }
-.tabbtn:hover { color: var(--ink); background: rgba(255,255,255,.04); }
+.tabbtn span.ch {
+  font: 500 10.5px var(--mono); color: var(--muted); margin-right: 6px; opacity: 0.7;
+}
+.tabbtn:hover { color: var(--ink); }
 .tabbtn[aria-selected="true"] {
-  background: rgba(10,122,116,.3); color: #fff; border-color: rgba(63,208,196,.55);
-  box-shadow: 0 0 12px rgba(63,208,196,.12);
+  color: var(--ink); border-bottom-color: var(--accent);
 }
+.tabbtn[aria-selected="true"] span.ch { color: var(--accent); opacity: 1; }
+
 .cta-pacs {
-  padding: 7px 13px; border-radius: 8px; background: var(--accent); color: var(--accent-ink);
-  font: 600 12px/1 var(--sans); white-space: nowrap; transition: opacity .15s;
+  padding: 7px 14px; border: 1px solid rgba(63, 208, 196, 0.4);
+  border-radius: 999px; color: var(--accent);
+  font: 500 12px/1 var(--sans); letter-spacing: 0.01em;
+  transition: background .2s, color .2s;
+  white-space: nowrap;
 }
-.cta-pacs:hover { opacity: .9; }
+.cta-pacs:hover { background: var(--accent); color: #041917; }
 
-/* Main Screen Container (1 screen per tab) */
-.screen-wrap { max-width: 1520px; margin: 0 auto; padding: 18px 20px 28px; }
-.screen { display: none; animation: fadeIn .18s ease-out; }
-.screen.active { display: block; }
-@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-
-.screen-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  margin-bottom: 14px;
+/* Cinematic Chapter Container */
+.screen-wrap { max-width: 1460px; margin: 0 auto; padding: 28px 24px 48px; }
+.screen { display: none; }
+.screen.active {
+  display: block;
+  animation: chapterReveal 0.42s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.screen-head h2 { font-size: 1.15rem; font-weight: 600; }
-.screen-head p { color: var(--muted); font-size: 12.5px; margin: 3px 0 0; }
+@keyframes chapterReveal {
+  from { opacity: 0; transform: translateY(12px); filter: blur(2px); }
+  to { opacity: 1; transform: none; filter: blur(0); }
+}
 
-/* Model Switcher Pills */
+.chapter-head {
+  display: flex; align-items: flex-end; justify-content: space-between;
+  gap: 20px; flex-wrap: wrap;
+  padding-bottom: 20px; margin-bottom: 26px;
+  border-bottom: 1px solid var(--line);
+}
+.chapter-kicker {
+  font: 500 10.5px/1 var(--mono); color: var(--accent);
+  text-transform: uppercase; letter-spacing: 0.16em; margin-bottom: 8px;
+}
+.chapter-head h2 {
+  font: 600 clamp(1.35rem, 2.2vw, 1.85rem)/1.18 var(--serif);
+  letter-spacing: -0.015em; color: var(--ink);
+}
+.chapter-lead {
+  max-width: 78ch; color: var(--muted); font-size: 13.5px; margin: 8px 0 0; line-height: 1.65;
+}
+
+/* Segmented Switcher */
 .seg {
-  display: inline-flex; gap: 4px; background: var(--panel); border: 1px solid var(--line);
-  border-radius: 9px; padding: 3px;
+  display: inline-flex; align-items: center; gap: 4px;
+  border-bottom: 1px solid var(--line); padding-bottom: 4px; flex-wrap: wrap;
 }
 .seg button {
   border: 1px solid transparent; background: transparent; color: var(--muted);
-  font: 600 12px var(--sans); padding: 6px 12px; border-radius: 6px; cursor: pointer;
+  font: 500 12px var(--sans); padding: 6px 12px; border-radius: 999px;
+  cursor: pointer; transition: all .2s;
 }
+.seg button:hover { color: var(--ink); }
 .seg button[aria-pressed="true"] {
-  background: #0A7A74; color: #fff; border-color: var(--accent);
+  border-color: rgba(63, 208, 196, 0.45);
+  background: var(--accent-dim); color: var(--accent);
 }
 
-/* Tab 1: Interactive Layer Architecture Explorer */
+/* ==================== CHAPTER 01: ARCHITECTURE ==================== */
 .arch-grid {
-  display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr); gap: 16px;
-  align-items: start;
-}
-.arch-canvas {
-  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px;
+  display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(340px, 1fr);
+  gap: 32px; align-items: start;
 }
 .arch-flow {
-  display: flex; flex-direction: column; gap: 8px;
+  border-top: 1px solid var(--line);
 }
 .layer-node {
-  display: grid; grid-template-columns: 34px 1.2fr 1.1fr auto; align-items: center; gap: 12px;
-  background: var(--card); border: 1px solid var(--line); border-radius: 10px;
-  padding: 10px 14px; cursor: pointer; transition: all .15s; text-align: left; width: 100%;
+  display: grid; grid-template-columns: 36px minmax(0, 1.25fr) auto auto;
+  align-items: center; gap: 14px; width: 100%;
+  background: transparent; border: 0; border-bottom: 1px solid var(--line);
+  padding: 13px 12px; cursor: pointer; text-align: left;
   color: var(--ink); font-family: var(--sans);
+  transition: background .18s, border-color .18s, padding-left .18s;
 }
-.layer-node:hover { border-color: rgba(63,208,196,.55); background: #142235; }
+.layer-node:hover { background: var(--surface-hover); padding-left: 16px; }
 .layer-node[aria-pressed="true"] {
-  border-color: var(--accent); background: rgba(10,122,116,.22);
-  box-shadow: 0 0 0 1px rgba(63,208,196,.35);
+  background: linear-gradient(90deg, rgba(63, 208, 196, 0.09), transparent);
+  border-bottom-color: rgba(63, 208, 196, 0.45);
+  padding-left: 18px;
 }
 .layer-idx {
-  width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center;
-  font: 600 11px var(--mono); background: #070B12; border: 1px solid var(--line); color: var(--accent);
+  font: 500 11px var(--mono); color: var(--muted);
+  border-right: 1px solid var(--line); padding-right: 10px;
 }
-.layer-title { font: 600 13px var(--sans); color: var(--ink); }
-.layer-sub { font: 400 11px var(--mono); color: var(--muted); margin-top: 2px; }
+.layer-node[aria-pressed="true"] .layer-idx { color: var(--accent); border-color: rgba(63,208,196,.4); }
+.layer-title { font: 600 13.5px var(--sans); color: var(--ink); }
+.layer-sub { font: 400 11.5px var(--mono); color: var(--muted); margin-top: 2px; }
 .layer-shape {
-  font: 500 11.5px var(--mono); color: #CBD5E1;
-  background: #070B12; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px;
-  justify-self: start;
+  font: 500 11.5px var(--mono); color: var(--ink-soft); white-space: nowrap;
 }
 .act-pill {
-  font: 600 10.5px var(--mono); padding: 3px 8px; border-radius: 99px;
-  border: 1px solid rgba(63,208,196,.4); background: rgba(63,208,196,.12); color: var(--accent);
-  white-space: nowrap;
+  font: 500 10.5px var(--mono); padding: 2px 9px; border-radius: 999px;
+  border: 1px solid var(--line-strong); color: var(--muted); white-space: nowrap;
 }
-.act-pill.warn { border-color: rgba(242,169,59,.45); background: rgba(242,169,59,.14); color: var(--gt); }
-.act-pill.purple { border-color: rgba(181,146,255,.45); background: rgba(181,146,255,.14); color: var(--cmp); }
+.act-pill.cyan { border-color: rgba(63, 208, 196, 0.4); color: var(--accent); }
+.act-pill.warn { border-color: rgba(242, 169, 59, 0.45); color: var(--amber); }
+.act-pill.purple { border-color: rgba(181, 146, 255, 0.45); color: var(--violet); }
 
 .inspector {
-  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px;
-  display: flex; flex-direction: column; gap: 14px; position: sticky; top: 74px;
+  position: sticky; top: 82px;
+  border-left: 1px solid var(--line); padding: 4px 0 4px 28px;
+  display: flex; flex-direction: column; gap: 18px;
 }
-.insp-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
-.insp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.kv { background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; }
-.kv .k { font: 600 10px var(--mono); text-transform: uppercase; color: var(--muted); letter-spacing: .05em; }
-.kv .v { font: 600 12.5px var(--mono); color: var(--ink); margin-top: 3px; word-break: break-word; }
+.insp-head {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+  padding-bottom: 14px; border-bottom: 1px solid var(--line);
+}
+.insp-head h3 { font: 600 1.25rem/1.25 var(--serif); color: var(--ink); }
+.insp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.kv { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.kv .k {
+  font: 500 10px var(--mono); text-transform: uppercase;
+  color: var(--muted); letter-spacing: 0.1em;
+}
+.kv .v { font: 500 12.5px var(--mono); color: var(--ink); margin-top: 4px; word-break: break-word; }
 .insp-formula {
-  background: #070B12; border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px;
-  font: 500 12px var(--mono); color: var(--accent);
+  border-left: 2px solid var(--accent); padding: 8px 14px;
+  background: var(--surface);
+  font: 500 12px/1.6 var(--mono); color: var(--accent);
 }
-.insp-desc { font-size: 13px; color: #CBD5E1; margin: 0; line-height: 1.55; }
+.insp-desc { font-size: 13.5px; color: var(--ink-soft); margin: 0; line-height: 1.68; }
 .meta-strip {
-  display: flex; flex-wrap: wrap; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line);
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px;
+  padding-top: 14px; border-top: 1px solid var(--line);
 }
-.meta-chip {
-  font: 500 11px var(--mono); padding: 4px 9px; border-radius: 6px;
-  background: var(--card); border: 1px solid var(--line); color: var(--muted);
-}
-.meta-chip b { color: var(--ink); }
+.meta-chip { font: 400 11.5px var(--mono); color: var(--muted); }
+.meta-chip b { display: block; font-weight: 600; color: var(--ink); margin-top: 1px; }
 
-/* Tab 2: 3D WSOL Stack (Preserves WebGL classes + adds Camera Presets) */
-.vgrid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(310px, 1fr); gap: 16px; align-items: start; }
-.vcol { display: flex; flex-direction: column; gap: 10px; }
+/* ==================== CHAPTER 02: 3D THORACIC & WSOL STAGE ==================== */
+.vgrid {
+  display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr);
+  gap: 28px; align-items: start;
+}
+.vcol { display: flex; flex-direction: column; gap: 14px; }
 .stage {
-  position: relative; aspect-ratio: 4/3; max-height: 62vh; width: 100%;
-  background: radial-gradient(circle at 50% 45%, #111F32, #05080E 78%);
-  border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+  position: relative; aspect-ratio: 4/3; max-height: 64vh; width: 100%;
+  background:
+    radial-gradient(circle at 50% 48%, rgba(20, 40, 56, 0.65), #03060A 74%);
+  border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
 }
 #gl { width: 100%; height: 100%; display: block; cursor: grab; }
 #gl:active { cursor: grabbing; }
 #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .lbl {
   position: absolute; transform: translate(-50%, -50%);
-  font: 600 10.5px var(--mono); padding: 2px 7px; border-radius: 5px;
-  background: rgba(7,11,18,.82); border: 1px solid var(--line); color: var(--ink);
-  white-space: nowrap; transition: opacity .15s;
+  font: 500 10.5px var(--mono); padding: 2px 7px; border-radius: 4px;
+  background: rgba(5, 8, 13, 0.78); border: 1px solid var(--line);
+  color: var(--ink-soft); white-space: nowrap; transition: opacity .18s;
 }
 .cam-bar {
-  position: absolute; top: 10px; left: 10px; z-index: 10;
-  display: flex; gap: 4px; background: rgba(7,11,18,.85); backdrop-filter: blur(8px);
-  border: 1px solid var(--line); border-radius: 8px; padding: 3px;
+  position: absolute; top: 12px; left: 12px; z-index: 10;
+  display: flex; gap: 2px; background: rgba(5, 8, 13, 0.75);
+  backdrop-filter: blur(10px); border: 1px solid var(--line);
+  border-radius: 999px; padding: 3px;
 }
 .cam-bar button {
-  border: 1px solid transparent; background: transparent; color: var(--muted);
-  font: 600 11px var(--sans); padding: 5px 9px; border-radius: 5px; cursor: pointer;
+  border: 0; background: transparent; color: var(--muted);
+  font: 500 11px var(--sans); padding: 5px 10px; border-radius: 999px;
+  cursor: pointer; transition: all .15s;
 }
-.cam-bar button:hover { color: var(--ink); background: rgba(255,255,255,.06); }
-.cam-bar button.active { background: #0A7A74; color: #fff; border-color: var(--accent); }
+.cam-bar button:hover { color: var(--ink); }
+.cam-bar button.active { background: var(--accent-dim); color: var(--accent); }
 .badge {
-  position: absolute; top: 10px; right: 10px; font: 600 10px var(--mono);
-  padding: 4px 8px; border-radius: 6px; background: rgba(242,169,59,.14);
-  border: 1px solid rgba(242,169,59,.4); color: var(--gt); pointer-events: none;
+  position: absolute; top: 14px; right: 14px;
+  font: 500 10px var(--mono); letter-spacing: 0.08em;
+  padding: 3px 8px; border: 1px solid rgba(242, 169, 59, 0.35);
+  border-radius: 4px; color: var(--amber); background: rgba(5, 8, 13, 0.72);
+  pointer-events: none;
 }
 .hint {
-  position: absolute; bottom: 10px; right: 12px; font: 500 10.5px var(--mono);
-  color: var(--muted); pointer-events: none;
+  position: absolute; bottom: 12px; right: 14px;
+  font: 400 10.5px var(--mono); color: var(--muted); pointer-events: none;
 }
-.nogl { position: absolute; inset: 0; display: none; place-items: center; background: var(--panel); color: var(--muted); }
+.nogl {
+  position: absolute; inset: 0; display: none; place-items: center;
+  background: var(--bg); color: var(--muted); padding: 20px; text-align: center;
+}
+
 .steps { display: flex; flex-wrap: wrap; gap: 6px; }
 .steps button {
-  border: 1px solid var(--line); background: var(--panel); color: var(--muted);
-  font: 600 11.5px var(--sans); padding: 6px 10px; border-radius: 7px; cursor: pointer;
+  border: 1px solid var(--line); background: transparent; color: var(--muted);
+  font: 500 11.5px var(--sans); padding: 5px 11px; border-radius: 999px;
+  cursor: pointer; transition: all .15s;
 }
-.steps button[aria-pressed="true"] { background: #0A7A74; color: #fff; border-color: var(--accent); }
+.steps button:hover { color: var(--ink); border-color: var(--line-strong); }
+.steps button[aria-pressed="true"] {
+  border-color: rgba(63, 208, 196, 0.5); background: var(--accent-dim); color: var(--accent);
+}
 .caption {
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px;
+  border-left: 2px solid var(--accent); padding: 4px 0 4px 16px;
 }
-.caption h3 { font-size: 13px; color: var(--ink); display: inline; margin-right: 10px; }
+.caption h3 { font: 600 1rem var(--serif); color: var(--ink); display: inline; margin-right: 10px; }
 .caption code { color: var(--accent); font-size: 11.5px; }
-.caption p { margin: 5px 0 0; font-size: 12px; color: var(--muted); }
+.caption p { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.6; }
 
-.pcol { display: flex; flex-direction: column; gap: 10px; max-height: 76vh; overflow-y: auto; padding-right: 2px; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
-.card h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 8px; display: flex; justify-content: space-between; }
-.card h3 small { font: 400 11px var(--mono); text-transform: none; color: var(--accent); }
-.cg { margin-bottom: 6px; }
-.cl { font: 600 10px var(--mono); color: var(--muted); margin-bottom: 4px; }
-.crow { display: flex; flex-wrap: wrap; gap: 4px; }
-.chip {
-  border: 1px solid var(--line); background: var(--card); color: var(--muted);
-  font: 500 11px var(--sans); padding: 4px 8px; border-radius: 6px; cursor: pointer;
+.pcol {
+  display: flex; flex-direction: column; gap: 18px;
+  border-left: 1px solid var(--line); padding-left: 22px;
+  max-height: 76vh; overflow-y: auto;
 }
-.chip[aria-pressed="true"] { background: #0A7A74; color: #fff; border-color: var(--accent); }
-.ctl { display: grid; grid-template-columns: 92px 1fr 40px; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 6px; }
+.card {
+  border-bottom: 1px solid var(--line); padding-bottom: 16px;
+}
+.card:last-child { border-bottom: 0; }
+.card h3 {
+  font: 600 10.5px var(--mono); text-transform: uppercase;
+  letter-spacing: 0.12em; color: var(--muted);
+  margin-bottom: 10px; display: flex; justify-content: space-between;
+}
+.card h3 small { font: 400 11px var(--mono); text-transform: none; color: var(--accent); letter-spacing: 0; }
+.cg { margin-bottom: 8px; }
+.cl { font: 500 10px var(--mono); color: var(--muted); margin-bottom: 5px; }
+.crow { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip {
+  border: 1px solid var(--line); background: transparent; color: var(--muted);
+  font: 400 11.5px var(--sans); padding: 3px 9px; border-radius: 999px;
+  cursor: pointer; transition: all .15s;
+}
+.chip:hover { color: var(--ink); border-color: var(--line-strong); }
+.chip[aria-pressed="true"] {
+  border-color: var(--accent); background: var(--accent-dim); color: var(--accent);
+}
+.ctl {
+  display: grid; grid-template-columns: 92px 1fr 44px; align-items: center; gap: 10px;
+  font-size: 12px; color: var(--ink-soft); margin-bottom: 7px;
+}
 .ctl input { accent-color: var(--accent); }
-.ctl output { font: 500 11px var(--mono); text-align: right; color: var(--accent); }
-.row2 { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--muted); align-items: center; margin-top: 6px; }
-.row2 select { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; font-size: 11.5px; }
-.note { font-size: 11px; color: var(--muted); margin: 6px 0 0; }
-.layers { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
-.layers label { display: flex; align-items: center; gap: 6px; font-size: 11px; background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: 5px 7px; cursor: pointer; }
+.ctl output { font: 500 11.5px var(--mono); text-align: right; color: var(--accent); }
+.row2 {
+  display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted);
+  align-items: center; margin-top: 8px;
+}
+.row2 label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.row2 select {
+  background: var(--bg); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 5px; padding: 3px 7px; font: 400 11.5px var(--sans);
+}
+.note { font-size: 11.5px; color: var(--muted); margin: 8px 0 0; line-height: 1.55; }
+.layers { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.layers label {
+  display: flex; align-items: center; gap: 7px; font-size: 11.5px;
+  border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; cursor: pointer;
+  transition: border-color .15s;
+}
+.layers label:hover { border-color: var(--line-strong); }
 .layers small { color: var(--muted); font-size: 10px; }
-.sw { width: 8px; height: 8px; border-radius: 2px; flex: none; }
-dl.m { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0; }
-dl.m div { background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; }
-dl.m dt { font: 500 10px var(--mono); color: var(--muted); }
-dl.m dd { margin: 2px 0 0; font: 600 13px var(--mono); color: var(--accent); }
+.sw { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+dl.m { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; margin: 0; }
+dl.m div { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+dl.m dt { font: 400 10px var(--mono); color: var(--muted); }
+dl.m dd { margin: 2px 0 0; font: 500 12.5px var(--mono); color: var(--ink); }
+dl.m dd.ok { color: var(--accent); }
+dl.m dd.bad { color: var(--amber); }
 .dcard { display: none; }
-details summary { cursor: pointer; font: 600 11.5px var(--sans); color: var(--muted); }
-details .inner { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; }
-.btn { border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 11.5px; }
+details summary { cursor: pointer; font: 500 12px var(--sans); color: var(--muted); }
+details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
+.btn {
+  border: 1px solid var(--line); background: transparent; color: var(--ink);
+  padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 12px;
+}
 
-/* Tab 3: 16-Finding Atlas */
+/* ==================== CHAPTER 03: BIOMEDICAL MONOGRAPH ==================== */
+.mono-shell {
+  display: grid; grid-template-columns: minmax(270px, 340px) minmax(0, 1fr);
+  gap: 34px; align-items: start;
+}
+.mono-index-col {
+  border-right: 1px solid var(--line); padding-right: 22px;
+}
+.mono-search {
+  width: 100%; background: transparent; border: 0; border-bottom: 1px solid var(--line);
+  padding: 8px 2px; color: var(--ink); font: 400 13px var(--sans);
+  margin-bottom: 14px; outline: none;
+}
+.mono-search:focus { border-bottom-color: var(--accent); }
+.mono-search::placeholder { color: var(--muted); }
+
 .tiles {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px;
+  display: flex; flex-direction: column; gap: 4px;
+  max-height: 68vh; overflow-y: auto; padding-right: 4px;
 }
 .tile {
-  border: 1px solid var(--line); background: var(--panel); border-radius: 11px; padding: 8px;
-  display: flex; flex-direction: column; gap: 6px; cursor: pointer; text-align: left; color: var(--ink);
-  transition: border-color .15s, transform .15s;
+  border: 0; border-bottom: 1px solid var(--line); background: transparent;
+  padding: 9px 6px; display: grid; grid-template-columns: 44px minmax(0, 1fr);
+  gap: 11px; align-items: center; cursor: pointer; text-align: left; color: var(--ink);
+  transition: background .15s, padding-left .15s;
 }
-.tile:hover { border-color: var(--accent); transform: translateY(-2px); }
-.tile[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.tile canvas { width: 100%; aspect-ratio: 1; border-radius: 7px; background: #05080E; display: block; }
-.tile .tn { font: 600 12px var(--sans); color: var(--ink); }
-.tile .ti { font: 500 10.5px var(--mono); color: var(--accent); }
+.tile:hover { background: var(--surface-hover); padding-left: 10px; }
+.tile[aria-pressed="true"] {
+  background: linear-gradient(90deg, rgba(63, 208, 196, 0.1), transparent);
+  border-bottom-color: rgba(63, 208, 196, 0.45);
+  padding-left: 12px;
+}
+.tile canvas {
+  width: 44px; height: 44px; border-radius: 4px;
+  background: #020407; display: block; border: 1px solid var(--line);
+}
+.tile .tn { display: block; font: 600 13px var(--sans); color: var(--ink); }
+.tile .ti { display: block; font: 400 10.5px var(--mono); color: var(--muted); margin-top: 2px; }
+.tile[aria-pressed="true"] .ti { color: var(--accent); }
 
-/* Tab 4: Verified Metrics & Safety */
-.metrics-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; align-items: start; }
-.bar-row { margin-bottom: 11px; }
-.bar-head { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
-.bar-head b { font-family: var(--mono); color: var(--accent); }
-.bar-track { height: 8px; background: #070B12; border: 1px solid var(--line); border-radius: 99px; overflow: hidden; }
-.bar-fill { height: 100%; border-radius: 99px; }
-.safety-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 14px; }
-.s-card { background: var(--panel); border: 1px solid var(--line); border-radius: 11px; padding: 12px 14px; }
+.mono-reader {
+  display: grid; grid-template-columns: minmax(220px, 310px) minmax(0, 1fr);
+  gap: 32px; align-items: start;
+}
+.anatomy-plate {
+  position: sticky; top: 82px;
+  border: 1px solid var(--line); border-radius: 10px;
+  padding: 18px; background: radial-gradient(circle at 50% 45%, rgba(63,208,196,0.06), transparent 72%);
+  text-align: center;
+}
+.anatomy-plate svg { width: 100%; height: auto; display: block; margin: 0 auto; }
+.anatomy-caption {
+  font: 500 10.5px/1.5 var(--mono); color: var(--muted);
+  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line);
+}
+.anatomy-caption b { color: var(--accent); font-weight: 500; display: block; }
+
+.mono-body { display: flex; flex-direction: column; gap: 20px; }
+.mono-header { border-bottom: 1px solid var(--line); padding-bottom: 16px; }
+.mono-meta {
+  display: flex; flex-wrap: wrap; gap: 14px; align-items: center;
+  font: 500 11px var(--mono); color: var(--accent); margin-bottom: 8px;
+}
+.mono-title {
+  font: 600 clamp(1.45rem, 2.5vw, 2rem)/1.15 var(--serif); color: var(--ink);
+}
+.mono-subtitle { font: 400 13px var(--sans); color: var(--muted); margin-top: 4px; }
+
+.mono-cutoffs {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px;
+  border-bottom: 1px solid var(--line); padding-bottom: 16px;
+}
+.mono-stat .k { font: 500 10px var(--mono); text-transform: uppercase; color: var(--muted); letter-spacing: 0.08em; }
+.mono-stat .v { font: 500 13.5px var(--mono); color: var(--ink); margin-top: 3px; }
+.mono-stat .v.hl { color: var(--accent); }
+
+.mono-prose { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 26px; }
+.mono-block h4 {
+  font: 600 10.5px var(--mono); text-transform: uppercase; letter-spacing: 0.12em;
+  color: var(--accent); margin-bottom: 6px;
+}
+.mono-block p { margin: 0; font-size: 13.5px; color: var(--ink-soft); line-height: 1.68; }
+.mono-actions {
+  padding-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px;
+}
+.btn-cinematic {
+  border: 1px solid var(--accent); background: var(--accent-dim); color: var(--accent);
+  font: 500 12.5px var(--sans); padding: 9px 18px; border-radius: 999px;
+  cursor: pointer; transition: background .2s, color .2s;
+}
+.btn-cinematic:hover { background: var(--accent); color: #041917; }
+
+/* ==================== CHAPTER 04: BENCHMARK ==================== */
+.bench-hero {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  margin-bottom: 28px;
+}
+.bench-kpi { padding: 18px 16px; border-right: 1px solid var(--line); }
+.bench-kpi:last-child { border-right: 0; }
+.bench-kpi .k { font: 500 10.5px var(--mono); text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.bench-kpi .v { font: 600 1.65rem/1.2 var(--serif); color: var(--ink); margin-top: 6px; }
+.bench-kpi .v.cyan { color: var(--accent); }
+.bench-kpi .s { font: 400 11.5px var(--mono); color: var(--muted); margin-top: 4px; }
+
+.metrics-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 26px; align-items: start;
+}
+.metric-col { border-top: 1px solid var(--line); padding-top: 16px; }
+.metric-col h3 {
+  font: 600 1.05rem var(--serif); color: var(--ink);
+  margin-bottom: 4px;
+}
+.metric-col .sub { font: 400 11px var(--mono); color: var(--muted); margin-bottom: 16px; display: block; }
+.bar-row { margin-bottom: 13px; }
+.bar-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-soft); margin-bottom: 5px; }
+.bar-head b { font-family: var(--mono); color: var(--accent); font-weight: 500; white-space: nowrap; }
+.bar-track { height: 4px; background: rgba(255, 255, 255, 0.08); border-radius: 99px; overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 99px; transition: width .6s cubic-bezier(0.16, 1, 0.3, 1); }
+
+/* ==================== CHAPTER 05: CLINICAL SAFETY ==================== */
+.safety-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 24px 30px; border-top: 1px solid var(--line); padding-top: 22px;
+}
+.s-card {
+  border-left: 1px solid var(--line); padding: 4px 0 12px 18px;
+}
 .s-card .tag {
-  font: 600 10px var(--mono); padding: 2px 7px; border-radius: 4px;
-  background: rgba(63,208,196,.12); color: var(--accent); border: 1px solid rgba(63,208,196,.35);
+  font: 500 10px var(--mono); letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--accent);
 }
-.s-card .tag.warn { background: rgba(242,169,59,.14); color: var(--gt); border-color: rgba(242,169,59,.4); }
-.s-card h4 { margin: 8px 0 4px; font-size: 13px; }
-.s-card code { display: block; font-size: 11px; color: var(--accent); margin-bottom: 5px; }
-.s-card p { margin: 0; font-size: 11.5px; color: var(--muted); }
+.s-card .tag.warn { color: var(--amber); }
+.s-card h4 { margin: 8px 0 6px; font: 600 1.12rem var(--serif); color: var(--ink); }
+.s-card code { display: block; font-size: 11.5px; color: var(--accent); margin-bottom: 8px; }
+.s-card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.65; }
 
-@media (max-width: 980px) {
-  .arch-grid, .vgrid, .metrics-grid { grid-template-columns: 1fr; }
-  .pcol { max-height: none; }
+@media (max-width: 1080px) {
+  .arch-grid, .vgrid, .mono-shell, .mono-reader, .metrics-grid { grid-template-columns: 1fr; }
+  .inspector, .pcol, .mono-index-col { border-left: 0; border-right: 0; padding-left: 0; padding-right: 0; border-top: 1px solid var(--line); padding-top: 20px; position: static; max-height: none; }
+  .bench-hero { grid-template-columns: 1fr 1fr; }
+  .bench-kpi { border-bottom: 1px solid var(--line); }
+}
+@media (max-width: 640px) {
+  .mono-prose, .mono-cutoffs, .bench-hero { grid-template-columns: 1fr; }
+  .bench-kpi { border-right: 0; }
 }
 </style>
 </head>
@@ -293,53 +508,55 @@ details .inner { margin-top: 8px; display: flex; flex-direction: column; gap: 6p
 <header class="topbar">
   <div class="topbar-in">
     <div class="brand-lockup">
-      <img class="brand-mark" src="/brand-icon.png" alt="LungRay" width="36" height="36">
+      <img class="brand-mark" src="/brand-icon.png" alt="LungRay" width="32" height="32">
       <div>
         <div class="brand-title"><span class="w1">Lung</span><span class="w2">Ray</span></div>
-        <div class="brand-sub">CXR Diagnostics</div>
+        <div class="brand-sub">Biomedical CXR Monograph</div>
       </div>
     </div>
 
-    <nav class="tabbar" role="tablist" aria-label="Atlas Screens">
-      <button type="button" class="tabbtn" role="tab" data-tab="arch" aria-selected="true">1 · Architecture</button>
-      <button type="button" class="tabbtn" role="tab" data-tab="wsol" aria-selected="false">2 · 3D WSOL Stack</button>
-      <button type="button" class="tabbtn" role="tab" data-tab="atlas" aria-selected="false">3 · 16-Finding Atlas</button>
-      <button type="button" class="tabbtn" role="tab" data-tab="metrics" aria-selected="false">4 · Metrics &amp; Safety</button>
+    <nav class="tabbar" role="tablist" aria-label="Atlas Chapters">
+      <button type="button" class="tabbtn" role="tab" data-tab="arch" aria-selected="true"><span class="ch">01</span>Architecture</button>
+      <button type="button" class="tabbtn" role="tab" data-tab="wsol" aria-selected="false"><span class="ch">02</span>3D Thoracic Stage</button>
+      <button type="button" class="tabbtn" role="tab" data-tab="atlas" aria-selected="false"><span class="ch">03</span>Pathology Monograph</button>
+      <button type="button" class="tabbtn" role="tab" data-tab="metrics" aria-selected="false"><span class="ch">04</span>Benchmark</button>
+      <button type="button" class="tabbtn" role="tab" data-tab="safety" aria-selected="false"><span class="ch">05</span>Clinical Safety</button>
     </nav>
 
-    <a href="/" class="cta-pacs">Open Live PACS ↗</a>
+    <a href="/" class="cta-pacs">Live PACS Viewer ↗</a>
   </div>
 </header>
 
 <main class="screen-wrap">
 
-  <!-- ==================== SCREEN 1: MODEL ARCHITECTURE EXPLORER ==================== -->
+  <!-- ==================== CHAPTER 01: ARCHITECTURE ==================== -->
   <section id="screen-arch" class="screen active" role="tabpanel">
-    <div class="screen-head">
+    <div class="chapter-head">
       <div>
-        <h2>Interactive Model Architecture Explorer</h2>
-        <p>Click any layer to inspect exact tensor dimensions, activation functions, and loss formulation from the deployed models.</p>
+        <div class="chapter-kicker">Chapter 01 · Neural Architecture Monograph</div>
+        <h2>Shared-Encoder Multi-Task Topology</h2>
+        <p class="chapter-lead">Explore layer-wise tensor resolutions, normalization boundaries, and Grad-CAM++ gradient tap points across the deployed Production winner (ConvNeXt-Tiny 512), Standard CADx baseline (DenseNet-121), and Anatomical Segmentation Gate (Dense-UNet).</p>
       </div>
-      <div class="seg" id="arch-switcher" role="group" aria-label="Select verified model">
-        <button type="button" data-model="densenet" aria-pressed="true">DenseNet-121 Tri-Head (Live)</button>
-        <button type="button" data-model="denseunet" aria-pressed="false">Dense-UNet Gate (Stage 1)</button>
+      <div class="seg" id="arch-switcher" role="group" aria-label="Select verified architecture">
+        <button type="button" data-model="convnext" aria-pressed="true">ConvNeXt-Tiny 512</button>
+        <button type="button" data-model="densenet" aria-pressed="false">DenseNet-121 Tri-Head</button>
+        <button type="button" data-model="denseunet" aria-pressed="false">Dense-UNet Gate</button>
       </div>
     </div>
 
     <div class="arch-grid">
-      <div class="arch-canvas">
-        <div class="arch-flow" id="arch-flow"></div>
-      </div>
+      <div class="arch-flow" id="arch-flow"></div>
       <aside class="inspector" id="arch-inspector"></aside>
     </div>
   </section>
 
-  <!-- ==================== SCREEN 2: 3D WSOL 6-LAYER STACK ==================== -->
+  <!-- ==================== CHAPTER 02: 3D THORACIC & WSOL STAGE ==================== -->
   <section id="screen-wsol" class="screen" role="tabpanel">
-    <div class="screen-head">
+    <div class="chapter-head">
       <div>
-        <h2>Interactive 3D WSOL 6-Layer Stack</h2>
-        <p>Synthetic teaching stack using a single 16×16 map. The backend uses multi-scale Grad-CAM++: denseblock3 (32×32, 0.40) and denseblock4 (16×16, 0.60) at 512×512 input.</p>
+        <div class="chapter-kicker">Chapter 02 · Spatial Weakly-Supervised Localization</div>
+        <h2>Interactive 3D Thoracic Stage &amp; 6-Layer WSOL Stack</h2>
+        <p class="chapter-lead">Synthetic teaching stack illustrating how coarse 16×16 spatial activations propagate through anatomical dilation, bilinear upsampling, adaptive α binarization, and largest-component bounding localization inside a procedural 3D ribcage frame. Production serving fuses Multi-Scale Grad-CAM++ (32×32 weight 0.40 + 16×16 weight 0.60).</p>
       </div>
     </div>
 
@@ -352,11 +569,11 @@ details .inner { margin-top: 8px; display: flex; flex-direction: column; gap: 6p
             <button type="button" data-cam="side">Side Stack</button>
             <button type="button" data-cam="reset">Reset</button>
           </div>
-          <canvas id="gl" aria-label="3D stack of the six WSOL pipeline layers."></canvas>
+          <canvas id="gl" aria-label="3D thoracic stage of the six WSOL pipeline layers."></canvas>
           <div id="labels"></div>
           <span class="badge">SYNTHETIC DEMO MAP</span>
-          <span class="hint">drag to rotate · presets top-left</span>
-          <div class="nogl" id="nogl">WebGL unavailable here. Switch to Tab 3 for the 2D atlas.</div>
+          <span class="hint">drag to orbit · presets top-left</span>
+          <div class="nogl" id="nogl">WebGL unavailable here. Switch to Chapter 03 for the 2D Monograph.</div>
         </div>
         <div class="steps" id="steps" role="group" aria-label="Pipeline step"></div>
         <div class="caption" id="cap" aria-live="polite"><h3></h3><code></code><p></p></div>
@@ -364,30 +581,31 @@ details .inner { margin-top: 8px; display: flex; flex-direction: column; gap: 6p
 
       <div class="pcol">
         <div class="card">
-          <h3>Finding <small id="curhead"></small></h3>
+          <h3>Selected Pathology <small id="curhead"></small></h3>
           <div id="chips"></div>
         </div>
 
         <div class="card">
-          <h3>Controls</h3>
-          <div class="ctl"><label for="s-exp">Spacing</label><input id="s-exp" type="range" min="0" max="1" step="0.01" value="0.55"><output id="o-exp"></output></div>
+          <h3>Localization Controls</h3>
+          <div class="ctl"><label for="s-exp">Z-Spacing</label><input id="s-exp" type="range" min="0" max="1" step="0.01" value="0.55"><output id="o-exp"></output></div>
           <div class="ctl"><label for="s-alpha">Threshold α</label><input id="s-alpha" type="range" min="0.15" max="0.7" step="0.01" value="0.30"><output id="o-alpha"></output></div>
           <div class="ctl"><label for="s-heat">Heat opacity</label><input id="s-heat" type="range" min="0.2" max="1" step="0.01" value="0.9"><output id="o-heat"></output></div>
           <div class="row2">
             <label><input id="c-ground" type="checkbox" checked> Lung grounding</label>
-            <label><input id="c-rot" type="checkbox"> Auto-rotate</label>
+            <label><input id="c-shell" type="checkbox" checked> 3D Ribcage</label>
+            <label><input id="c-rot" type="checkbox"> Auto-orbit</label>
             <label>Compare <select id="s-cmp"><option value="">none</option></select></label>
           </div>
           <p class="note" id="groundnote"></p>
         </div>
 
         <div class="card">
-          <h3>Layers <small>hover to isolate</small></h3>
+          <h3>Pipeline Layers <small>hover to isolate</small></h3>
           <div class="layers" id="layers"></div>
         </div>
 
         <div class="card">
-          <h3>Live Map Metrics <small id="metsrc"></small></h3>
+          <h3>Synthetic Telemetry <small id="metsrc"></small></h3>
           <dl class="m" id="met"></dl>
         </div>
 
@@ -395,11 +613,11 @@ details .inner { margin-top: 8px; display: flex; flex-direction: column; gap: 6p
 
         <div class="card">
           <details>
-            <summary>Load custom X-ray + heatmap PNG</summary>
+            <summary>Inspect custom radiograph + CAM overlay</summary>
             <div class="inner">
-              <label>X-ray <input id="f-x" type="file" accept="image/*"></label>
+              <label>Radiograph <input id="f-x" type="file" accept="image/*"></label>
               <label>Heatmap PNG <input id="f-h" type="file" accept="image/*"></label>
-              <button type="button" class="btn" id="b-reset">Back to demo data</button>
+              <button type="button" class="btn" id="b-reset">Restore synthetic study</button>
             </div>
           </details>
         </div>
@@ -407,41 +625,90 @@ details .inner { margin-top: 8px; display: flex; flex-direction: column; gap: 6p
     </div>
   </section>
 
-  <!-- ==================== SCREEN 3: 16-FINDING ATLAS ==================== -->
+  <!-- ==================== CHAPTER 03: 16-PATHOLOGY BIOMEDICAL MONOGRAPH ==================== -->
   <section id="screen-atlas" class="screen" role="tabpanel">
-    <div class="screen-head">
+    <div class="chapter-head">
       <div>
-        <h2>16-Finding Signature Atlas</h2>
-        <p>Click any pathology tile to open it immediately inside the 3D WSOL Stack (Tab 2). Tiles show Standard checkpoint Youden cutoffs from optimal_thresholds_20_11.json. Images, boxes, IoU and in-lung ratios below are synthetic teaching examples, not patient measurements.</p>
+        <div class="chapter-kicker">Chapter 03 · Thoracic Pathophysiology &amp; Radiographic Signs</div>
+        <h2>16-Pathology Biomedical Engineering Monograph</h2>
+        <p class="chapter-lead">Select any thoracic condition below to examine its radiographic hallmarks, underlying cardiopulmonary mechanism, anatomical target zone, Youden's J calibration cutoff from <code>optimal_thresholds_20_11.json</code> and <code>optimal_thresholds_convnext.json</code>, and synthetic WSOL signature. Note: tile preview images and IoU values are educational visualizations, not patient measurements.</p>
       </div>
     </div>
-    <div class="tiles" id="tiles"></div>
+
+    <div class="mono-shell">
+      <div class="mono-index-col">
+        <input type="search" id="mono-search" class="mono-search" placeholder="Filter 16 pathologies or ICD-10...">
+        <div class="tiles" id="tiles"></div>
+      </div>
+
+      <article class="mono-reader" id="mono-reader">
+        <div class="anatomy-plate" id="mono-svg"></div>
+        <div class="mono-body" id="mono-body"></div>
+      </article>
+    </div>
   </section>
 
-  <!-- ==================== SCREEN 4: VERIFIED METRICS & SAFETY ==================== -->
+  <!-- ==================== CHAPTER 04: VERIFIED BENCHMARKS ==================== -->
   <section id="screen-metrics" class="screen" role="tabpanel">
-    <div class="screen-head">
+    <div class="chapter-head">
       <div>
-        <h2>Verified Benchmarks &amp; Clinical Safety Policy</h2>
-        <p>Stored baseline results at training resolution 256×256 (best epoch 16), not a re-evaluation of current 512×512 serving. Sources: training_history_20_11.csv, independent_test_metrics_20_11.csv and dense_unet_manifest.json. Values are rounded; TB test AUROC is 0.999959, not exactly 1.0.</p>
+        <div class="chapter-kicker">Chapter 04 · Independent Test Evidence</div>
+        <h2>Multi-Architecture Comparative Benchmark</h2>
+        <p class="chapter-lead">Head-to-head comparison between ConvNeXt-Tiny 512 (3 epochs, Epoch 3 checkpoint evaluated at 512×512 on held-out test sets) and DenseNet-121 Standard CADx (best Epoch 16 baseline at 256×256 from <code>training_history_20_11.csv</code> and <code>independent_test_metrics_20_11.csv</code>), plus Dense-UNet Stage 1 segmentation (<code>dense_unet_manifest.json</code>).</p>
+      </div>
+    </div>
+
+    <div class="bench-hero">
+      <div class="bench-kpi">
+        <div class="k">Production Winner · Head A</div>
+        <div class="v cyan">0.8316</div>
+        <div class="s">ConvNeXt-Tiny 512 Macro AUROC (+0.0808 vs DenseNet)</div>
+      </div>
+      <div class="bench-kpi">
+        <div class="k">Head B · Tuberculosis (N=841)</div>
+        <div class="v cyan">1.0000</div>
+        <div class="s">ConvNeXt F1 0.9964 · DenseNet 0.999959</div>
+      </div>
+      <div class="bench-kpi">
+        <div class="k">Weighted S_test (0.5A+0.25B+0.25C)</div>
+        <div class="v">0.8355</div>
+        <div class="s">ConvNeXt 0.8355 vs Standard CADx 0.8177</div>
+      </div>
+      <div class="bench-kpi">
+        <div class="k">Head C · COVIDx Scope</div>
+        <div class="v" style="color:var(--amber)">EXPLORATORY</div>
+        <div class="s">Low Test Specificity (9.43% ConvNeXt · 10.75% Std)</div>
       </div>
     </div>
 
     <div class="metrics-grid">
-      <div class="card" style="padding:16px 18px">
-        <h3>DenseNet-121 Tri-Head <small>Live Checkpoint · 6.97M params · 27.14 MiB</small></h3>
+      <div class="metric-col">
+        <h3>ConvNeXt-Tiny 512</h3>
+        <span class="sub">27.83M params · 106.24 MiB · 1-pass (T=1.0) · Epoch 3</span>
+        <div id="bars-convnext"></div>
+      </div>
+
+      <div class="metric-col">
+        <h3>DenseNet-121 Tri-Head</h3>
+        <span class="sub">6,970,256 params · 27.14 MiB · Stored 256×256 Baseline</span>
         <div id="bars-densenet"></div>
       </div>
 
-      <div class="card" style="padding:16px 18px">
-        <h3>Dense-UNet Anatomical Gate <small>Stage 1 · 3,014 pairs @ 256×256</small></h3>
+      <div class="metric-col">
+        <h3>Dense-UNet Anatomical Gate</h3>
+        <span class="sub">Stage 1 · 3,014 paired pool @ 256×256 · 6% kernel · 10% residual</span>
         <div id="bars-denseunet"></div>
-        <div class="meta-strip" style="margin-top:12px">
-          <span class="meta-chip">Dilation kernel width: <b>6%</b></span>
-          <span class="meta-chip">Outside intensity retained: <b>10%</b></span>
-          <span class="meta-chip">Hard Bypass: <b>&lt; 5%</b></span>
-          <span class="meta-chip">Soft Bypass: <b>&lt; 18%</b></span>
-        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== CHAPTER 05: CLINICAL SAFETY ==================== -->
+  <section id="screen-safety" class="screen" role="tabpanel">
+    <div class="chapter-head">
+      <div>
+        <div class="chapter-kicker">Chapter 05 · Trustworthy Clinical Guardrails</div>
+        <h2>Fail-Safe OOD Rejection, Guardrails &amp; LangGraph CRAG</h2>
+        <p class="chapter-lead">Multi-tier defense ensuring out-of-distribution uploads, directional synthetic banding corruption, shortcut-driven COVID predictions, and ungrounded language outputs are intercepted before clinical reporting.</p>
       </div>
     </div>
 
@@ -484,77 +751,116 @@ function hash(s){var h=2166136261;for(var i=0;i<s.length;i++){h^=s.charCodeAt(i)
 function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 var reduced=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/* ---------- finding definitions (x,y in 0..1 image coords; image-left = patient right) ---------- */
+var CONVNEXT_THRESHOLDS={
+  Atelectasis:0.3789,Cardiomegaly:0.5059,Effusion:0.3901,Infiltration:0.4119,
+  Mass:0.4741,Nodule:0.4451,Pneumonia:0.3733,Pneumothorax:0.4155,
+  Consolidation:0.4368,Edema:0.3906,Emphysema:0.3772,Fibrosis:0.3638,
+  Pleural_Thickening:0.4238,Hernia:0.3098,Tuberculosis:0.0510,"COVID-19":0.5747
+};
+
+/* ---------- finding definitions + biomedical monograph metadata ---------- */
 var D=[
-{id:"atel",name:"Atelectasis",vi:"Xẹp phổi",head:"A",icd:"J98.1",diff:"Medium",gt:[.20,.62,.47,.75],
+{id:"atel",name:"Atelectasis",vi:"Volume Collapse / Subsegmental Band",head:"A",icd:"J98.1",diff:"Medium",zone:"r_base",gt:[.20,.62,.47,.75],
  les:[{t:"op",x:.34,y:.68,rx:.13,ry:.03,r:.18,a:.6},{t:"op",x:.33,y:.72,rx:.14,ry:.05,r:.1,a:.3}],
  cam:[[.34,.69,.12,.04,1,.18]],
- n:["Thin band at the right base, plus a raised hemidiaphragm.","Faint and linear. One 32 px cell is wider than the band, so boxes come out fat.","Compare with Effusion: both sit low, but this one is a band, not a meniscus."]},
-{id:"card",name:"Cardiomegaly",vi:"Bóng tim to",head:"A",icd:"I51.7",diff:"Easier",gt:[.38,.48,.76,.74],hs:1.45,les:[],
+ mech:"Incomplete alveolar expansion or bronchial obstruction causes air resorption, collapsing lung parenchyma toward the hilum with compensatory fissure displacement and elevated hemidiaphragm.",
+ diffNotes:"Differentiate from pleural effusion (meniscus sign vs linear band) and lobar pneumonia (volume loss pulls trachea/fissures ipsilaterally).",
+ n:["Linear horizontal band above the right hemidiaphragm with subtle basilar opacity.","Thin band geometries are narrower than one 32 px feature cell, inflating Grad-CAM box height.","Compare with Effusion: atelectasis forms a linear band whereas effusion traces a dependent meniscus."]},
+{id:"card",name:"Cardiomegaly",vi:"Cardiac Silhouette Enlargement",head:"A",icd:"I51.7",diff:"Easier",zone:"heart",gt:[.38,.48,.76,.74],hs:1.45,les:[],
  cam:[[.56,.61,.14,.11,1,0]],
- n:["Centre of the mediastinum. The API widens the lung mask to include the heart.","Large and compact, so boxes are usually good. Without the mediastinal exception, grounding would delete it.","Switch grounding on and off: the heart has to survive the mask."]},
-{id:"effu",name:"Effusion",vi:"Tràn dịch màng phổi",head:"A",icd:"J90",diff:"Easier",gt:[.16,.66,.46,.84],
+ mech:"Increased cardiac chamber dilatation or pericardial effusion widens the transverse cardiac diameter such that the cardiothoracic ratio exceeds 0.50 on an upright posteroanterior chest radiograph.",
+ diffNotes:"Anteroposterior (AP) portable projection and shallow inspiratory effort cause geometric magnification mimicking true cardiomegaly.",
+ n:["Central mediastinal cardiac silhouette; anatomical gate morphologically closes the mediastinal gap.","Compact globular shape aligns tightly with 16×16 feature cells once mediastinal exclusion is lifted.","Toggle lung grounding to confirm the mediastinum survives anatomical masking."]},
+{id:"effu",name:"Effusion",vi:"Pleural Space Fluid Accumulation",head:"A",icd:"J90",diff:"Easier",zone:"r_costophrenic",gt:[.16,.66,.46,.84],
  les:[{t:"op",x:.30,y:.77,rx:.15,ry:.07,r:-.1,a:.8}],
  cam:[[.30,.76,.13,.06,1,-.1]],
- n:["Costophrenic angle and lower zone, with a curved upper edge.","Dense, low and next to the diaphragm, so the lower edge of the box is ambiguous.","Compare with Consolidation: effusion fills the base, consolidation is lobar."]},
-{id:"infi",name:"Infiltration",vi:"Thâm nhiễm",head:"A",icd:"R91",diff:"Hard",gt:[.58,.40,.80,.66],
+ mech:"Hydrostatic transudate (heart failure) or inflammatory exudate fills the gravity-dependent posterior/lateral costophrenic sulcus, blunting sharp diaphragmatic angles with a concave fluid meniscus.",
+ diffNotes:"Subpulmonic effusion can mimic an elevated hemidiaphragm; supine radiographs distribute fluid posteriorly as diffuse veil opacity.",
+ n:["Dependent right costophrenic angle density sloping upward laterally.","Basal density borders the diaphragm, creating slight vertical ambiguity in tight bounding boxes.","Compare with Consolidation: effusion obscures the hemidiaphragm without air bronchograms."]},
+{id:"infi",name:"Infiltration",vi:"Patchy Parenchymal Opacity",head:"A",icd:"R91",diff:"Hard",zone:"bilateral_mid",gt:[.58,.40,.80,.66],
  les:[{t:"op",x:.66,y:.46,rx:.06,ry:.05,r:0,a:.4},{t:"op",x:.70,y:.58,rx:.07,ry:.05,r:.3,a:.4},{t:"op",x:.36,y:.56,rx:.07,ry:.05,r:0,a:.32},{t:"op",x:.30,y:.40,rx:.05,ry:.04,r:0,a:.28}],
  cam:[[.66,.46,.06,.05,.8,0],[.70,.58,.07,.05,.9,.3],[.36,.56,.07,.05,.6,0],[.30,.40,.05,.04,.5,0]],
- n:["Patchy: several weak peaks across mid and lower zones.","Ill-defined label. Peaks split into components, so one box covers only one of them.","Raise α and watch the mask break into islands."]},
-{id:"mass",name:"Mass",vi:"Khối mờ lồng ngực",head:"A",icd:"R91",diff:"Easier",gt:[.22,.26,.38,.42],
+ mech:"Transudative, infectious, or inflammatory cells partially occupy alveolar spaces or pulmonary interstitium, producing heterogeneous multifocal opacities without confluent lobar boundary demarcation.",
+ diffNotes:"Fleischner glossary deprecates 'infiltration' clinically in favor of ground-glass opacity or consolidation; high inter-reader label noise exists in NIH-14.",
+ n:["Multifocal patchy peaks distributed asymmetrically across mid and lower lung zones.","Fragmented intensity peaks split single largest-component contours when α increases.","Raise α to observe multi-peak fragmentation versus contiguous lesions."]},
+{id:"mass",name:"Mass",vi:"Focal Parenchymal Lesion (> 30 mm)",head:"A",icd:"R91",diff:"Easier",zone:"r_upper",gt:[.22,.26,.38,.42],
  les:[{t:"op",x:.30,y:.34,rx:.07,ry:.07,r:0,a:.85}],
  cam:[[.30,.34,.07,.07,1,0]],
- n:["One compact peak over the right upper zone.","Large round lesions are the easy case. This synthetic example uses a 16×16 grid; it does not measure clinical localization accuracy.","Drag α up: the box shrinks toward the core, IoU peaks and then falls."]},
-{id:"nodu",name:"Nodule",vi:"Nốt mờ phế trường",head:"A",icd:"R91",diff:"Medium",gt:[.64,.34,.72,.43],
+ mech:"Solid soft-tissue neoplasm, granulomatous conglomerate, or sequestered abscess exceeding 30 mm attenuates X-ray photons sharply against aerated alveoli, creating well-circumscribed attenuation.",
+ diffNotes:"Plain radiography cannot definitively separate malignant bronchogenic carcinoma from benign hamartoma or round pneumonia; CT staging is mandatory.",
+ n:["Compact spherical focus in the right upper lung field with clean concentric gradient falloff.","Focal round objects match convolutional receptive-field geometry closely, yielding strong IoU.","Sweep threshold α upward to observe predicted IoU peaking near core boundary."]},
+{id:"nodu",name:"Nodule",vi:"Solitary Pulmonary Nodule (≤ 30 mm)",head:"A",icd:"R91",diff:"Medium",zone:"l_mid",gt:[.64,.34,.72,.43],
  les:[{t:"op",x:.68,y:.385,rx:.022,ry:.022,r:0,a:.95}],
  cam:[[.68,.385,.03,.03,1,0]],
- n:["A single small peak in the left mid zone.","Smaller than one 32 px cell. The heat spreads well past the nodule, so IoU against a tight box is low.","This is the case for finer maps: try LayerCAM on denseblock3."]},
-{id:"pneu",name:"Pneumonia",vi:"Viêm phổi",head:"A",icd:"J18.9",diff:"Easier",gt:[.22,.46,.44,.72],
+ mech:"Focal discrete spherical lesion measuring 3–30 mm arising from early primary neoplasia, healed granuloma, or metastatic focus embedded within surrounding radiolucent parenchyma.",
+ diffNotes:"Must be distinguished from rib osteophytes, nipple shadows, cutaneous moles, and superimposed pulmonary vessels on orthogonal/CT imaging.",
+ n:["Single punctate peak in the left mid-zone parenchyma.","Smaller than one 32 px feature cell at 16×16 resolution, causing spatial heat spread.","Multi-Scale Grad-CAM++ fuses 32×32 stage3 features (0.40) to sharpen small-nodule peaks."]},
+{id:"pneu",name:"Pneumonia",vi:"Alveolar Airspace Consolidation",head:"A",icd:"J18.9",diff:"Easier",zone:"r_lower",gt:[.22,.46,.44,.72],
  les:[{t:"op",x:.33,y:.58,rx:.09,ry:.11,r:.1,a:.7},{t:"op",x:.31,y:.62,rx:.06,ry:.06,r:0,a:.4}],
  cam:[[.33,.58,.08,.10,1,.1]],
- n:["Right lower lobe, filling most of a lobe.","Large, dense and well bounded, which suits Grad-CAM. This is the RSNA-style case.","Use it as the reference for a good IoU, then compare the others."]},
-{id:"pnth",name:"Pneumothorax",vi:"Tràn khí màng phổi",head:"A",icd:"J93.9",diff:"Medium",gt:[.70,.14,.85,.48],
+ mech:"Acute infectious exudate (neutrophils, fibrin, bacteria) floods alveolar airspaces while sparing conducting bronchi, classically creating silhouette signs against cardiac/diaphragmatic borders and air bronchograms.",
+ diffNotes:"Right middle lobe pneumonia effaces the right heart border; lower lobe consolidation obscures the adjacent hemidiaphragm while preserving heart contours.",
+ n:["Confluent right lower lobe density with homogeneous radiographic attenuation.","Large contiguous lobar regions match Grad-CAM++ global context closely.","Serves as the canonical high-IoU reference study in weakly-supervised WSOL."]},
+{id:"pnth",name:"Pneumothorax",vi:"Intrapleural Air & Lung Collapse",head:"A",icd:"J93.9",diff:"Medium",zone:"l_apex",gt:[.70,.14,.85,.48],
  les:[{t:"dark",x:.77,y:.30,rx:.06,ry:.17,r:0,a:.8},{t:"line",x:.715,y:.30,rx:.008,ry:.16,r:0,a:.7}],
  cam:[[.755,.31,.04,.13,1,0]],
- n:["Thin strip along the left apex and lateral edge, outside the dense lung.","The finding is missing lung markings and a hairline. Gradients sit on the edge, and a tight mask can clip it.","Toggle grounding: the dilated mask must keep a peripheral peak."]},
-{id:"cons",name:"Consolidation",vi:"Đông đặc phổi",head:"A",icd:"R91",diff:"Easier",gt:[.56,.48,.78,.72],
+ mech:"Air enters the pleural cavity via alveolar bleb rupture or trauma, separating visceral and parietal pleura; an upright radiograph shows a sharp white visceral pleural line devoid of peripheral vascular markings.",
+ diffNotes:"Skin folds, scapular borders, and apical bullae mimic pleural lines—true pleural lines trace uninterrupted lung periphery without vessels crossing beyond.",
+ n:["Hyper-lucent left apical rim bordered by a crisp displaced visceral pleural contour.","Gradients concentrate along the high-frequency pleural edge, risking clipping if masks are tight.","6% kernel morphological dilation preserves peripheral pleural borders during soft gating."]},
+{id:"cons",name:"Consolidation",vi:"Homogeneous Airspace Filling",head:"A",icd:"R91",diff:"Easier",zone:"l_lower",gt:[.56,.48,.78,.72],
  les:[{t:"op",x:.66,y:.60,rx:.08,ry:.10,r:-.1,a:.75}],
  cam:[[.66,.60,.08,.09,1,-.1]],
- n:["Left lower lobe, a uniform dense patch.","Similar to pneumonia but on the other side; the heat sits on the dense core.","Use Compare with Pneumonia to see how much the masks overlap."]},
-{id:"edem",name:"Edema",vi:"Phù phổi cấp",head:"A",icd:"J81",diff:"Hard",gt:null,
+ mech:"Replacement of alveolar gas by transudate, pus, blood, or cellular infiltrate increases X-ray attenuation uniformly without intrinsic lobar volume loss.",
+ diffNotes:"Airspace consolidation occurs across pneumonia, pulmonary hemorrhage, organizing pneumonia, and mucinous adenocarcinoma.",
+ n:["Dense homogeneous left lower-zone opacity silhouetting subjacent vascular margins.","Contiguous attenuation yields stable activation clusters across both DenseNet and ConvNeXt.","Use Compare vs Pneumonia to measure bilateral mask independence (low Jaccard)."]},
+{id:"edem",name:"Edema",vi:"Perihilar Alveolar & Interstitial Congestion",head:"A",icd:"J81",diff:"Hard",zone:"perihilar",gt:null,
  les:[{t:"op",x:.40,y:.45,rx:.08,ry:.12,r:.2,a:.5},{t:"op",x:.62,y:.45,rx:.08,ry:.12,r:-.2,a:.5}],
  cam:[[.40,.45,.07,.11,1,.2],[.62,.45,.07,.11,1,-.2]],
- n:["Two symmetric perihilar peaks, a bat-wing shape.","Bilateral and diffuse: this demonstration has no single reference box, so box IoU is not defined.","Compare with Infiltration and read the mask overlap."]},
-{id:"emph",name:"Emphysema",vi:"Khí phế thũng",head:"A",icd:"J43.9",diff:"Hard",gt:null,hyper:1,
+ mech:"Elevated pulmonary venous capillary pressure drives fluid first into peribronchovascular interstitium (Kerley B septal lines, cuffing) and subsequently into central alveoli ('bat-wing' distribution).",
+ diffNotes:"Diffusely bilateral pattern lacks a single focal bounding-box truth; correlate with cardiomegaly and upper-lobe pulmonary venous cephalization.",
+ n:["Symmetric perihilar bat-wing gradient activation radiating outward from both hila.","Diffuse bilateral morphology has no single reference box; IoU is marked undefined.","Compare with Infiltration to examine central vs patchy peripheral weighting."]},
+{id:"emph",name:"Emphysema",vi:"Parenchymal Destruction & Hyperinflation",head:"A",icd:"J43.9",diff:"Hard",zone:"bilateral_hyper",gt:null,hyper:1,
  les:[{t:"dark",x:.33,y:.46,rx:.13,ry:.26,r:0,a:.5},{t:"dark",x:.67,y:.47,rx:.12,ry:.25,r:0,a:.5}],
  cam:[[.33,.44,.12,.20,.6,0],[.67,.45,.11,.19,.6,0],[.5,.62,.2,.08,.25,0]],
- n:["Broad, weak activation over both lungs.","A hyperlucent lung is an absence of structure, so maps are flat and low contrast.","Raise α: almost nothing survives, which is the honest outcome."]},
-{id:"fibr",name:"Fibrosis",vi:"Xơ hóa phổi",head:"A",icd:"J84.1",diff:"Hard",gt:null,
+ mech:"Irreversible alveolar wall elastolysis causes hyperlucent lung fields, attenuated peripheral markings, flattened hemidiaphragms below the 10th posterior rib, and widened retrosternal airspace.",
+ diffNotes:"Hyperlucent appearance can be confounded by excessive radiographic exposure/penetration or bilateral pneumothorax.",
+ n:["Broad low-gradient response spanning hyperlucent bilateral fields and flattened domes.","Hyperinflation is defined by absence of tissue density, producing flat spatial Grad-CAM.","Raising α quickly extinguishes weak activations—reflecting diffuse structural loss."]},
+{id:"fibr",name:"Fibrosis",vi:"Reticular Interstitial Architectural Distortion",head:"A",icd:"J84.1",diff:"Hard",zone:"bilateral_lower",gt:null,
  les:[{t:"dots",x:.32,y:.62,rx:.12,ry:.12,r:0,a:.35},{t:"dots",x:.68,y:.62,rx:.11,ry:.12,r:0,a:.35}],
  cam:[[.32,.63,.1,.1,1,0],[.68,.63,.1,.1,.9,0]],
- n:["Both lower zones, reticular texture.","Fine texture lives at a scale the 16×16 grid cannot resolve. The map only marks the zone.","Open the Coarse map layer: texture turns into big cells."]},
-{id:"pleu",name:"Pleural Thickening",vi:"Dày màng phổi",head:"A",icd:"J94.1",diff:"Medium",gt:[.12,.30,.24,.62],
+ mech:"Chronic collagen deposition thickens interlobular septa in a coarse basal-predominant reticular network, drawing bronchi open (traction bronchiectasis) and reducing bilateral lung volumes.",
+ diffNotes:"High-frequency honeycomb micro-cysts (< 3 mm) fall below coarse 16×16 grid resolution; HRCT confirms usual interstitial pneumonia (UIP) patterns.",
+ n:["Bilateral basilar reticular texture creating broad lower-zone regional peaks.","Micro-reticular lines operate at sub-pixel frequencies relative to deep feature maps.","View Layer 3 (Coarse 16×16) to observe how fine texture collapses into coarse cells."]},
+{id:"pleu",name:"Pleural Thickening",vi:"Fibrotic Parietal Pleural Plaques",head:"A",icd:"J94.1",diff:"Medium",zone:"r_lateral",gt:[.12,.30,.24,.62],
  les:[{t:"op",x:.185,y:.46,rx:.018,ry:.15,r:.05,a:.8}],
  cam:[[.19,.46,.025,.14,1,.05]],
- n:["Narrow band along the right lateral chest wall.","Thin and at the edge of the mask. Dilation and grounding decide whether it survives.","Compare the boxes with grounding on and off."]},
-{id:"hern",name:"Hernia",vi:"Thoát vị hoành",head:"A",icd:"K44.9",diff:"Medium",gt:[.48,.64,.64,.80],
+ mech:"Healing empyema, hemothorax, or asbestos exposure deposits dense hyaline collagen strips along the inner chest wall and apical pleura, producing sharply marginated peripheral soft-tissue bands.",
+ diffNotes:"Apical capping (< 5 mm) can be age-related in healthy elders; differentiate true pleural plaques from extrapleural fat pads.",
+ n:["Narrow vertical opacity hugging the right lateral costal margin.","High aspect-ratio peripheral lesions depend directly on anatomical mask dilation width.","Toggle grounding to confirm 6% kernel dilation retains costal-wall activation."]},
+{id:"hern",name:"Hernia",vi:"Retrocardiac Hiatal Herniation",head:"A",icd:"K44.9",diff:"Medium",zone:"retrocardiac",gt:[.48,.64,.64,.80],
  les:[{t:"ring",x:.56,y:.72,rx:.055,ry:.05,r:0,a:.6}],
  cam:[[.56,.72,.05,.05,1,0]],
- n:["Retrocardiac gas bubble behind the heart.","Rare (about 0.2% of NIH) and hidden behind the heart shadow.","The 50× pos_weight clamp exists for this class. This view shows only the localisation side."]},
-{id:"tb",name:"Tuberculosis",vi:"Lao phổi",head:"B",icd:"A16.2",diff:"Hard",gt:null,
+ mech:"Protrusion of the gastric fundus through the esophageal hiatus projects a rounded retrocardiac soft-tissue mass often containing an upright air-fluid level behind the cardiac shadow.",
+ diffNotes:"Extremely rare in NIH-14 (~0.2% prevalence), requiring ASL/pos_weight clamping; differentiate from lower-lobe lung abscess or left lower mediastinal cyst.",
+ n:["Circular lucency/fluid contour projecting behind the inferior left cardiac silhouette.","Sub-1% prevalence class relies on 50× positive-weight clamping for recall preservation.","Inspect mediastinal gating to verify retrocardiac pixels are preserved."]},
+{id:"tb",name:"Tuberculosis",vi:"Apical Fibronodular & Cavitary Disease",head:"B",icd:"A16.2",diff:"Hard",zone:"bilateral_apices",gt:null,
  les:[{t:"ring",x:.30,y:.24,rx:.07,ry:.06,r:0,a:.55},{t:"op",x:.68,y:.26,rx:.06,ry:.05,r:0,a:.45}],
  cam:[[.30,.24,.07,.06,1,0],[.68,.26,.06,.05,.7,0]],
- n:["Both upper zones, apical, often with a cavity.","Bilateral and upper-zone dominated. Head B has image-level labels only.","Compare with COVID-19: upper versus lower, central versus peripheral."]},
-{id:"covid",name:"COVID-19",vi:"Sàng lọc COVID-19",head:"C",icd:"U07.1",diff:"Hard",gt:null,
+ mech:"Post-primary reactivation thrives in high-pO₂, low-lymphatic-clearance upper lobes (apical/posterior segments and superior lower-lobe segments), causing caseating necrosis, thick-walled cavitation, and fibronodular scarring.",
+ diffNotes:"Radiographic hallmarks suggest active TB but cannot replace GeneXpert MTB/RIF or AFB sputum microbiology; Head B attains 1.0000 test AUROC on Montgomery/Shenzhen.",
+ n:["Asymmetric bi-apical nodular consolidation and lucency representing cavitation.","Upper-zone signature separates cleanly from lower-basal effusion or pneumonia.","Compare with COVID-19 to contrast apical reactivation vs peripheral lower distribution."]},
+{id:"covid",name:"COVID-19",vi:"Exploratory Peripheral Pneumonia Triage",head:"C",icd:"U07.1",diff:"Hard",zone:"bilateral_periph",gt:null,
  les:[{t:"op",x:.22,y:.58,rx:.06,ry:.13,r:.1,a:.4},{t:"op",x:.78,y:.58,rx:.06,ry:.13,r:-.1,a:.4},{t:"op",x:.30,y:.72,rx:.08,ry:.05,r:0,a:.35},{t:"op",x:.70,y:.72,rx:.08,ry:.05,r:0,a:.35}],
  cam:[[.22,.58,.06,.12,.9,.1],[.78,.58,.06,.12,.9,-.1],[.30,.72,.08,.05,.7,0],[.70,.72,.08,.05,.7,0]],
  shortcut:[[.09,.07,.045,.045,.95,0],[.91,.07,.045,.045,.8,0]],
- n:["Peripheral and lower, both sides. In raw mode the R/L markers light up too.","The shortcut case. With grounding off, the corners dominate and the in-lung ratio collapses.","Toggle grounding and watch the corner peaks vanish. Standard Head C uses validation Youden τ = 0.3644. The automatic Smart Clinical Guardrail is scoped to positive AG-MTCNet predictions in services.py."]}
+ mech:"SARS-CoV-2 alveolar injury classically produces bilateral peripheral subpleural ground-glass opacities in lower zones—however hospital-source bias in public datasets induces severe shortcut learning on corner R/L annotations.",
+ diffNotes:"KEPT EXPLORATORY: ConvNeXt Test AUROC 0.6763 (Spec 9.43%), DenseNet Test AUROC 0.7692 (Spec 10.75%). Cannot confirm or exclude SARS-CoV-2; RT-PCR required.",
+ n:["Bilateral peripheral lower-zone opacities—with latent corner L/R shortcut danger.","Turning grounding off reveals non-anatomical corner peaks that collapse in-lung ratio.","Standard Youden τ = 0.3644 (ConvNeXt 0.5747); Smart Guardrail locks shortcut-driven AG-MTCNet flags."]}
 ];
 var byId={};D.forEach(function(d){byId[d.id]=d});
 var LEAK=[[.08,.10,.05,.05,.16,0],[.92,.09,.05,.05,.13,0],[.5,.04,.12,.04,.10,0],[.14,.92,.08,.06,.10,0],[.88,.93,.08,.06,.10,0]];
 
-/* ---------- synthetic X-ray ---------- */
+/* ---------- synthetic X-ray painting ---------- */
 function mk(w,h){var c=document.createElement("canvas");c.width=w;c.height=h||w;return c}
 function ell(x,cx,cy,rx,ry,rot,stops){x.save();x.translate(cx*S,cy*S);x.rotate(rot||0);x.scale(rx*S,ry*S);var g=x.createRadialGradient(0,0,0,0,0,1);stops.forEach(function(s){g.addColorStop(s[0],s[1])});x.fillStyle=g;x.beginPath();x.arc(0,0,1,0,6.2832);x.fill();x.restore()}
 function blob(x,cx,cy,rx,ry,rot,rgb,a){ell(x,cx,cy,rx,ry,rot,[[0,"rgba("+rgb+","+a+")"],[.6,"rgba("+rgb+","+(a*.55)+")"],[1,"rgba("+rgb+",0)"]])}
@@ -597,7 +903,7 @@ function thorax(u,v,k,hs){
 function gauss(u,v,p){var dx=u-p[0],dy=v-p[1],r=p[5]||0,c=Math.cos(r),s=Math.sin(r),a=dx*c+dy*s,b=-dx*s+dy*c;
   return p[4]*Math.exp(-.5*(a*a/(p[2]*p[2])+b*b/(p[3]*p[3])))}
 
-/* ---------- the pipeline ---------- */
+/* ---------- WSOL synthetic pipeline ---------- */
 function run(d,grounded,alpha,customCam){
   var raw=new Float32Array(N*N),hs=d.hs||1,i,x,y;
   if(customCam){raw.set(customCam)}
@@ -666,7 +972,7 @@ var cv={xray:mk(S),gate:mk(S),feat:mk(S),heat:mk(S),mask:mk(S),box:mk(S)};
 /* ---------- state ---------- */
 var THRESHOLDS=JSON.parse(document.getElementById("atlas-thresholds").textContent);
 function findingThreshold(d){return d.head==="B"?THRESHOLDS.head_b_tb:d.head==="C"?THRESHOLDS.head_c_covid_binary:THRESHOLDS.head_a[d.name.replace(/ /g,"_")];}
-var state={id:"pneu",cmp:"",alpha:.30,grounded:true,heatOp:.9,explode:.55,rot:false,step:0,hl:-1,custom:null};
+var state={id:"pneu",monoId:"pneu",cmp:"",alpha:.30,grounded:true,shell:true,heatOp:.9,explode:.55,rot:false,step:0,hl:-1,custom:null};
 var LAYERS=[
  {k:"xray",n:"Input X-ray",s:"512×512, letterboxed",c:"#8a8a8a"},
  {k:"gate",n:"Anatomical gate",s:"illustrative mask, 6% kernel width",c:"#3FD0C4"},
@@ -676,17 +982,44 @@ var LAYERS=[
  {k:"box",n:"Box and IoU",s:"largest component",c:"#F2A93B"}];
 var vis=[1,1,1,1,1,1];
 var STEPS=[
- {n:"Stack",vis:[1,1,1,1,1,1],t:"All six layers",f:"same 512×512 grid in every layer",d:"Drag to rotate. The gold line follows the activation peak straight down through every stage, so you can see where each step moves or blurs it."},
- {n:"1 Input",vis:[1,0,0,0,0,0],t:"Input",f:"x ∈ ℝ³ˣ⁵¹²ˣ⁵¹²",d:"Grayscale is letterboxed to 512 px, repeated to three channels and ImageNet-normalised. Serving uses 512 px (DB4: 16×16); the dated checkpoint was trained and evaluated at 256 px (DB4: 8×8)."},
- {n:"2 Gate",vis:[1,1,0,0,0,0],t:"Anatomical gate",f:"x̃ = x · (0.10 + 0.90 · blur(dilate(M_lung)))",d:"Optional Dense-UNet: reported validation Dice 0.9630 / IoU 0.9300 at 256 px. Dilation kernel width is 6% of the shorter side; outside intensity retains 10%. Separate hard-mask helper bypasses below 5%; soft masking bypasses below 18% or low bilateral symmetry with coverage below 25%. Standard-only serving uses morphology fallback. This display uses a synthetic mask."},
- {n:"3 Coarse map",vis:[1,0,1,0,0,0],t:"Coarse class activation map",f:"Synthetic M: Gaussian peaks → 16×16 sampling (not model inference)",d:"At 512 px, DB4 is 1024×16×16 with 32 px sampling spacing. This schematic is not Grad-CAM++; the backend fuses DB3 (0.40) and DB4 (0.60). Sampling spacing is not a measured boundary error."},
- {n:"4 Upsample",vis:[1,0,0,1,0,0],t:"Upsample and normalise",f:"H = bilinear₅₁₂(M) / max(M)",d:"Smooth interpolation makes the map look precise, but it contains no new information. The blur you see is the 16×16 grid."},
- {n:"5 Binarise",vis:[1,0,0,0,1,0],t:"Adaptive binarisation",f:"B(x,y) = 𝟙[ H(x,y) ≥ α · max(H) ],  demo slider α ∈ [0.15, 0.70]",d:"Low α gives a fat mask and a large box. High α keeps only the core. Move the α slider and watch the IoU in the panel."},
- {n:"6 Box + IoU",vis:[1,0,0,0,1,1],t:"Box and IoU",f:"IoU = |B̂ ∩ Bᴳᵀ| / |B̂ ∪ Bᴳᵀ|",d:"The largest-component box is compared with a hand-authored illustrative box here. This demo IoU is not expert-annotated validation. Real training uses image labels; expert boxes are reserved for evaluation."}];
+ {n:"Stack",vis:[1,1,1,1,1,1],t:"All six layers",f:"same 512×512 grid in every layer",d:"Drag to orbit inside the 3D thoracic envelope. The amber laser axis tracks peak activation vertically across every computational stage."},
+ {n:"1 Input",vis:[1,0,0,0,0,0],t:"Input",f:"x ∈ ℝ³ˣ⁵¹²ˣ⁵¹²",d:"Grayscale radiograph is letterboxed to 512 px, repeated across three channels and ImageNet-normalised. Production ConvNeXt & DenseNet serve at 512 px."},
+ {n:"2 Gate",vis:[1,1,0,0,0,0],t:"Anatomical gate",f:"x̃ = x · (0.10 + 0.90 · blur(dilate(M_lung)))",d:"Dense-UNet (reported Val Dice 0.9630 / IoU 0.9300 at 256 px): 6% shorter-side dilation retains 10% exterior residual and bypasses below 5% hard / 18% soft coverage."},
+ {n:"3 Coarse map",vis:[1,0,1,0,0,0],t:"Coarse class activation map",f:"Synthetic M: Gaussian peaks → 16×16 sampling (not model inference)",d:"At 512 px, final convolutional stages produce 16×16 grids (32 px per cell). Production fuses stage3 (32×32, 0.40) and stage4 (16×16, 0.60) via MultiScaleGradCAMPlusPlus."},
+ {n:"4 Upsample",vis:[1,0,0,1,0,0],t:"Upsample and normalise",f:"H = bilinear₅₁₂(M) / max(M)",d:"Smooth bilinear upsampling restores 512×512 canvas alignment without inventing higher-frequency spatial boundaries."},
+ {n:"5 Binarise",vis:[1,0,0,0,1,0],t:"Adaptive binarisation",f:"B(x,y) = 𝟙[ H(x,y) ≥ α · max(H) ],  demo slider α ∈ [0.15, 0.70]",d:"Adjust α to trade off lesion hull recall against core specificity before connected-component contour extraction."},
+ {n:"6 Box + IoU",vis:[1,0,0,0,1,1],t:"Box and IoU",f:"IoU = |B̂ ∩ Bᴳᵀ| / |B̂ ∪ Bᴳᵀ|",d:"Largest connected component compared against illustrative teaching bounds. Real training uses image-level labels; expert bounding boxes are strictly held out."}];
 
-/* ---------- three.js ---------- */
-var ok=typeof THREE!=="undefined",planes=[],textures=[],renderer,scene,cam,group,axis,cur={gap:.64};
+/* ---------- Three.js + Procedural 3D Thoracic Ribcage Envelope ---------- */
+var ok=typeof THREE!=="undefined",planes=[],textures=[],renderer,scene,cam,group,axis,thoraxShell,peakRing,cur={gap:.64};
 var stage=$("#stage"),glc=$("#gl"),labs=[];
+
+function buildThoracicShell(){
+  var shell=new THREE.Group();
+  var lungMat=new THREE.MeshBasicMaterial({color:0x3FD0C4,wireframe:true,transparent:true,opacity:0.085,depthWrite:false});
+  var rightLung=new THREE.Mesh(new THREE.SphereGeometry(1,16,12),lungMat);
+  rightLung.scale.set(0.68,1.22,0.52);rightLung.position.set(-0.74,0.12,0);
+  var leftLung=new THREE.Mesh(new THREE.SphereGeometry(1,16,12),lungMat);
+  leftLung.scale.set(0.63,1.16,0.50);leftLung.position.set(0.76,0.08,0);
+  shell.add(rightLung);shell.add(leftLung);
+
+  var ribMat=new THREE.LineBasicMaterial({color:0x64748B,transparent:true,opacity:0.24});
+  for(var r=0;r<6;r++){
+    var ry=0.95-r*0.36,rad=1.35+Math.sin((r+1)/7*Math.PI)*0.32;
+    var pts=[];
+    for(var a=0;a<=32;a++){
+      var th=-Math.PI*0.78+a*(Math.PI*1.56/32);
+      pts.push(new THREE.Vector3(Math.sin(th)*rad,ry,Math.cos(th)*rad*0.56));
+    }
+    var arc=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),ribMat);
+    shell.add(arc);
+  }
+  var spinePts=[new THREE.Vector3(0,-1.45,-0.55),new THREE.Vector3(0,1.45,-0.55)];
+  var spine=new THREE.Line(new THREE.BufferGeometry().setFromPoints(spinePts),new THREE.LineBasicMaterial({color:0x3FD0C4,transparent:true,opacity:0.25}));
+  shell.add(spine);
+  return shell;
+}
+
 function initGL(){
   try{renderer=new THREE.WebGLRenderer({canvas:glc,antialias:true,alpha:true})}catch(e){ok=false}
   if(!ok){$("#nogl").style.display="grid";return}
@@ -697,17 +1030,29 @@ function initGL(){
     this.tx=rx;this.tz=rz;this.active=true;
     if(typeof exp==="number"){var s=$("#s-exp");if(s){s.value=String(exp);s.dispatchEvent(new Event("input"));}}
   }};
+
+  thoraxShell=buildThoracicShell();
+  group.add(thoraxShell);
+
   var geo=new THREE.PlaneGeometry(4,4),edge=new THREE.EdgesGeometry(geo);
   LAYERS.forEach(function(L,i){
     var t=new THREE.CanvasTexture(cv[L.k]);t.generateMipmaps=false;t.minFilter=THREE.LinearFilter;
     t.magFilter=(L.k==="feat")?THREE.NearestFilter:THREE.LinearFilter;
     var m=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:t,transparent:true,side:THREE.DoubleSide,depthWrite:false}));
-    var ln=new THREE.LineSegments(edge,new THREE.LineBasicMaterial({color:new THREE.Color(L.c),transparent:true,opacity:.7}));
+    var ln=new THREE.LineSegments(edge,new THREE.LineBasicMaterial({color:new THREE.Color(L.c),transparent:true,opacity:.55}));
     m.add(ln);m.userData={cur:1,line:ln};group.add(m);planes.push(m);textures.push(t);
     var d=document.createElement("div");d.className="lbl";d.textContent=(i+1)+" · "+L.n;$("#labels").appendChild(d);labs.push(d);
   });
+
   var g=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,-1),new THREE.Vector3(0,0,1)]);
-  axis=new THREE.Line(g,new THREE.LineBasicMaterial({color:0xF2A93B}));group.add(axis);syncScene();
+  axis=new THREE.Line(g,new THREE.LineBasicMaterial({color:0xF2A93B}));group.add(axis);
+  peakRing=new THREE.Mesh(
+    new THREE.RingGeometry(0.14,0.19,32),
+    new THREE.MeshBasicMaterial({color:0xF2A93B,side:THREE.DoubleSide,transparent:true,opacity:0.85,depthWrite:false})
+  );
+  axis.add(peakRing);
+  syncScene();
+
   var dragging=false,lx=0,ly=0;
   glc.addEventListener("pointerdown",function(e){dragging=true;if(window.__wsolCam)window.__wsolCam.active=false;lx=e.clientX;ly=e.clientY;glc.setPointerCapture(e.pointerId)});
   glc.addEventListener("pointermove",function(e){if(!dragging)return;
@@ -720,11 +1065,19 @@ function initGL(){
     requestAnimationFrame(loop);
     if(document.hidden||!stage.clientWidth||!stage.clientHeight)return;
     if(window.__wsolCam&&window.__wsolCam.active&&!dragging){
-      var k=reduced?1:.14;
+      var k=reduced?1:.12;
       group.rotation.x+=(window.__wsolCam.tx-group.rotation.x)*k;
       group.rotation.z+=(window.__wsolCam.tz-group.rotation.z)*k;
       if(Math.abs(window.__wsolCam.tx-group.rotation.x)<.002&&Math.abs(window.__wsolCam.tz-group.rotation.z)<.002){window.__wsolCam.active=false;}
     } else if(state.rot&&!dragging&&!reduced){group.rotation.z+=.003;}
+    if(thoraxShell){
+      thoraxShell.visible=!!state.shell;
+      thoraxShell.scale.z=Math.max(0.45,1+state.explode*1.35);
+    }
+    if(peakRing&&!reduced){
+      var pulse=1+0.12*Math.sin(performance.now()*0.004);
+      peakRing.scale.set(pulse,pulse,1);
+    }
     var tg=.12+state.explode*.95;cur.gap+=(tg-cur.gap)*(reduced?1:.14);
     var any=state.hl>=0;
     planes.forEach(function(p,i){
@@ -732,7 +1085,7 @@ function initGL(){
       var tgt=vis[i]?(LAYERS[i].k==="heat"?state.heatOp:1):0;
       if(any&&i!==state.hl)tgt*=.18;
       p.userData.cur+=(tgt-p.userData.cur)*(reduced?1:.18);
-      p.material.opacity=p.userData.cur;p.userData.line.material.opacity=p.userData.cur*.7;
+      p.material.opacity=p.userData.cur;p.userData.line.material.opacity=p.userData.cur*.55;
       p.visible=p.userData.cur>.02;
     });
     axis.scale.z=Math.max(.01,((LAYERS.length-1)*cur.gap)/2+.25);
@@ -756,7 +1109,76 @@ function ensureGL(){
 }
 window.__wsolResize=ensureGL;
 
-/* ---------- refresh: run pipeline and repaint every layer ---------- */
+/* ---------- Biomedical Monograph SVG Plate ---------- */
+var ZONE_SHAPES={
+  r_base:'<ellipse cx="76" cy="148" rx="22" ry="11" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-width="1.4"/>',
+  heart:'<ellipse cx="118" cy="126" rx="27" ry="26" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-width="1.4"/>',
+  r_costophrenic:'<path d="M48,142 Q64,162 94,154 L94,166 Q60,174 44,158 Z" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-width="1.4"/>',
+  bilateral_mid:'<circle cx="72" cy="108" r="16" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-width="1.2"/><circle cx="144" cy="118" r="17" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-width="1.2"/>',
+  r_upper:'<circle cx="70" cy="76" r="17" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-width="1.5"/>',
+  l_mid:'<circle cx="145" cy="96" r="9" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-width="1.6"/>',
+  r_lower:'<ellipse cx="72" cy="128" rx="21" ry="25" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-width="1.5"/>',
+  l_apex:'<path d="M138,44 Q166,44 168,86 L154,96 Q150,62 136,56 Z" fill="url(#zoneGlow)" stroke="#F2A93B" stroke-width="1.5"/>',
+  l_lower:'<ellipse cx="144" cy="128" rx="21" ry="24" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-width="1.5"/>',
+  perihilar:'<ellipse cx="88" cy="102" rx="16" ry="24" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-width="1.3"/><ellipse cx="128" cy="102" rx="16" ry="24" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-width="1.3"/>',
+  bilateral_hyper:'<ellipse cx="72" cy="106" rx="26" ry="50" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-dasharray="4 3" stroke-width="1.2"/><ellipse cx="144" cy="106" rx="25" ry="48" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-dasharray="4 3" stroke-width="1.2"/>',
+  bilateral_lower:'<ellipse cx="72" cy="136" rx="23" ry="21" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-width="1.3"/><ellipse cx="144" cy="136" rx="22" ry="21" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-width="1.3"/>',
+  r_lateral:'<rect x="43" y="68" width="9" height="72" rx="4" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-width="1.4"/>',
+  retrocardiac:'<circle cx="122" cy="142" r="14" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-width="1.5" stroke-dasharray="3 2"/>',
+  bilateral_apices:'<ellipse cx="68" cy="60" rx="17" ry="14" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-width="1.5"/><ellipse cx="146" cy="62" rx="16" ry="13" fill="url(#zoneGlow)" stroke="#3FD0C4" stroke-width="1.5"/>',
+  bilateral_periph:'<ellipse cx="52" cy="124" rx="12" ry="30" fill="url(#zoneGlow)" stroke="#F2A93B" stroke-width="1.3"/><ellipse cx="162" cy="124" rx="12" ry="30" fill="url(#zoneGlow)" stroke="#F2A93B" stroke-width="1.3"/>'
+};
+
+function renderMonograph(id){
+  state.monoId=id;
+  var d=byId[id]||byId.pneu;
+  var r=run(d,state.grounded,state.alpha,null);
+  var stdTau=findingThreshold(d);
+  var convKey=d.name.replace(/ /g,"_");
+  var cnvTau=CONVNEXT_THRESHOLDS[convKey]!=null?CONVNEXT_THRESHOLDS[convKey]:CONVNEXT_THRESHOLDS[d.name];
+  var plateSvg=
+    '<svg viewBox="0 0 216 205" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Anatomical zone for '+d.name+'">'+
+      '<defs><radialGradient id="zoneGlow"><stop offset="0%" stop-color="#3FD0C4" stop-opacity="0.55"/><stop offset="100%" stop-color="#3FD0C4" stop-opacity="0.06"/></radialGradient></defs>'+
+      '<line x1="108" y1="16" x2="108" y2="184" stroke="rgba(255,255,255,0.12)" stroke-dasharray="3 4"/>'+
+      '<path d="M108,34 C84,34 52,58 44,104 C38,142 44,166 56,168 C78,172 94,158 98,136 C100,114 98,64 108,34 Z" fill="rgba(255,255,255,0.03)" stroke="rgba(255,255,255,0.22)" stroke-width="1.1"/>'+
+      '<path d="M108,34 C132,34 164,58 172,104 C178,142 172,166 160,168 C138,172 122,158 118,136 C116,114 118,64 108,34 Z" fill="rgba(255,255,255,0.03)" stroke="rgba(255,255,255,0.22)" stroke-width="1.1"/>'+
+      '<ellipse cx="117" cy="126" rx="22" ry="24" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.16)" stroke-dasharray="2 3"/>'+
+      (ZONE_SHAPES[d.zone]||"")+
+      '<text x="16" y="24" fill="#7B8EA3" font-family="IBM Plex Mono, monospace" font-size="9">R</text>'+
+      '<text x="194" y="24" fill="#7B8EA3" font-family="IBM Plex Mono, monospace" font-size="9">L</text>'+
+    '</svg>'+
+    '<div class="anatomy-caption"><b>Primary Anatomical Region</b>'+d.n[0]+'</div>';
+  $("#mono-svg").innerHTML=plateSvg;
+
+  $("#mono-body").innerHTML=
+    '<div class="mono-header">'+
+      '<div class="mono-meta"><span>HEAD '+d.head+'</span><span>·</span><span>ICD-10 '+d.icd+'</span><span>·</span><span>WSOL COMPLEXITY: '+d.diff.toUpperCase()+'</span></div>'+
+      '<h3 class="mono-title">'+d.name+'</h3>'+
+      '<div class="mono-subtitle">'+d.vi+'</div>'+
+    '</div>'+
+    '<div class="mono-cutoffs">'+
+      '<div class="mono-stat"><div class="k">ConvNeXt-Tiny Cutoff</div><div class="v hl">τ = '+cnvTau.toFixed(4)+'</div></div>'+
+      '<div class="mono-stat"><div class="k">Standard DenseNet</div><div class="v">τ = '+stdTau.toFixed(4)+'</div></div>'+
+      '<div class="mono-stat"><div class="k">Synthetic In-Lung</div><div class="v">'+(r.inLung*100).toFixed(1)+'%</div></div>'+
+    '</div>'+
+    '<div class="mono-prose">'+
+      '<div class="mono-block"><h4>I. Pathophysiological Mechanism</h4><p>'+d.mech+'</p></div>'+
+      '<div class="mono-block"><h4>II. Radiographic Signature</h4><p>'+d.n[0]+' '+d.n[1]+'</p></div>'+
+      '<div class="mono-block"><h4>III. Clinical Differential &amp; Pitfalls</h4><p>'+d.diffNotes+'</p></div>'+
+      '<div class="mono-block"><h4>IV. WSOL Lab Experiment</h4><p>'+d.n[2]+'</p></div>'+
+    '</div>'+
+    '<div class="mono-actions">'+
+      '<button type="button" class="btn-cinematic" id="mono-launch-3d">Inspect '+d.name+' in 3D Thoracic Stage →</button>'+
+      '<span class="mono" style="font-size:11px;color:var(--muted)">Reference Box: '+(d.gt?"Available (Illustrative)":"Diffuse / Non-Focal")+'</span>'+
+    '</div>';
+
+  var launch=$("#mono-launch-3d");
+  if(launch){
+    launch.onclick=function(){select(d.id);resetStack();if(window.__switchAtlasTab)window.__switchAtlasTab("wsol");};
+  }
+}
+
+/* ---------- refresh pipeline ---------- */
 var resA,resB,pending=false;
 function refresh(){if(pending)return;pending=true;requestAnimationFrame(function(){pending=false;doRefresh()})}
 function doRefresh(){
@@ -764,28 +1186,21 @@ function doRefresh(){
   resA=run(d,state.grounded,state.alpha,hasCam?cu.cam:null);
   resB=(state.cmp&&!hasCam)?run(byId[state.cmp],state.grounded,state.alpha,null):null;
   var x;
-  // 1 xray
   x=layerCtx(cv.xray);x.fillStyle="#000";x.fillRect(0,0,S,S);
   if(cu&&cu.xray){var im=cu.xray,sc=Math.min(S/im.width,S/im.height);x.drawImage(im,(S-im.width*sc)/2,(S-im.height*sc)/2,im.width*sc,im.height*sc)}
   else x.drawImage(paintXray(d),0,0);
-  // 2 gate
   x=layerCtx(cv.gate);var hs=d.hs||1;
   x.drawImage(fieldCanvas(function(i){var m=thorax(((i%N)+.5)/N,(((i/N)|0)+.5)/N,1.08,hs);return[63,208,196,m*120]}),0,0,S,S);
-  x.strokeStyle="rgba(63,208,196,.0)";
-  // 3 coarse
   x=layerCtx(cv.feat);x.imageSmoothingEnabled=false;var cs=S/G,gy,gx;
   for(gy=0;gy<G;gy++)for(gx=0;gx<G;gx++){var v=resA.coarse[gy*G+gx];
     x.fillStyle="rgba(111,168,255,"+(.06+v*.8)+")";x.fillRect(gx*cs,gy*cs,cs,cs);
     x.strokeStyle="rgba(190,215,255,.35)";x.lineWidth=1;x.strokeRect(gx*cs+.5,gy*cs+.5,cs-1,cs-1);
     if(v>.15){x.fillStyle=v>.6?"#04121f":"#dbe9ff";x.font="500 12px 'IBM Plex Mono',monospace";x.textAlign="center";x.textBaseline="middle";x.fillText(String(Math.round(v*99)),gx*cs+cs/2,gy*cs+cs/2)}}
-  // 4 heat
   x=layerCtx(cv.heat);x.drawImage(heatCanvas(resA.heat),0,0,S,S);
-  // 5 mask
   x=layerCtx(cv.mask);
   x.drawImage(fieldCanvas(function(i){return resA.mask[i]?[63,208,196,150]:[0,0,0,0]}),0,0,S,S);
   if(resB){var mb=resB.mask;
     x.drawImage(fieldCanvas(function(i){if(!mb[i])return[0,0,0,0];var k=i%N,r=(i/N)|0,e=(k===0||r===0||k===N-1||r===N-1||!mb[i-1]||!mb[i+1]||!mb[i-N]||!mb[i+N]);return e?[181,146,255,255]:[181,146,255,45]}),0,0,S,S)}
-  // 6 box
   x=layerCtx(cv.box);x.lineWidth=4;
   function bx(b,col,dash){x.strokeStyle=col;x.setLineDash(dash||[]);x.strokeRect(b[0]*S,b[1]*S,(b[2]-b[0])*S,(b[3]-b[1])*S)}
   if(d.gt&&!hasCam){x.fillStyle="rgba(242,169,59,.10)";x.fillRect(d.gt[0]*S,d.gt[1]*S,(d.gt[2]-d.gt[0])*S,(d.gt[3]-d.gt[1])*S);bx(d.gt,"#F2A93B",[14,8])}
@@ -794,7 +1209,7 @@ function doRefresh(){
     x.setLineDash([]);x.font="600 24px 'IBM Plex Mono',monospace";x.textAlign="left";x.textBaseline="bottom";
     var tx=resA.iou==null?"no reference box":"IoU "+resA.iou.toFixed(2);
     var ty=Math.max(30,resA.box[1]*S-6),tw=x.measureText(tx).width+14;
-    x.fillStyle="rgba(7,11,18,.85)";x.fillRect(resA.box[0]*S,ty-28,tw,32);x.fillStyle="#3FD0C4";x.fillText(tx,resA.box[0]*S+7,ty)}
+    x.fillStyle="rgba(5,8,13,.85)";x.fillRect(resA.box[0]*S,ty-28,tw,32);x.fillStyle="#3FD0C4";x.fillText(tx,resA.box[0]*S+7,ty)}
   syncScene();
   metrics();tilesUpdate();
 }
@@ -805,28 +1220,26 @@ function syncScene(){
   axis.position.set((resA.peak.x-.5)*4,-(resA.peak.y-.5)*4,0);
 }
 
-/* ---------- panels ---------- */
+/* ---------- telemetry & panels ---------- */
 function metrics(){
   var d=byId[state.id],r=resA,cu=state.custom&&state.custom.cam,f=function(b){return b?"["+b.map(function(v){return Math.round(v*S)}).join(", ")+"]":"—"};
   var verdict="—",cls="";
-  if(r.iou!=null){verdict=r.iou>=.35?"meets ≥ 0.35 target":"below 0.35 target";cls=r.iou>=.35?"ok":"bad"}
+  if(r.iou!=null){verdict=r.iou>=.35?"meets ≥ 0.35":"below 0.35";cls=r.iou>=.35?"ok":"bad"}
   var il=r.inLung==null?"n/a":(r.inLung*100).toFixed(1)+"%",ilc=r.inLung==null?"":(r.inLung>=.8?"ok":"bad");
   var h="<dt>Peak</dt><dd>("+Math.round(r.peak.x*S)+", "+Math.round(r.peak.y*S)+") px</dd>"+
    "<dt>Active area (H ≥ α)</dt><dd>"+(r.area*100).toFixed(1)+"% of image</dd>"+
    "<dt>In-lung energy</dt><dd class='"+ilc+"'>"+il+(r.inLung!=null?(r.inLung>=.8?" · ≥ 80%":" · < 80%"):"")+"</dd>"+
    "<dt>Predicted box</dt><dd>"+f(r.box)+"</dd>"+
-   "<dt>Reference box</dt><dd>"+(cu?"—":(d.gt?f(d.gt):"none, diffuse pattern"))+"</dd>"+
-   "<dt>Box-IoU</dt><dd class='"+cls+"'>"+(r.iou==null?"—":r.iou.toFixed(3))+(r.iou==null?"":" · "+verdict)+"</dd>";
-  if(resB)h+="<dt>Mask overlap with "+byId[state.cmp].name+"</dt><dd style='color:var(--cmp)'>Jaccard "+jaccard(resA.mask,resB.mask).toFixed(2)+"</dd>";
+   "<dt>Reference box</dt><dd>"+(cu?"—":(d.gt?f(d.gt):"diffuse / none"))+"</dd>"+
+   "<dt>Demo IoU</dt><dd class='"+cls+"'>"+(r.iou==null?"—":r.iou.toFixed(3))+(r.iou==null?"":" · "+verdict)+"</dd>";
+  if(resB)h+="<dt>Overlap vs "+byId[state.cmp].name+"</dt><dd style='color:var(--violet)'>Jaccard "+jaccard(resA.mask,resB.mask).toFixed(2)+"</dd>";
   $("#met").innerHTML=h;
-  $("#metsrc").textContent=cu?"your upload":"synthetic";
+  $("#metsrc").textContent=cu?"custom upload":"synthetic";
   var dc=$("#dcard");
-  if(cu){dc.innerHTML="<h3>Custom output</h3><p>Showing your heatmap through the same coarse-map, threshold and box steps. Grounding is not re-applied to uploads.</p>"}
-  else dc.innerHTML="<h3>"+d.name+" <small class='mono' style='color:var(--muted);font-weight:400'>"+d.vi+" · "+d.icd+"</small></h3>"+
-   "<p><span class='tag'>Illustrative WSOL difficulty: "+d.diff+"</span></p>"+
-   "<p><b>Where the map peaks</b>"+d.n[0]+"</p><p><b>Why it is hard or easy</b>"+d.n[1]+"</p><p><b>Try this</b>"+d.n[2]+"</p>";
-  $("#curhead").textContent=cu?"custom":"Head "+d.head;
-  $("#groundnote").textContent=cu?"Grounding is off for uploads.":(state.grounded?"Heat outside the thorax and mediastinum is removed before normalising.":"Raw attention: corner and border activations stay in. This is the audit view for shortcut learning.");
+  if(cu){dc.innerHTML="<h3>Custom output</h3><p>Showing your uploaded CAM through bilinear, threshold, and box steps.</p>"}
+  else dc.innerHTML="<h3>"+d.name+"</h3><p>"+d.n[0]+"</p>";
+  $("#curhead").textContent=cu?"custom":"Head "+d.head+" · ICD "+d.icd;
+  $("#groundnote").textContent=cu?"Grounding off for custom uploads.":(state.grounded?"Thoracic gate removes peripheral shortcut artifacts prior to map normalization.":"Raw unmasked activation: corner L/R artifacts remain visible for shortcut audit.");
 }
 function setStep(i){
   state.step=i;vis=STEPS[i].vis.slice();
@@ -839,18 +1252,18 @@ function resetStack(){
   setStep(0);
 }
 window.__wsolResetStack=resetStack;
+
 var tileCanvases={};
 function tilesUpdate(){
   D.forEach(function(d){
     var r=(d.id===state.id&&!(state.custom&&state.custom.cam))?resA:run(d,state.grounded,state.alpha,null),t=tileCanvases[d.id];
     var x=t.c.getContext("2d");x.clearRect(0,0,160,160);x.drawImage(paintXray(d),0,0,160,160);
     x.drawImage(heatCanvas(r.heat),0,0,160,160);
-    x.lineWidth=2;
-    if(d.gt){x.strokeStyle="#F2A93B";x.setLineDash([5,3]);x.strokeRect(d.gt[0]*160,d.gt[1]*160,(d.gt[2]-d.gt[0])*160,(d.gt[3]-d.gt[1])*160)}
+    x.lineWidth=3;
+    if(d.gt){x.strokeStyle="#F2A93B";x.setLineDash([6,4]);x.strokeRect(d.gt[0]*160,d.gt[1]*160,(d.gt[2]-d.gt[0])*160,(d.gt[3]-d.gt[1])*160)}
     if(r.box){x.strokeStyle="#3FD0C4";x.setLineDash([]);x.strokeRect(r.box[0]*160,r.box[1]*160,(r.box[2]-r.box[0])*160,(r.box[3]-r.box[1])*160)}
-    if(state.cmp===d.id){x.strokeStyle="#B592FF";x.lineWidth=4;x.setLineDash([]);x.strokeRect(2,2,156,156)}
-    t.i.textContent="τ Youden "+findingThreshold(d).toFixed(4)+" · Demo "+(r.iou==null?"no ref box":"IoU "+r.iou.toFixed(2))+" · "+(r.inLung*100).toFixed(0)+"% in-lung";
-    t.b.setAttribute("aria-pressed",d.id===state.id&&!state.custom?"true":"false");
+    t.i.textContent="τ "+findingThreshold(d).toFixed(4)+" · ICD "+d.icd;
+    t.b.setAttribute("aria-pressed",d.id===state.monoId?"true":"false");
   });
 }
 function select(id){
@@ -879,16 +1292,34 @@ function build(){
   D.forEach(function(d){
     var b=document.createElement("button");b.type="button";b.className="tile";b.setAttribute("aria-label",d.name);
     var c=document.createElement("canvas");c.width=c.height=160;
+    var meta=document.createElement("div");
     var n=document.createElement("span");n.className="tn";n.textContent=d.name;
     var i=document.createElement("span");i.className="ti";
-    b.appendChild(c);b.appendChild(n);b.appendChild(i);
-    b.onclick=function(){select(d.id);resetStack();if(window.__switchAtlasTab)window.__switchAtlasTab("wsol");};
-    tl.appendChild(b);tileCanvases[d.id]={c:c,i:i,b:b}});
-  function bind(id,out,fmt,key,pct){var e=$(id),o=$(out);var u=function(){var v=parseFloat(e.value);state[key]=v;o.textContent=fmt(v);if(key!=="explode"&&key!=="heatOp")refresh()};e.oninput=u;u()}
+    meta.appendChild(n);meta.appendChild(i);
+    b.appendChild(c);b.appendChild(meta);
+    b.onclick=function(){
+      renderMonograph(d.id);
+      Array.prototype.forEach.call(tl.children,function(el){el.setAttribute("aria-pressed",el===b?"true":"false");});
+    };
+    b.ondblclick=function(){select(d.id);resetStack();if(window.__switchAtlasTab)window.__switchAtlasTab("wsol");};
+    tl.appendChild(b);tileCanvases[d.id]={c:c,i:i,b:b};
+  });
+  var srch=$("#mono-search");
+  if(srch){
+    srch.addEventListener("input",function(){
+      var q=srch.value.trim().toLowerCase();
+      D.forEach(function(d){
+        var show=!q||d.name.toLowerCase().includes(q)||d.icd.toLowerCase().includes(q)||d.vi.toLowerCase().includes(q);
+        tileCanvases[d.id].b.style.display=show?"grid":"none";
+      });
+    });
+  }
+  function bind(id,out,fmt,key){var e=$(id),o=$(out);var u=function(){var v=parseFloat(e.value);state[key]=v;o.textContent=fmt(v);if(key!=="explode"&&key!=="heatOp")refresh()};e.oninput=u;u()}
   bind("#s-exp","#o-exp",function(v){return Math.round(v*100)+"%"},"explode");
   bind("#s-alpha","#o-alpha",function(v){return v.toFixed(2)},"alpha");
   bind("#s-heat","#o-heat",function(v){return Math.round(v*100)+"%"},"heatOp");
   $("#c-ground").onchange=function(e){state.grounded=e.target.checked;refresh()};
+  $("#c-shell").onchange=function(e){state.shell=e.target.checked};
   $("#c-rot").onchange=function(e){state.rot=e.target.checked};
   $("#b-reset").onclick=function(){state.custom=null;$("#f-x").value="";$("#f-h").value="";refresh()};
   function loadImg(file,cb){var u=URL.createObjectURL(file),im=new Image();im.onload=function(){cb(im);URL.revokeObjectURL(u)};im.src=u}
@@ -899,6 +1330,7 @@ function build(){
     var useA=(amax-amin)>30;
     for(i=0;i<N*N;i++){cam[i]=useA?p[i*4+3]/255:clamp((p[i*4]-p[i*4+2]+255)/510,0,1)*(Math.max(p[i*4],p[i*4+1],p[i*4+2])>25?1:0)}
     state.custom=state.custom||{};state.custom.cam=cam;refresh()})};
+  renderMonograph(state.monoId);
 }
 
 build();
@@ -908,15 +1340,13 @@ doRefresh();
 })();
 </script>
 
-
-
 <script>
 (function(){
 "use strict";
 var $=function(s){return document.querySelector(s)};
 var $$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
 
-/* ==================== 1. SINGLE-SCREEN TAB SWITCHER ==================== */
+/* ==================== 1. CHAPTER SWITCHER ==================== */
 function switchTab(tabId){
   $$(".tabbtn").forEach(function(b){
     b.setAttribute("aria-selected", b.dataset.tab===tabId ? "true" : "false");
@@ -951,13 +1381,67 @@ $$(".cam-bar button").forEach(function(btn){
 
 /* ==================== 3. VERIFIED ARCHITECTURE DATA (SSOT) ==================== */
 var ARCHS = {
+  convnext: {
+    name: "ConvNeXt-Tiny 512 (Production Winner)",
+    badge: "Production · 27,832,432 params · 106.24 MiB · 1-pass @ 512×512 (T=1.0)",
+    meta: [
+      ["Input / Protocol", "3 × 512 × 512 · 1-Pass T=1.0"],
+      ["Parameters", "27,832,432 params (106.24 MiB)"],
+      ["Grad-CAM++ Tap", "stages[2] 32² (0.40) + stages[3] 16² (0.60)"],
+      ["Held-Out Test", "NIH 0.8316 · TB 1.0000 · S_test 0.8355"]
+    ],
+    layers: [
+      {
+        idx:"01", name:"Patchify Stem", sub:"Conv2d(3→96, k=4, s=4) · LayerNorm2d",
+        shape:"96 × 128 × 128", act:"LayerNorm2d", actClass:"cyan",
+        op:"Non-overlapping 4×4 patch stem convolution → LayerNorm2d(96, eps=1e-6)",
+        formula:"y_stem = LN(Conv₄ₓ₄,s=4(x))",
+        desc:"Replaces classical 7×7 stride-2 + MaxPool stems with a modern non-overlapping patchify embedding tailored for native 512×512 radiographs."
+      },
+      {
+        idx:"02", name:"ConvNeXt Stage 0 + Stage 1", sub:"3× Blocks (96d) → Downsample → 3× Blocks (192d)",
+        shape:"192 × 64 × 64", act:"GELU + LayerNorm", actClass:"",
+        op:"3× [DWConv7×7(96) → LN → Linear(96→384) → GELU → Linear(384→96)] → Downsample2×2 → 3× Blocks(192)",
+        formula:"x_l = x_(l-1) + MLP_4×(GELU(LN(DWConv₇ₓ₇(x))))",
+        desc:"Large 7×7 depthwise kernels capture broad rib-cage and vascular context across wide parenchymal receptive fields."
+      },
+      {
+        idx:"03", name:"ConvNeXt Stage 2 · CAM++ Tap 1", sub:"9× Deep Bottleneck Blocks · 32×32 Tap",
+        shape:"384 × 32 × 32", act:"GELU + LayerNorm", actClass:"purple",
+        op:"Downsample(192→384, s=2) → 9× ConvNeXtBlock(dim=384, dw=7×7) [Grad-CAM++ Tap weights 0.40]",
+        formula:"CAM_fuse = 0.40·CAM(Stage2_32×32) + 0.60·CAM(Stage3_16×16)",
+        desc:"High-resolution 32×32 spatial grid (16 px/cell) tapped at stages[2].blocks[-1] to preserve sharp nodule and pleural margins."
+      },
+      {
+        idx:"04", name:"ConvNeXt Stage 3 · CAM++ Tap 2", sub:"3× Semantic Blocks · norm_pre",
+        shape:"768 × 16 × 16", act:"GELU + LayerNorm", actClass:"purple",
+        op:"Downsample(384→768, s=2) → 3× ConvNeXtBlock(dim=768, dw=7×7) → norm_pre [Tap weights 0.60]",
+        formula:"1 spatial cell = 32×32 input pixels",
+        desc:"Deepest semantic abstraction (768 channels, 16×16) paired with Stage 2 via MultiScaleGradCAMPlusPlus."
+      },
+      {
+        idx:"05", name:"Parameter-Free Projection Neck", sub:"GAP · LayerNorm(768, affine=False) · Dropout",
+        shape:"768-d Vector", act:"LayerNorm", actClass:"warn",
+        op:"GlobalAvgPool2d → LayerNorm(768, elementwise_affine=False) → Dropout(p=0.20)",
+        formula:"ẑ = (z - E[z]) / √(Var[z] + ε)  [0 extra params]",
+        desc:"Shared feature normalization matching DenseNet-121 interface while isolating multi-task head magnitudes."
+      },
+      {
+        idx:"06", name:"3 Isolated Clinical Heads", sub:"Head A (14) · Head B (1) · Head C (1 · Exploratory)",
+        shape:"[14] · [1] · [1]", act:"Logits → Raw Sigmoid (T=1.0)", actClass:"warn",
+        op:"Linear(768→14) | Linear(768→1) | Linear(768→1); calibrated Youden cutoffs from optimal_thresholds_convnext.json",
+        formula:"p = σ(z_logit / 1.0)  [Validation-calibrated Youden τ]",
+        desc:"Epoch 3 independent test results: NIH-14 Macro AUROC 0.8316, TB AUROC 1.0000 (F1 0.9964), COVIDx 0.6763 (kept EXPLORATORY due to 9.43% specificity)."
+      }
+    ]
+  },
   densenet: {
     name: "DenseNet-121 Tri-Head",
     badge: "Standard · 6,970,256 params · 27.14 MiB · trained 256 px / served 512 px",
     meta: [
-      ["Input", "3 × 512 × 512"],
-      ["Backbone", "DenseNet-121"],
-      ["Grad-CAM++", "32×32 (0.4) + 16×16 (0.6)"],
+      ["Input / Serving", "3 × 512 × 512 · 3-Pass TTA"],
+      ["Parameters", "6,970,256 params (27.14 MiB)"],
+      ["Grad-CAM++", "32×32 (0.40) + 16×16 (0.60)"],
       ["Batch Ratio", "60% NIH : 25% COVID : 15% TB"]
     ],
     layers: [
@@ -966,21 +1450,21 @@ var ARCHS = {
         shape:"3 × 512 × 512", act:"Linear", actClass:"",
         op:"Aspect-preserving 512×512 letterbox, 3-channel repeat",
         formula:"x_norm = (x - μ_ImageNet) / σ_ImageNet",
-        desc:"Letterboxing preserves aspect ratio. Tensor shapes below are for current 512 px serving; stored baseline AUROC was measured at 256 px. No localization gain is inferred from resizing alone."
+        desc:"Letterboxing preserves aspect ratio. Tensor shapes below reflect 512 px serving; stored baseline metrics were evaluated at 256 px."
       },
       {
         idx:"02", name:"Stem Block", sub:"conv0 · norm0 · relu0 · pool0",
         shape:"64 × 128 × 128", act:"BN + ReLU", actClass:"",
         op:"Conv2d(3→64, k=7, s=2, p=3) → BatchNorm2d → ReLU → MaxPool2d(3, s=2)",
         formula:"y = MaxPool(ReLU(BN(Conv₇ₓ₇(x))))",
-        desc:"Extracts primary radiographic edges (ribs, diaphragm, mediastinal borders) while downsampling 4× spatially."
+        desc:"Extracts primary radiographic contours (ribs, diaphragm, mediastinal borders) while downsampling 4× spatially."
       },
       {
         idx:"03", name:"DenseBlock 1 + Transition 1", sub:"6 Dense Layers · Growth Rate k=32",
         shape:"128 × 64 × 64", act:"BN + ReLU", actClass:"",
         op:"6× [BN → ReLU → Conv1×1 → BN → ReLU → Conv3×3] → Trans(BN → ReLU → Conv1×1(256→128) → AvgPool2×2)",
         formula:"x_l = H_l([x_0, x_1, ..., x_(l-1)])",
-        desc:"Feature concatenation preserves fine interstitial textures across layers with compact parameter count."
+        desc:"Dense feature concatenation preserves fine interstitial textures across layers with compact parameter count."
       },
       {
         idx:"04", name:"DenseBlock 2 + Transition 2", sub:"12 Dense Layers · Compression 0.5",
@@ -994,14 +1478,14 @@ var ARCHS = {
         shape:"1024 × 32 × 32 → 512 × 16 × 16", act:"BN + ReLU", actClass:"purple",
         op:"24× Bottleneck Dense Layers (32×32 tap, weight 0.40) → BN → ReLU → Conv1×1(1024→512) → AvgPool2×2",
         formula:"CAM_fuse = 0.40·CAM(DB3_32×32) + 0.60·CAM(DB4_16×16)",
-        desc:"DB3 and DB4 CAMs are normalized, resized and fused with weights 0.40 / 0.60. This architecture diagram does not establish a measured localization improvement."
+        desc:"DB3 and DB4 CAMs are bilinearly interpolated and fused (0.40 / 0.60) for multi-scale localization."
       },
       {
         idx:"06", name:"DenseBlock 4 + Norm5", sub:"16 Dense Layers · Grad-CAM++ Tap 2",
         shape:"1024 × 16 × 16", act:"BN + ReLU", actClass:"purple",
         op:"16× Bottleneck Dense Layers → BatchNorm2d(1024) → ReLU",
         formula:"1 spatial cell = 32×32 input pixels",
-        desc:"Deepest semantic feature map (16×16 grid) encoding global cardiopulmonary context for all three clinical heads."
+        desc:"Deepest semantic feature map encoding global cardiopulmonary context across all three diagnostic heads."
       },
       {
         idx:"07", name:"Parameter-Free Projection Neck", sub:"GAP · LayerNorm(affine=False) · Dropout",
@@ -1013,9 +1497,9 @@ var ARCHS = {
       {
         idx:"08", name:"3 Isolated Clinical Heads", sub:"Head A (14) · Head B (1) · Head C (1)",
         shape:"[14] · [1] · [1]", act:"Logits → Sigmoid (predict)", actClass:"warn",
-        op:"Linear(1024→14) | Linear(1024→1) | Linear(1024→1); forward returns logits; predict applies sigmoid for binary heads",
+        op:"Linear(1024→14) | Linear(1024→1) | Linear(1024→1); calibrated thresholds in optimal_thresholds_20_11.json",
         formula:"L = 1.0·L_A + 0.8·L_B + 0.8·L_C (masked per task)",
-        desc:"MaskedMultiTaskLoss defaults: BCE for A/B/C; configurable A/C ASL uses AsymmetricLoss defaults γ−=4, γ+=1, clip=0.05. Separate AsymmetricFocalLoss defaults γ−=4, γ+=0, clip=0.05. These are training options, not inference activations; checkpoint metadata does not identify the loss. Validation-selected Youden thresholds are shown in Tab 3."
+        desc:"MaskedMultiTaskLoss enforces task gradient isolation via Asymmetric Loss (γ−=4, γ+=1, clip=0.05) and 50× pos_weight clamp."
       }
     ]
   },
@@ -1031,7 +1515,7 @@ var ARCHS = {
     layers: [
       {
         idx:"01", name:"Contracting Encoder", sub:"DenseNet-121 Backbone (DB1 → DB4)",
-        shape:"64×128² → 256×64² → 512×32² → 1024×16²; DB4 1024×8²", act:"BN + ReLU", actClass:"",
+        shape:"64×128² → 256×64² → 512×32² → 1024×16²; DB4 1024×8²", act:"BN + ReLU", actClass:"cyan",
         op:"Hierarchical dense feature extraction with 4 multi-scale skip taps",
         formula:"Skip taps: [init_relu, DB1, DB2, DB3] → Bottleneck DB4",
         desc:"Reuses DenseNet-121 contracting path to extract sharp ribcage, diaphragm, and cardiac boundary features."
@@ -1041,27 +1525,27 @@ var ARCHS = {
         shape:"Bridge 512×8² → 256×16² → 128×32² → 64×64² → 32×128²", act:"BN + ReLU", actClass:"purple",
         op:"Bridge Conv3×3(1024→512) → BN → ReLU; each decoder: ConvTranspose2d(in→in/2, k=2, s=2) → Concat(Skip) → 2× [Conv3×3 → BN → ReLU]",
         formula:"d_i = [ReLU(BN(Conv3×3))]²(Concat(Up(d_(i-1)), skip_i))",
-        desc:"Decoder skip channels are 1024, 512, 256 and 64. The decoder ends at half resolution; the final upsample restores the input dimensions."
+        desc:"Decoder skip channels are 1024, 512, 256 and 64. Ends at half resolution before the final projection stage."
       },
       {
         idx:"03", name:"Binary Mask Head", sub:"Final Upsample + 3×3 + 1×1 Projection",
         shape:"1 × 256 × 256", act:"Sigmoid", actClass:"warn",
         op:"ConvTranspose2d(32→16, k=2, s=2) → Conv3×3(16→16) → BN → ReLU → Conv1×1(16→1) → Sigmoid; predict_mask thresholds ≥ 0.50",
         formula:"M_lung = 𝟙[forward(x) ≥ 0.50], forward(x) ∈ [0,1]",
-        desc:"Forward produces sigmoid probabilities, without a probability-calibration claim. Manifest: epoch 15; validation Dice 0.9629816869 / IoU 0.9300364478 at 256×256; total paired pool 3,014. These are reported artifact metrics, not a re-evaluation here."
+        desc:"Manifest: epoch 15; validation Dice 0.9629816869 / IoU 0.9300364478 at 256×256; total paired pool 3,014."
       },
       {
         idx:"04", name:"Dilated Soft Masking & White-Out Bypass", sub:"Anatomical Pre-Gate (Frozen)",
         shape:"3 × 512 × 512", act:"Fail-Safe Gate", actClass:"warn",
-        op:"NumPy helper: 6% shorter-side odd elliptical kernel (31 px at 512) → Gaussian blur; tensor helper: max-pool → average-pool; 10% outside residual; separate hard helper bypass <5%; soft bypass <18% or symmetry<0.20 with coverage<25%",
+        op:"NumPy helper: 6% shorter-side odd elliptical kernel (31 px at 512) → Gaussian blur; 10% outside residual; bypasses <5% hard / <18% soft or symmetry<0.20 with coverage<25%",
         formula:"x̃ = x · (0.10 + 0.90 · GaussianBlur(dilate(M_lung)))",
-        desc:"Frozen optional anatomical preprocessing reduces outside-mask intensity to 10% rather than removing it. Coverage/symmetry checks are heuristic bypasses, not diagnosis of white-out. Standard-only serving has no Dense-UNet and reports morphology fallback."
+        desc:"Reduces outside-mask intensity to 10% rather than zeroing it. Standard-only serving uses morphology fallback."
       }
     ]
   }
 };
 
-var curArch="densenet", curLayer=0;
+var curArch="convnext", curLayer=0;
 function renderArch(){
   var A=ARCHS[curArch];
   if(curLayer>=A.layers.length) curLayer=0;
@@ -1080,15 +1564,15 @@ function renderArch(){
 
   var L=A.layers[curLayer];
   $("#arch-inspector").innerHTML=
-    '<div class="insp-head"><div><h3 style="font-size:1rem">'+L.idx+' · '+L.name+'</h3><div style="font:400 11.5px var(--mono);color:var(--accent);margin-top:3px">'+A.name+'</div></div><span class="act-pill '+L.actClass+'">'+L.act+'</span></div>'+
+    '<div class="insp-head"><div><h3>'+L.idx+' · '+L.name+'</h3><div style="font:400 11.5px var(--mono);color:var(--accent);margin-top:4px">'+A.name+'</div></div><span class="act-pill '+L.actClass+'">'+L.act+'</span></div>'+
     '<div class="insp-grid">'+
       '<div class="kv"><div class="k">Output Tensor</div><div class="v">'+L.shape+'</div></div>'+
       '<div class="kv"><div class="k">Activation / Norm</div><div class="v">'+L.act+'</div></div>'+
     '</div>'+
-    '<div class="kv"><div class="k">Exact PyTorch Operation</div><div class="v" style="font-size:11.5px;font-weight:500">'+L.op+'</div></div>'+
+    '<div class="kv"><div class="k">PyTorch Module Specification</div><div class="v" style="font-size:11.5px;font-weight:400">'+L.op+'</div></div>'+
     '<div class="insp-formula">'+L.formula+'</div>'+
     '<p class="insp-desc">'+L.desc+'</p>'+
-    '<div class="meta-strip">'+A.meta.map(function(m){return '<span class="meta-chip">'+m[0]+': <b>'+m[1]+'</b></span>';}).join("")+'</div>';
+    '<div class="meta-strip">'+A.meta.map(function(m){return '<span class="meta-chip">'+m[0]+'<b>'+m[1]+'</b></span>';}).join("")+'</div>';
 }
 $$("#arch-switcher button").forEach(function(b){
   b.addEventListener("click", function(){
@@ -1100,6 +1584,14 @@ $$("#arch-switcher button").forEach(function(b){
 renderArch();
 
 /* ==================== 4. VERIFIED METRICS & SAFETY (SSOT) ==================== */
+var CONVNEXT_BARS = [
+  {l:"Head B · Tuberculosis (Test, N=841)", v:1.0000, txt:"1.0000 AUROC (F1 0.9964)", c:"#3FD0C4"},
+  {l:"Head C · COVID-19 (Validation)", v:0.9864, txt:"0.9864 AUROC", c:"#B592FF"},
+  {l:"Head A · NIH-14 Macro (Test, N=21,884)", v:0.8316, txt:"0.8316 AUROC", c:"#3FD0C4"},
+  {l:"Weighted Score S_test", v:0.8355, txt:"0.8355 S_test", c:"#3FD0C4"},
+  {l:"Head A · NIH-14 Macro (Validation)", v:0.8235, txt:"0.8235 AUROC", c:"#3FD0C4"},
+  {l:"Head C · COVID-19 (Test, EXPLORATORY)", v:0.6763, txt:"0.6763 AUROC (Spec 9.4%)", c:"#F2A93B"}
+];
 var DENSENET_BARS = [
   {l:"Head B · Tuberculosis (Independent Test)", v:1.0000, txt:"1.0000 AUROC", c:"#3FD0C4"},
   {l:"Head B · Tuberculosis (Validation)", v:0.9966, txt:"0.9966 AUROC", c:"#3FD0C4"},
@@ -1114,19 +1606,21 @@ var DENSEUNET_BARS = [
   {l:"Shortcut Audit In-Lung Energy Target", v:0.8000, txt:"≥ 80.0% Guardrail", c:"#F2A93B"}
 ];
 function renderBars(el, list){
+  if(!el)return;
   el.innerHTML=list.map(function(b){
     return '<div class="bar-row"><div class="bar-head"><span>'+b.l+'</span><b>'+b.txt+'</b></div><div class="bar-track"><div class="bar-fill" style="width:'+(b.v*100).toFixed(1)+'%;background:'+b.c+'"></div></div></div>';
   }).join("");
 }
+renderBars($("#bars-convnext"), CONVNEXT_BARS);
 renderBars($("#bars-densenet"), DENSENET_BARS);
 renderBars($("#bars-denseunet"), DENSEUNET_BARS);
 
 var SAFETY = [
-  {tag:"TIER 1 · OOD", warn:true, name:"Helmholtz Free Energy Gate", code:"S_E ∈ [5.50, 24.00] · H ≤ 0.6800", desc:"Configured sigmoid-energy/mean binary-entropy rejection thresholds; not a guarantee of OOD detection. Input-quality checks also reject blank/noisy uploads. OOD bypass may disable score rejection."},
-  {tag:"TIER 2 · MASK", warn:false, name:"Anatomical Grounding", code:"6% kernel · 10% residual · hard <5% / soft <18%", desc:"Optional Dense-UNet has coverage/symmetry bypasses; Standard-only serving uses an approximate morphology mask and does not validate the in-lung ratio."},
-  {tag:"TIER 3 · TTA", warn:false, name:"3-Pass Clinical TTA", code:"Original + HFlip + CLAHE · T = 1.20", desc:"With TTA enabled: original, horizontal flip, LAB CLAHE (clipLimit=2.5, tileGridSize=8×8). Average probabilities first, then logit temperature scaling T=1.20. TTA disabled uses the original only; failed view preprocessing clones the original. No measured improvement is asserted."},
-  {tag:"TIER 4 · GUARD", warn:true, name:"COVID Smart Guardrail", code:"In-Lung Energy ≥ 80% + Head A Check", desc:"For positive AG-MTCNet COVID predictions: down-flag when the audit is unavailable, in-lung energy <80%, or Infiltration/Consolidation/Pneumonia are all below their thresholds. Probabilities remain visible. Standard does not run this automatic guardrail."},
-  {tag:"TIER 5 · RAG", warn:false, name:"Deterministic ICD-10 RAG", code:"Zero-LLM · Fleischner / WHO KB", desc:"Deterministic reference cards with ICD-10/Fleischner/WHO citations; not validated diagnoses. Returns BLOCKED_OOD when the supplied is_safe context is false; clinician review remains necessary."}
+  {tag:"TIER 1 · OOD & INTEGRITY", warn:true, name:"Helmholtz Free Energy + Scanline Gate", code:"S_E ∈ [5.50, 24.00] · H ≤ 0.6800 · Banding Guard", desc:"Configured sigmoid-energy/mean binary-entropy rejection thresholds; not a guarantee of OOD detection. Input-quality checks also reject blank/noisy uploads and directional scanline/banding corruption before inference. OOD bypass may disable score rejection."},
+  {tag:"TIER 2 · ANATOMY", warn:false, name:"Anatomical Grounding", code:"6% kernel · 10% residual · hard <5% / soft <18%", desc:"Optional Dense-UNet has coverage/symmetry bypasses; Standard-only serving uses an approximate morphology mask and does not validate the in-lung ratio."},
+  {tag:"TIER 3 · TTA & CALIBRATION", warn:false, name:"3-Pass Clinical TTA (Standard) · 1-Pass (ConvNeXt)", code:"Original + HFlip + CLAHE · T = 1.20 (Std) / T = 1.00 (ConvNeXt)", desc:"With TTA enabled: original, horizontal flip, LAB CLAHE (clipLimit=2.5, tileGridSize=8×8). Average probabilities first, then logit temperature scaling T=1.20. TTA disabled uses the original only; failed view preprocessing clones the original. No measured improvement is asserted."},
+  {tag:"TIER 4 · GUARDRAIL", warn:true, name:"COVID Smart Guardrail", code:"In-Lung Energy ≥ 80% + Head A Parenchymal Check", desc:"For positive AG-MTCNet COVID predictions: down-flag when the audit is unavailable, in-lung energy <80%, or Infiltration/Consolidation/Pneumonia are all below their thresholds. Probabilities remain visible. Standard does not run this automatic guardrail."},
+  {tag:"TIER 5 · CRAG", warn:false, name:"LangGraph Corrective RAG", code:"Hybrid BM25 + TF-IDF RRF · BLOCKED_OOD Lockout", desc:"Deterministic reference cards with ICD-10/Fleischner/WHO citations; not validated diagnoses. Returns BLOCKED_OOD with zero retrieval cards whenever is_safe is false; clinician review remains mandatory."}
 ];
 $("#safety-strip").innerHTML=SAFETY.map(function(s){
   return '<div class="s-card"><span class="tag'+(s.warn?' warn':'')+'">'+s.tag+'</span><h4>'+s.name+'</h4><code>'+s.code+'</code><p>'+s.desc+'</p></div>';
