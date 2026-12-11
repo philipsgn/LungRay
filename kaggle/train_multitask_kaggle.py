@@ -29,7 +29,6 @@ from typing import Callable, Dict, Optional, Tuple
 
 import numpy as np
 import torch
-import torch.nn.functional as F
 
 current_dir = os.path.dirname(os.path.abspath(__file__))
 project_root = os.path.abspath(os.path.join(current_dir, ".."))
@@ -40,8 +39,7 @@ for path in (project_root, current_dir):
 import train_kaggle  # noqa: E402  (shared dataloader/plotting pipeline)
 
 from src.data.ingestion import resolve_dataset_paths  # noqa: E402
-from src.data.transforms import IMAGENET_MEAN, IMAGENET_STD  # noqa: E402
-from src.models.dense_unet import DenseUNet, apply_dilated_soft_mask_tensor  # noqa: E402
+from src.models.dense_unet import DenseUNet, FrozenAnatomicalGatePreprocessor  # noqa: E402
 from src.models.losses import MaskedMultiTaskLoss  # noqa: E402
 from src.models.multi_task_net import MultiTaskChestXrayNet  # noqa: E402
 from src.models.trainer import MultiTaskTrainer, RuntimeBudgetExceeded, atomic_output  # noqa: E402
@@ -90,49 +88,6 @@ def build_criterion(args: argparse.Namespace) -> MaskedMultiTaskLoss:
         kwargs["focal_pos_weight_a"] = build_pos_weights(args.pos_weight_clamp)
 
     return MaskedMultiTaskLoss(**kwargs)
-
-
-class FrozenAnatomicalGatePreprocessor:
-    """Applies a frozen Dense-UNet soft lung mask in [0, 1] pixel space before ImageNet normalization."""
-
-    def __init__(self, gate_model: DenseUNet, gate_input_size: int = 256):
-        self.gate_model = gate_model.eval()
-        for parameter in self.gate_model.parameters():
-            parameter.requires_grad_(False)
-        self.gate_input_size = int(gate_input_size)
-        self._mean = torch.tensor(IMAGENET_MEAN, dtype=torch.float32).view(1, 3, 1, 1)
-        self._std = torch.tensor(IMAGENET_STD, dtype=torch.float32).view(1, 3, 1, 1)
-
-    @torch.no_grad()
-    def __call__(self, normalized_images: torch.Tensor) -> torch.Tensor:
-        self.gate_model.eval()
-        device = normalized_images.device
-        gate_param = next(self.gate_model.parameters(), None)
-        if gate_param is not None and gate_param.device != device:
-            self.gate_model.to(device)
-
-        mean = self._mean.to(device=device, dtype=normalized_images.dtype)
-        std = self._std.to(device=device, dtype=normalized_images.dtype)
-
-        # Match serving's pixel-space ordering; tensor and OpenCV mask kernels differ.
-        pixel_images = (normalized_images * std + mean).clamp_(0.0, 1.0)
-
-        gate_input = F.interpolate(
-            normalized_images,
-            size=(self.gate_input_size, self.gate_input_size),
-            mode="bilinear",
-            align_corners=False,
-        )
-        with torch.autocast(device_type=device.type, enabled=device.type == "cuda"):
-            masks_256 = self.gate_model.predict_mask_batch(gate_input, threshold=0.50, as_tensor=True)
-
-        masks_native = F.interpolate(
-            masks_256.to(dtype=pixel_images.dtype),
-            size=pixel_images.shape[-2:],
-            mode="nearest",
-        )
-        gated_pixels = apply_dilated_soft_mask_tensor(pixel_images, masks_native)
-        return (gated_pixels - mean) / std
 
 
 def _extract_state_dict(payload: object) -> Dict[str, torch.Tensor]:

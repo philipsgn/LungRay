@@ -38,7 +38,7 @@ from src.explainability import (
     extract_adaptive_contour,
     render_contour_overlay,
 )
-from src.models.dense_unet import DenseUNet
+from src.models.dense_unet import DenseUNet, FrozenAnatomicalGatePreprocessor
 from src.models.multi_task_net import MultiTaskChestXrayNet
 from src.safety.ood_scores import compute_sigmoid_energy, compute_shannon_entropy
 from src.safety.reject_policy import SafetyPolicy
@@ -89,13 +89,17 @@ class LungRayService:
         self.ag_thresholds = self._load_thresholds("configs/ag_mtcnet_thresholds.json") if self.serving_profile != "standard" else {}
         self.convnext_thresholds, self.convnext_calibrated = self._load_optional_thresholds("")
         self._convnext_attempted_signature = None
+        self.dense_unet: DenseUNet | None = None
+        self._dense_unet_sha256: str | None = None
+        self.convnext_gate_preprocessor: FrozenAnatomicalGatePreprocessor | None = None
         self.models: dict[str, MultiTaskChestXrayNet] = {}
         self.model_info: dict[str, dict[str, Any]] = {}
         self._load_hybrid_models()
         self.model = self.models.get("standard") or next(iter(self.models.values()))
         self.transform = get_val_transforms(img_size=self.img_size)
         self.ag_transform = get_val_transforms(img_size=512)
-        self.dense_unet = self._load_dense_unet()
+        if self.dense_unet is None:
+            self.dense_unet = self._load_dense_unet()
         if self.dense_unet is not None:
             self.segmenter = LungSegmenter(dense_unet=self.dense_unet)
         else:
@@ -305,7 +309,7 @@ class LungRayService:
             if isinstance(raw_state, dict):
                 meta = {
                     key: raw_state.get(key)
-                    for key in ("epoch", "best_val_score", "val_metrics")
+                    for key in ("epoch", "best_val_score", "val_metrics", "input_pipeline_identity")
                     if key in raw_state
                 }
             if isinstance(raw_state, dict) and "model_state_dict" in raw_state:
@@ -355,6 +359,45 @@ class LungRayService:
         model.eval()
         return model
 
+    def _ensure_dense_unet_for_convnext(
+        self, expected_sha256: str, gate_input_size: int = 256
+    ) -> FrozenAnatomicalGatePreprocessor:
+        checkpoint = os.getenv("DENSE_UNET_CHECKPOINT", "checkpoints/dense_unet_best.pth").strip() or "checkpoints/dense_unet_best.pth"
+        if not os.path.isfile(checkpoint):
+            raise FileNotFoundError(
+                f"Required Dense-UNet gate checkpoint for AG-ConvNeXt-Tiny is missing: {checkpoint}"
+            )
+        digest = hashlib.sha256()
+        with open(checkpoint, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        actual_sha = digest.hexdigest().lower()
+        if not expected_sha256 or actual_sha != str(expected_sha256).strip().lower():
+            raise ValueError(
+                f"Dense-UNet checkpoint SHA-256 mismatch ({actual_sha} != {expected_sha256})"
+            )
+        if getattr(self, "dense_unet", None) is None or getattr(self, "_dense_unet_sha256", None) != actual_sha:
+            gate_model = DenseUNet(pretrained=False)
+            state = torch.load(checkpoint, map_location="cpu", weights_only=False)
+            if isinstance(state, dict):
+                gate_model.inference_size = int(state.get("img_size", gate_input_size))
+                for key in ("model_state_dict", "state_dict"):
+                    if key in state:
+                        state = state[key]
+                        break
+            gate_model.load_state_dict(state, strict=True)
+            gate_model.to(self.device)
+            gate_model.eval()
+            for parameter in gate_model.parameters():
+                parameter.requires_grad_(False)
+            self.dense_unet = gate_model
+            self._dense_unet_sha256 = actual_sha
+            if hasattr(self, "segmenter"):
+                self.segmenter = LungSegmenter(dense_unet=gate_model)
+                self.audit_engine = ShortcutAuditEngine(self.segmenter)
+            logger.info("Loaded verified Dense-UNet gate (%s) for AG-ConvNeXt-Tiny", checkpoint)
+        return FrozenAnatomicalGatePreprocessor(self.dense_unet, gate_input_size=gate_input_size)
+
     def _load_optional_convnext(self) -> bool:
         """Refresh one optional generation; retain a previous valid generation on failure."""
         enabled = os.getenv("HF_CONVNEXT_ENABLED")
@@ -362,6 +405,7 @@ class LungRayService:
             removed = self.models.pop("convnext_tiny", None) is not None
             self.model_info.pop("convnext_tiny", None)
             self.convnext_thresholds, self.convnext_calibrated = self._load_optional_thresholds("")
+            self.convnext_gate_preprocessor = None
             self._convnext_attempted_signature = None
             return removed
         convnext_ckpt = os.getenv("CONVNEXT_CHECKPOINT", "").strip() or "checkpoints/best_convnext_tiny.pth"
@@ -383,6 +427,19 @@ class LungRayService:
                 convnext_ckpt, backbone_name="convnext_tiny", strict=True
             )
             thresholds, calibrated = self._load_optional_thresholds(thresholds_path, convnext_ckpt)
+            meta = getattr(convnext_model, "_checkpoint_meta", {}) or {}
+            identity = meta.get("input_pipeline_identity")
+            thresh_identity = thresholds.get("input_pipeline_identity") if calibrated else None
+            if identity is not None and thresh_identity is not None and identity != thresh_identity:
+                raise ValueError("Calibrated threshold input_pipeline_identity does not match checkpoint")
+            gate_preprocessor: FrozenAnatomicalGatePreprocessor | None = None
+            if identity is not None:
+                if not isinstance(identity, dict) or identity.get("masking") != "pixel_space_dilated_soft_mask_tensor_v1":
+                    raise ValueError("Unsupported ConvNeXt input_pipeline_identity contract")
+                gate_preprocessor = self._ensure_dense_unet_for_convnext(
+                    expected_sha256=str(identity.get("gate_sha256", "")),
+                    gate_input_size=int(identity.get("gate_input_size", 256)),
+                )
             if generation != (signature(convnext_ckpt), signature(thresholds_path)):
                 # A publisher may atomically replace the files between load and hash.
                 # Never bind newly hashed config bytes to an older in-memory model.
@@ -392,8 +449,9 @@ class LungRayService:
             logger.exception("Rejected optional ConvNeXt checkpoint; retaining available models")
             return False
         self.convnext_thresholds, self.convnext_calibrated = thresholds, calibrated
-        meta = getattr(convnext_model, "_checkpoint_meta", {}) or {}
+        self.convnext_gate_preprocessor = gate_preprocessor
         val_metrics = meta.get("val_metrics") if isinstance(meta.get("val_metrics"), dict) else {}
+        is_gated = gate_preprocessor is not None
         metrics: dict[str, Any] = {
             "head_a_validation_auc": val_metrics.get("val_auc_a"),
             "head_b_validation_auc": val_metrics.get("val_auc_b"),
@@ -404,21 +462,32 @@ class LungRayService:
                 "calibrated_validation" if self.convnext_calibrated else "uncalibrated_fallback_0.50"
             ),
             "metric_source": "checkpoint_validation_metadata_independent_test_pending",
-            "score_protocol": "single_view_raw_sigmoid_T1_no_anatomical_gate",
+            "score_protocol": (
+                "single_view_gated_tensor_v1_raw_sigmoid_T1"
+                if is_gated
+                else "single_view_raw_sigmoid_T1_no_anatomical_gate"
+            ),
             "clinical_use": "not_validated",
             "ood_policy_status": "shared_thresholds_not_validated_for_convnext",
         }
+        if is_gated:
+            metrics["anatomical_gate"] = "dense_unet_pixel_space_tensor_v1"
         metrics = {k: v for k, v in metrics.items() if v is not None and (not isinstance(v, (int, float)) or math.isfinite(v))}
         self.convnext_path = convnext_ckpt
         self.models["convnext_tiny"] = convnext_model
+        base_label = "AG-ConvNeXt-Tiny 512" if is_gated else "ConvNeXt-Tiny 512"
         self.model_info["convnext_tiny"] = {
             "id": "convnext_tiny",
             "name": (
-                "ConvNeXt-Tiny 512"
+                base_label
                 if self.convnext_calibrated
-                else "ConvNeXt-Tiny 512 (uncalibrated preview)"
+                else f"{base_label} (uncalibrated preview)"
             ),
-            "role": "Modern 512x512 ConvNet encoder with Multi-Scale Grad-CAM++ localization",
+            "role": (
+                "Anatomically gated Dense-UNet + ConvNeXt-Tiny 512px encoder with Multi-Scale Grad-CAM++"
+                if is_gated
+                else "Modern 512x512 ConvNet encoder with Multi-Scale Grad-CAM++ localization"
+            ),
             "checkpoint": convnext_ckpt,
             "metrics": metrics,
         }
@@ -787,7 +856,7 @@ class LungRayService:
     @staticmethod
     def _is_convnext(model_name: str) -> bool:
         normalized = model_name.strip().lower().replace("-", "_")
-        return normalized in {"convnext", "convnext_tiny", "convnexttiny"}
+        return normalized in {"convnext", "convnext_tiny", "convnexttiny", "ag_convnext", "ag_convnext_tiny"}
 
     def _resolve_model_selection(
         self, model_name: str, for_explain: bool = False
@@ -889,11 +958,15 @@ class LungRayService:
                 "report": report.to_dict(),
             }
 
-        # 3-Pass Medical TTA Tensor Generation (applies anatomical gate automatically if AG-MTCNet)
-        batch_tensor = (
-            self.preprocess_tta(image_bytes, force_gate=is_ag_mtcnet)
-            if tta_enabled else self.preprocess(image_bytes, ag_mtcnet=is_ag_mtcnet, bypass_gate=is_convnext)
-        )
+        convnext_gate = getattr(self, "convnext_gate_preprocessor", None) if is_convnext else None
+        # 3-Pass Medical TTA Tensor Generation (applies anatomical gate automatically if AG-MTCNet or AG-ConvNeXt)
+        if convnext_gate is not None:
+            batch_tensor = convnext_gate(self.preprocess(image_bytes, ag_mtcnet=False, bypass_gate=True))
+        else:
+            batch_tensor = (
+                self.preprocess_tta(image_bytes, force_gate=is_ag_mtcnet)
+                if tta_enabled else self.preprocess(image_bytes, ag_mtcnet=is_ag_mtcnet, bypass_gate=is_convnext)
+            )
         standard_tensor = batch_tensor[:1]
 
         # ---------------------------------------------------------
@@ -1089,7 +1162,7 @@ class LungRayService:
             head_a.get(disease, 0.0) >= head_a_thresholds.get(disease, 0.45)
             for disease in ("Infiltration", "Consolidation", "Pneumonia")
         )
-        if is_ag_mtcnet and model_c_positive:
+        if (is_ag_mtcnet or convnext_gate is not None) and model_c_positive:
             try:
                 in_lung_ratio = self._audit_ag_covid_focus(
                     active_model, standard_tensor, source_image
@@ -1193,7 +1266,10 @@ class LungRayService:
             model_name, for_explain=True
         )
         started_at = time.perf_counter()
-        tensor = self.preprocess(image_bytes, ag_mtcnet=is_ag_mtcnet, bypass_gate=is_convnext)
+        convnext_gate = getattr(self, "convnext_gate_preprocessor", None) if is_convnext else None
+        tensor = self.preprocess(image_bytes, ag_mtcnet=is_ag_mtcnet, bypass_gate=(is_convnext or convnext_gate is not None))
+        if convnext_gate is not None:
+            tensor = convnext_gate(tensor)
         active_model = self.get_model(active_key)
 
         image = self._decode_uploaded_image(image_bytes)

@@ -2,36 +2,43 @@
   "version": "TASK-013",
   "default_fallback_threshold": 0.5,
   "head_a_nih_14": {
-    "Atelectasis": 0.3789,
-    "Cardiomegaly": 0.5059,
-    "Effusion": 0.3901,
-    "Infiltration": 0.4119,
-    "Mass": 0.4741,
-    "Nodule": 0.4451,
-    "Pneumonia": 0.3733,
-    "Pneumothorax": 0.4155,
-    "Consolidation": 0.4368,
-    "Edema": 0.3906,
-    "Emphysema": 0.3772,
-    "Fibrosis": 0.3638,
-    "Pleural_Thickening": 0.4238,
-    "Hernia": 0.3098
+    "Atelectasis": 0.3755,
+    "Cardiomegaly": 0.3772,
+    "Effusion": 0.3787,
+    "Infiltration": 0.4055,
+    "Mass": 0.3713,
+    "Nodule": 0.386,
+    "Pneumonia": 0.3403,
+    "Pneumothorax": 0.4136,
+    "Consolidation": 0.3965,
+    "Edema": 0.4023,
+    "Emphysema": 0.3289,
+    "Fibrosis": 0.3125,
+    "Pleural_Thickening": 0.3477,
+    "Hernia": 0.142
   },
   "head_b_tb": {
-    "threshold": 0.051,
+    "threshold": 0.9502,
     "youden_j": 1.0,
     "positive_class": "Tuberculosis"
   },
   "head_c_covid": {
-    "threshold": 0.5747,
-    "youden_j": 0.9125,
+    "threshold": 0.5195,
+    "youden_j": 0.918,
     "positive_class": "COVID-19"
   },
   "backbone": "convnext_tiny",
-  "checkpoint": "best_convnext_tiny.pth",
-  "checkpoint_sha256": "bd127b45bac9bd5af441c03017a66e56417907a5d206edbdbf2489e62d78ae84",
-  "source_training_checkpoint_sha256": "7af509f87f2200cf18c690bcc66c64e684584d3a401dd5d388035697e0bf73c9",
+  "run_tag": "ag_convnext_tiny",
+  "checkpoint": "best_ag_convnext_tiny.pth",
+  "checkpoint_sha256": "593f4c0ca468b17357d52a74621936589262c354bbdb73337ede143f12429a0a",
+  "source_training_checkpoint_sha256": "2ce8e37304a8e6f58c4d36ae896f25d20cd0745e6a680037d675371411a82cf7",
   "epoch": 3,
   "calibration_split": "validation_all",
+  "input_pipeline_identity": {
+    "version": 1,
+    "gate_sha256": "32b8e722076ab20ad3c7e1b9aad89d3598416fc1fa45446dbee1cd67e771936b",
+    "gate_input_size": 256,
+    "masking": "pixel_space_dilated_soft_mask_tensor_v1"
+  },
   "note": "Thresholds calibrated strictly on validation; independent test set never used for selection."
 }

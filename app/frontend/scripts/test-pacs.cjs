@@ -492,13 +492,13 @@ test("Model discovery accepts Standard-only legacy IDs and current ConvNeXt desc
 
 test("Header exposes only available models and disables model buttons during inference", () => {
   const standardOnly = headerButtons(headerWithOpenSettings({ availableModels: ["standard"] }));
-  assert.equal(standardOnly.filter(button => /ConvNet|DenseNet/.test(button.props.title ?? "")).length, 0);
+  assert.equal(standardOnly.filter(button => /ConvNeXt|ConvNet|DenseNet/.test(button.props.title ?? "")).length, 0);
   for (const disabled of [false, true]) {
     const buttons = headerButtons(headerWithOpenSettings({ availableModels: ["standard", "convnext_tiny"], disabled }))
-      .filter(button => /ConvNet|DenseNet/.test(button.props.title ?? ""));
+      .filter(button => /ConvNeXt|ConvNet|DenseNet/.test(button.props.title ?? ""));
     assert.equal(buttons.length, 2);
     assert.ok(buttons.every(button => button.props.disabled === disabled));
-    assert.equal(buttons[1].props.children, "ConvNeXt-Tiny 512");
+    assert.equal(buttons[1].props.children, "AG-ConvNeXt-Tiny 512");
   }
 });
 

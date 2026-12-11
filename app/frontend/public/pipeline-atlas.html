@@ -661,30 +661,30 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
     <div class="bench-hero">
       <div class="bench-kpi">
         <div class="k">Production Winner · Head A</div>
-        <div class="v cyan">0.8316</div>
-        <div class="s">ConvNeXt-Tiny 512 Macro AUROC (+0.0808 vs DenseNet)</div>
+        <div class="v cyan">0.8400</div>
+        <div class="s">AG-ConvNeXt-Tiny 512 Macro AUROC (+0.0085 vs ConvNeXt · +0.0893 vs DenseNet)</div>
       </div>
       <div class="bench-kpi">
         <div class="k">Head B · Tuberculosis (N=841)</div>
         <div class="v cyan">1.0000</div>
-        <div class="s">ConvNeXt F1 0.9964 · DenseNet 0.999959</div>
+        <div class="s">AG-ConvNeXt F1 0.9964 · DenseNet 0.999959</div>
       </div>
       <div class="bench-kpi">
-        <div class="k">Weighted S_test (0.5A+0.25B+0.25C)</div>
-        <div class="v">0.8355</div>
-        <div class="s">ConvNeXt 0.8355 vs Standard CADx 0.8177</div>
+        <div class="k">Weighted S_test (0.4A+0.3B+0.3C)</div>
+        <div class="v">0.8575</div>
+        <div class="s">AG-ConvNeXt 0.8575 vs ConvNeXt 0.8355 vs DenseNet 0.8177</div>
       </div>
       <div class="bench-kpi">
         <div class="k">Head C · COVIDx Scope</div>
         <div class="v" style="color:var(--amber)">EXPLORATORY</div>
-        <div class="s">Low Test Specificity (9.43% ConvNeXt · 10.75% Std)</div>
+        <div class="s">AUROC 0.7384 (+0.0621), Spec 9.69% · Guardrail Active</div>
       </div>
     </div>
 
     <div class="metrics-grid">
       <div class="metric-col">
-        <h3>ConvNeXt-Tiny 512</h3>
-        <span class="sub">27.83M params · 106.24 MiB · 1-pass (T=1.0) · Epoch 3</span>
+        <h3>AG-ConvNeXt-Tiny 512</h3>
+        <span class="sub">Dense-UNet Gate + 27.83M params · 106.24 MiB · 1-pass (T=1.0) · Epoch 3</span>
         <div id="bars-convnext"></div>
       </div>
 
@@ -1586,11 +1586,11 @@ renderArch();
 /* ==================== 4. VERIFIED METRICS & SAFETY (SSOT) ==================== */
 var CONVNEXT_BARS = [
   {l:"Head B · Tuberculosis (Test, N=841)", v:1.0000, txt:"1.0000 AUROC (F1 0.9964)", c:"#3FD0C4"},
-  {l:"Head C · COVID-19 (Validation)", v:0.9864, txt:"0.9864 AUROC", c:"#B592FF"},
-  {l:"Head A · NIH-14 Macro (Test, N=21,884)", v:0.8316, txt:"0.8316 AUROC", c:"#3FD0C4"},
-  {l:"Weighted Score S_test", v:0.8355, txt:"0.8355 S_test", c:"#3FD0C4"},
-  {l:"Head A · NIH-14 Macro (Validation)", v:0.8235, txt:"0.8235 AUROC", c:"#3FD0C4"},
-  {l:"Head C · COVID-19 (Test, EXPLORATORY)", v:0.6763, txt:"0.6763 AUROC (Spec 9.4%)", c:"#F2A93B"}
+  {l:"Head C · COVID-19 (Validation)", v:0.9894, txt:"0.9894 AUROC", c:"#B592FF"},
+  {l:"Weighted Score S_test (AG-ConvNeXt)", v:0.8575, txt:"0.8575 S_test", c:"#3FD0C4"},
+  {l:"Head A · NIH-14 Macro (Test, N=21,884)", v:0.8400, txt:"0.8400 AUROC", c:"#3FD0C4"},
+  {l:"Head A · NIH-14 Macro (Validation)", v:0.8352, txt:"0.8352 AUROC", c:"#3FD0C4"},
+  {l:"Head C · COVID-19 (Test, EXPLORATORY)", v:0.7384, txt:"0.7384 AUROC (Spec 9.7%)", c:"#F2A93B"}
 ];
 var DENSENET_BARS = [
   {l:"Head B · Tuberculosis (Independent Test)", v:1.0000, txt:"1.0000 AUROC", c:"#3FD0C4"},

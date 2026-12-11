@@ -41,10 +41,12 @@ interface Props {
   onClear: () => void;
 }
 
-const getHistoryModelLabel = (item: ScanHistoryItem): string =>
-  item.modelName === "convnext_tiny" || item.prediction?.active_model === "convnext_tiny"
-    ? "ConvNeXt-Tiny 512"
-    : "Standard CADx";
+const getHistoryModelLabel = (item: ScanHistoryItem): string => {
+  if (item.modelName === "convnext_tiny" || item.prediction?.active_model === "convnext_tiny") {
+    return item.prediction?.model_display_name || "AG-ConvNeXt-Tiny 512";
+  }
+  return "Standard CADx";
+};
 
 export default function ScanHistoryDrawer({
   isOpen,

@@ -47,7 +47,7 @@ def verify_zerogpu_runtime() -> str:
 
 
 active_models_desc = (
-    "Standard CADx `best_model_20_11.pth` + `ConvNeXt-Tiny 512`"
+    "Standard CADx `best_model_20_11.pth` + `AG-ConvNeXt-Tiny 512`"
     if convnext_path is not None
     else "Single-Checkpoint Standard CADx `best_model_20_11.pth`"
 )

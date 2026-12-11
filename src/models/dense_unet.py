@@ -442,6 +442,51 @@ def apply_dilated_soft_mask_tensor(
     return out.squeeze(0) if was_3d else out
 
 
+_IMAGENET_MEAN = (0.485, 0.456, 0.406)
+_IMAGENET_STD = (0.229, 0.224, 0.225)
+
+
+class FrozenAnatomicalGatePreprocessor:
+    """Applies a frozen Dense-UNet soft lung mask in [0, 1] pixel space before ImageNet normalization."""
+
+    def __init__(self, gate_model: DenseUNet, gate_input_size: int = 256):
+        self.gate_model = gate_model.eval()
+        for parameter in self.gate_model.parameters():
+            parameter.requires_grad_(False)
+        self.gate_input_size = int(gate_input_size)
+        self._mean = torch.tensor(_IMAGENET_MEAN, dtype=torch.float32).view(1, 3, 1, 1)
+        self._std = torch.tensor(_IMAGENET_STD, dtype=torch.float32).view(1, 3, 1, 1)
+
+    @torch.no_grad()
+    def __call__(self, normalized_images: torch.Tensor) -> torch.Tensor:
+        self.gate_model.eval()
+        device = normalized_images.device
+        gate_param = next(self.gate_model.parameters(), None)
+        if gate_param is not None and gate_param.device != device:
+            self.gate_model.to(device)
+
+        mean = self._mean.to(device=device, dtype=normalized_images.dtype)
+        std = self._std.to(device=device, dtype=normalized_images.dtype)
+
+        pixel_images = (normalized_images * std + mean).clamp_(0.0, 1.0)
+        gate_input = F.interpolate(
+            normalized_images,
+            size=(self.gate_input_size, self.gate_input_size),
+            mode="bilinear",
+            align_corners=False,
+        )
+        with torch.autocast(device_type=device.type, enabled=device.type == "cuda"):
+            masks_256 = self.gate_model.predict_mask_batch(gate_input, threshold=0.50, as_tensor=True)
+
+        masks_native = F.interpolate(
+            masks_256.to(dtype=pixel_images.dtype),
+            size=pixel_images.shape[-2:],
+            mode="nearest",
+        )
+        gated_pixels = apply_dilated_soft_mask_tensor(pixel_images, masks_native)
+        return (gated_pixels - mean) / std
+
+
 def compute_segmentation_metrics(
     pred_mask: np.ndarray, target_mask: np.ndarray, eps: float = 1e-6
 ) -> dict[str, float]:

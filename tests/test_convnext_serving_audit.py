@@ -217,3 +217,51 @@ def test_convnext_preprocess_bypasses_global_anatomical_gate(monkeypatch):
     monkeypatch.setattr(service, "_decode_uploaded_image", lambda data: Image.new("RGB", (8, 8), (128, 128, 128)))
     monkeypatch.setattr(service, "_anatomical_gate", lambda *a, **kw: pytest.fail("ConvNeXt was trained on ungated radiographs"))
     assert service.preprocess(b"fixture", bypass_gate=True).shape == (1, 3, 8, 8)
+
+
+def test_ag_convnext_requires_verified_dense_unet_and_applies_tensor_gate(tmp_path, monkeypatch):
+    from src.models.dense_unet import DenseUNet, FrozenAnatomicalGatePreprocessor
+
+    gate_ckpt = tmp_path / "dense_unet_best.pth"
+    gate_model = DenseUNet(pretrained=False)
+    torch.save({"model_state_dict": gate_model.state_dict(), "img_size": 256}, gate_ckpt)
+    gate_sha = hashlib.sha256(gate_ckpt.read_bytes()).hexdigest()
+
+    conv_ckpt = tmp_path / "best_ag_convnext_tiny.pth"
+    conv_ckpt.write_bytes(b"ag-convnext-fixture")
+    identity = {
+        "version": 1,
+        "gate_sha256": gate_sha,
+        "gate_input_size": 256,
+        "masking": "pixel_space_dilated_soft_mask_tensor_v1",
+    }
+    cal = calibration(conv_ckpt)
+    cal["input_pipeline_identity"] = identity
+    thresh_path = tmp_path / "thresholds_ag.json"
+    thresh_path.write_text(json.dumps(cal), encoding="utf-8")
+
+    service = bare_service()
+    service.dense_unet = None
+    service._dense_unet_sha256 = None
+    service.convnext_gate_preprocessor = None
+    monkeypatch.setenv("HF_CONVNEXT_ENABLED", "1")
+    monkeypatch.setenv("CONVNEXT_CHECKPOINT", str(conv_ckpt))
+    monkeypatch.setenv("CONVNEXT_THRESHOLDS_PATH", str(thresh_path))
+    monkeypatch.setenv("DENSE_UNET_CHECKPOINT", str(gate_ckpt))
+    monkeypatch.setattr(
+        service,
+        "_instantiate_and_load",
+        lambda *a, **kw: SimpleNamespace(_checkpoint_meta={"epoch": 3, "input_pipeline_identity": identity}),
+    )
+
+    assert service.check_and_reload_checkpoints()["reloaded"] == ["convnext_tiny"]
+    assert service.model_info["convnext_tiny"]["name"] == "AG-ConvNeXt-Tiny 512"
+    assert isinstance(service.convnext_gate_preprocessor, FrozenAnatomicalGatePreprocessor)
+    assert service.get_model("ag_convnext_tiny") is service.models["convnext_tiny"]
+
+    # Wrong gate hash must reject reload and keep prior generation
+    bad_gate = tmp_path / "wrong_gate.pth"
+    bad_gate.write_bytes(b"wrong")
+    monkeypatch.setenv("DENSE_UNET_CHECKPOINT", str(bad_gate))
+    service._convnext_attempted_signature = None
+    assert not service.check_and_reload_checkpoints()["reloaded"]
