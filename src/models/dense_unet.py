@@ -458,17 +458,14 @@ class FrozenAnatomicalGatePreprocessor:
         self._std = torch.tensor(_IMAGENET_STD, dtype=torch.float32).view(1, 3, 1, 1)
 
     @torch.no_grad()
-    def __call__(self, normalized_images: torch.Tensor) -> torch.Tensor:
+    def predict_masks(self, normalized_images: torch.Tensor) -> torch.Tensor:
+        """Return raw binary masks in the classifier's letterboxed coordinate grid."""
         self.gate_model.eval()
         device = normalized_images.device
         gate_param = next(self.gate_model.parameters(), None)
         if gate_param is not None and gate_param.device != device:
             self.gate_model.to(device)
 
-        mean = self._mean.to(device=device, dtype=normalized_images.dtype)
-        std = self._std.to(device=device, dtype=normalized_images.dtype)
-
-        pixel_images = (normalized_images * std + mean).clamp_(0.0, 1.0)
         gate_input = F.interpolate(
             normalized_images,
             size=(self.gate_input_size, self.gate_input_size),
@@ -478,11 +475,18 @@ class FrozenAnatomicalGatePreprocessor:
         with torch.autocast(device_type=device.type, enabled=device.type == "cuda"):
             masks_256 = self.gate_model.predict_mask_batch(gate_input, threshold=0.50, as_tensor=True)
 
-        masks_native = F.interpolate(
-            masks_256.to(dtype=pixel_images.dtype),
-            size=pixel_images.shape[-2:],
+        return F.interpolate(
+            masks_256.to(dtype=normalized_images.dtype),
+            size=normalized_images.shape[-2:],
             mode="nearest",
         )
+
+    @torch.no_grad()
+    def __call__(self, normalized_images: torch.Tensor) -> torch.Tensor:
+        mean = self._mean.to(device=normalized_images.device, dtype=normalized_images.dtype)
+        std = self._std.to(device=normalized_images.device, dtype=normalized_images.dtype)
+        pixel_images = (normalized_images * std + mean).clamp_(0.0, 1.0)
+        masks_native = self.predict_masks(normalized_images)
         gated_pixels = apply_dilated_soft_mask_tensor(pixel_images, masks_native)
         return (gated_pixels - mean) / std
 

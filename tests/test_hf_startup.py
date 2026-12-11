@@ -197,3 +197,41 @@ def test_hf_entrypoints_share_bootstrap_and_docker_bundles_optional_artifacts():
     allowlist = (root / "Dockerfile.hf.dockerignore").read_text().splitlines()
     assert "!configs/optimal_thresholds_convnext.json" in allowlist
     assert "!checkpoints/best_convnext_tiny.pth" in allowlist
+
+
+@pytest.mark.parametrize("case", ["disabled", "no_repo", "bad_download", "good_download", "bad_local"])
+def test_hf_ag_gate_provisioning_fails_closed_and_publishes_only_verified_bytes(tmp_path,monkeypatch,case):
+    from deploy.hf.start import ensure_optional_dense_unet_checkpoint,DENSE_UNET_FILENAME
+    data=b"verified dense unet fixture"
+    for key in ("DENSE_UNET_SHA256","DENSE_UNET_CHECKPOINT","CONVNEXT_THRESHOLDS_PATH","HF_MODEL_REPO"):
+        monkeypatch.delenv(key,raising=False)
+    monkeypatch.setenv("HF_CONVNEXT_ENABLED","0" if case=="disabled" else "1")
+    if case=="disabled":
+        assert ensure_optional_dense_unet_checkpoint(tmp_path) is None
+        return
+    (tmp_path/"configs").mkdir()
+    (tmp_path/"configs/optimal_thresholds_convnext.json").write_text(json.dumps({"input_pipeline_identity":{"gate_sha256":hashlib.sha256(data).hexdigest()}}))
+    checkpoint=tmp_path/"checkpoints"/DENSE_UNET_FILENAME
+    if case=="bad_local":
+        checkpoint.parent.mkdir();checkpoint.write_bytes(b"corrupt")
+        with pytest.raises(RuntimeError,match="SHA-256"):
+            ensure_optional_dense_unet_checkpoint(tmp_path)
+        return
+    if case=="no_repo":
+        with pytest.raises(RuntimeError,match="HF_MODEL_REPO"):
+            ensure_optional_dense_unet_checkpoint(tmp_path)
+        return
+    monkeypatch.setenv("HF_MODEL_REPO","fixture/model")
+    def download(**kw):
+        assert kw["filename"]==DENSE_UNET_FILENAME
+        staged=Path(kw["local_dir"])/DENSE_UNET_FILENAME
+        staged.write_bytes(data if case=="good_download" else b"corrupt")
+        return str(staged)
+    monkeypatch.setitem(sys.modules,"huggingface_hub",SimpleNamespace(hf_hub_download=download))
+    if case=="bad_download":
+        with pytest.raises(RuntimeError,match="SHA-256"):
+            ensure_optional_dense_unet_checkpoint(tmp_path)
+        assert not checkpoint.exists() and list(checkpoint.parent.iterdir())==[]
+    else:
+        assert ensure_optional_dense_unet_checkpoint(tmp_path).read_bytes()==data
+        assert list(checkpoint.parent.iterdir())==[checkpoint]

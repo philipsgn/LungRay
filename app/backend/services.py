@@ -229,6 +229,22 @@ class LungRayService:
         """Measure COVID Grad-CAM energy in a trained Dense-UNet lung mask."""
         if self.dense_unet is None:
             raise RuntimeError("Dense-UNet checkpoint unavailable; lung-energy audit cannot be validated.")
+        gate = getattr(self, "convnext_gate_preprocessor", None)
+        if gate is not None and self.models.get("convnext_tiny") is model:
+            # Use the evaluation CAM fusion and the same raw normalized/letterboxed
+            # input for segmentation. Never stretch a native mask into this grid.
+            raw_tensor = self.transform(image=original_image)["image"].unsqueeze(0).to(self.device)
+            mask = gate.predict_masks(raw_tensor)[0, 0].cpu().numpy()
+            coverage = float(np.mean(mask > 0.5))
+            if not np.isfinite(mask).all() or not 0.01 <= coverage <= 0.85:
+                raise ValueError("Dense-UNet audit mask is degenerate; clinical suspicion withheld")
+            explainer = MultiScaleGradCAMPlusPlus(model)
+            try:
+                heatmap = explainer.generate(tensor, head_name="head_c", target_class_idx=0,
+                                             fusion_weights=(0.4, 0.6))
+                return self.audit_engine.compute_in_lung_ratio(heatmap, mask)
+            finally:
+                explainer.remove_hooks()
         explainer = GradCAMExplainer(model)
         try:
             audit = self.audit_engine.audit_sample(
@@ -390,13 +406,12 @@ class LungRayService:
             gate_model.eval()
             for parameter in gate_model.parameters():
                 parameter.requires_grad_(False)
-            self.dense_unet = gate_model
-            self._dense_unet_sha256 = actual_sha
-            if hasattr(self, "segmenter"):
-                self.segmenter = LungSegmenter(dense_unet=gate_model)
-                self.audit_engine = ShortcutAuditEngine(self.segmenter)
             logger.info("Loaded verified Dense-UNet gate (%s) for AG-ConvNeXt-Tiny", checkpoint)
-        return FrozenAnatomicalGatePreprocessor(self.dense_unet, gate_input_size=gate_input_size)
+        else:
+            gate_model = self.dense_unet
+        preprocessor = FrozenAnatomicalGatePreprocessor(gate_model, gate_input_size=gate_input_size)
+        preprocessor.checkpoint_sha256 = actual_sha
+        return preprocessor
 
     def _load_optional_convnext(self) -> bool:
         """Refresh one optional generation; retain a previous valid generation on failure."""
@@ -416,7 +431,10 @@ class LungRayService:
                 return (os.path.abspath(path), info.st_ino, info.st_mtime_ns, info.st_size)
             except OSError:
                 return (os.path.abspath(path), None, None)
-        generation = (signature(convnext_ckpt), signature(thresholds_path))
+        gate_path = os.getenv("DENSE_UNET_CHECKPOINT", "").strip() or "checkpoints/dense_unet_best.pth"
+        def current_generation():
+            return (signature(convnext_ckpt), signature(thresholds_path), signature(gate_path))
+        generation = current_generation()
         if generation == getattr(self, "_convnext_attempted_signature", None):
             return False
         self._convnext_attempted_signature = generation
@@ -434,13 +452,16 @@ class LungRayService:
                 raise ValueError("Calibrated threshold input_pipeline_identity does not match checkpoint")
             gate_preprocessor: FrozenAnatomicalGatePreprocessor | None = None
             if identity is not None:
-                if not isinstance(identity, dict) or identity.get("masking") != "pixel_space_dilated_soft_mask_tensor_v1":
+                if (not isinstance(identity, dict)
+                        or type(identity.get("version")) is not int or identity["version"] != 1
+                        or type(identity.get("gate_input_size")) is not int or identity["gate_input_size"] != 256
+                        or identity.get("masking") != "pixel_space_dilated_soft_mask_tensor_v1"):
                     raise ValueError("Unsupported ConvNeXt input_pipeline_identity contract")
                 gate_preprocessor = self._ensure_dense_unet_for_convnext(
                     expected_sha256=str(identity.get("gate_sha256", "")),
                     gate_input_size=int(identity.get("gate_input_size", 256)),
                 )
-            if generation != (signature(convnext_ckpt), signature(thresholds_path)):
+            if generation != current_generation():
                 # A publisher may atomically replace the files between load and hash.
                 # Never bind newly hashed config bytes to an older in-memory model.
                 logger.warning("ConvNeXt files changed during reload; retaining prior generation")
@@ -450,6 +471,12 @@ class LungRayService:
             return False
         self.convnext_thresholds, self.convnext_calibrated = thresholds, calibrated
         self.convnext_gate_preprocessor = gate_preprocessor
+        if gate_preprocessor is not None:
+            self.dense_unet = gate_preprocessor.gate_model
+            self._dense_unet_sha256 = gate_preprocessor.checkpoint_sha256
+            if hasattr(self, "segmenter"):
+                self.segmenter = LungSegmenter(dense_unet=self.dense_unet)
+                self.audit_engine = ShortcutAuditEngine(self.segmenter)
         val_metrics = meta.get("val_metrics") if isinstance(meta.get("val_metrics"), dict) else {}
         is_gated = gate_preprocessor is not None
         metrics: dict[str, Any] = {
@@ -1167,7 +1194,10 @@ class LungRayService:
                 in_lung_ratio = self._audit_ag_covid_focus(
                     active_model, standard_tensor, source_image
                 )
+                if in_lung_ratio is None or not math.isfinite(in_lung_ratio) or not 0.0 <= in_lung_ratio <= 1.0:
+                    raise ValueError("Lung-energy ratio must be a finite probability")
             except Exception as exc:
+                in_lung_ratio = None
                 logger.warning("AG-MTCNet lung-energy audit unavailable: %s", exc)
                 guardrail_reasons.append("Lung-energy audit unavailable; specialist review required.")
             if in_lung_ratio is not None and in_lung_ratio < 0.80:

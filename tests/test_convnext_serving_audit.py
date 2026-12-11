@@ -265,3 +265,142 @@ def test_ag_convnext_requires_verified_dense_unet_and_applies_tensor_gate(tmp_pa
     monkeypatch.setenv("DENSE_UNET_CHECKPOINT", str(bad_gate))
     service._convnext_attempted_signature = None
     assert not service.check_and_reload_checkpoints()["reloaded"]
+
+
+@pytest.mark.parametrize("field,value", [("version", 2), ("version", True), ("gate_input_size", 0), ("gate_input_size", 512), ("gate_input_size", True)])
+def test_ag_unknown_pipeline_contract_fails_before_loading_gate(tmp_path, monkeypatch, field, value):
+    service = bare_service()
+    checkpoint = tmp_path / "classifier.pth"; checkpoint.write_bytes(b"classifier")
+    identity = dict(version=1, gate_sha256="0" * 64, gate_input_size=256, masking="pixel_space_dilated_soft_mask_tensor_v1")
+    identity[field] = value
+    cfg = calibration(checkpoint); cfg["input_pipeline_identity"] = identity
+    threshold = tmp_path / "threshold.json"; threshold.write_text(json.dumps(cfg))
+    monkeypatch.setenv("HF_CONVNEXT_ENABLED", "1")
+    monkeypatch.setenv("CONVNEXT_CHECKPOINT", str(checkpoint))
+    monkeypatch.setenv("CONVNEXT_THRESHOLDS_PATH", str(threshold))
+    monkeypatch.setattr(service, "_instantiate_and_load", lambda *a, **kw: SimpleNamespace(_checkpoint_meta={"input_pipeline_identity": identity}))
+    monkeypatch.setattr(service, "_ensure_dense_unet_for_convnext", lambda **kw: pytest.fail("invalid contract must not load gate"))
+    assert not service._load_optional_convnext()
+    assert "convnext_tiny" not in service.models
+
+
+def test_ag_missing_gate_is_retried_when_only_gate_file_changes(tmp_path, monkeypatch):
+    service = bare_service()
+    checkpoint = tmp_path / "classifier.pth"; checkpoint.write_bytes(b"classifier")
+    gate = tmp_path / "dense_unet_best.pth"
+    identity = dict(version=1, gate_sha256=hashlib.sha256(b"gate").hexdigest(), gate_input_size=256, masking="pixel_space_dilated_soft_mask_tensor_v1")
+    cfg = calibration(checkpoint); cfg["input_pipeline_identity"] = identity
+    threshold = tmp_path / "threshold.json"; threshold.write_text(json.dumps(cfg))
+    monkeypatch.setenv("HF_CONVNEXT_ENABLED", "1")
+    monkeypatch.setenv("CONVNEXT_CHECKPOINT", str(checkpoint)); monkeypatch.setenv("CONVNEXT_THRESHOLDS_PATH", str(threshold))
+    monkeypatch.setenv("DENSE_UNET_CHECKPOINT", str(gate))
+    model = SimpleNamespace(_checkpoint_meta={"input_pipeline_identity": identity})
+    monkeypatch.setattr(service, "_instantiate_and_load", lambda *a, **kw: model)
+    calls = []
+    def load_gate(**kwargs):
+        calls.append(True)
+        if not gate.exists():
+            raise FileNotFoundError(gate)
+        return SimpleNamespace(gate_model=object(), checkpoint_sha256=identity["gate_sha256"])
+    monkeypatch.setattr(service, "_ensure_dense_unet_for_convnext", load_gate)
+    assert not service._load_optional_convnext()
+    assert not service._load_optional_convnext() and len(calls) == 1
+    gate.write_bytes(b"gate")
+    assert service._load_optional_convnext() and len(calls) == 2
+    assert service.models["convnext_tiny"] is model
+
+
+def test_ag_concurrent_gate_publication_does_not_mutate_prior_audit_generation(tmp_path, monkeypatch):
+    service = bare_service()
+    checkpoint = tmp_path / "classifier.pth"; checkpoint.write_bytes(b"classifier")
+    gate = tmp_path / "dense_unet_best.pth"; gate.write_bytes(b"gate A")
+    identity = dict(version=1, gate_sha256=hashlib.sha256(b"gate A").hexdigest(), gate_input_size=256, masking="pixel_space_dilated_soft_mask_tensor_v1")
+    cfg = calibration(checkpoint); cfg["input_pipeline_identity"] = identity
+    threshold = tmp_path / "threshold.json"; threshold.write_text(json.dumps(cfg))
+    for name, value in [("HF_CONVNEXT_ENABLED", "1"), ("CONVNEXT_CHECKPOINT", str(checkpoint)), ("CONVNEXT_THRESHOLDS_PATH", str(threshold)), ("DENSE_UNET_CHECKPOINT", str(gate))]:
+        monkeypatch.setenv(name, value)
+    old_gate, old_segmenter, old_engine = object(), object(), object()
+    service.dense_unet, service.segmenter, service.audit_engine = old_gate, old_segmenter, old_engine
+    monkeypatch.setattr(service, "_instantiate_and_load", lambda *a, **kw: SimpleNamespace(_checkpoint_meta={"input_pipeline_identity": identity}))
+    def candidate(**kwargs):
+        replacement = tmp_path / "next.pth"; replacement.write_bytes(b"gate B"); os.replace(replacement, gate)
+        return SimpleNamespace(gate_model=object(), checkpoint_sha256=identity["gate_sha256"])
+    monkeypatch.setattr(service, "_ensure_dense_unet_for_convnext", candidate)
+    assert not service._load_optional_convnext()
+    assert service.dense_unet is old_gate and service.segmenter is old_segmenter and service.audit_engine is old_engine
+
+
+@pytest.mark.parametrize("ratio", [float("nan"), float("inf"), -0.1, 1.1, None, 0.23, 0.79, 0.8])
+def test_ag_head_c_guard_fails_closed_for_invalid_or_low_energy(monkeypatch, ratio):
+    service = bare_service()
+    class Model:
+        def __call__(self, images):
+            return {"head_a": torch.full((1,14), 2.0), "head_b": torch.zeros(1,1), "head_c": torch.full((1,1), 2.0)}
+        def predict(self, images): return {k:torch.sigmoid(v) for k,v in self(images).items()}
+    service.models = {"convnext_tiny": Model()}; service.model_info = {"convnext_tiny": {"name": "AG-ConvNeXt-Tiny 512"}}
+    service.convnext_gate_preprocessor = lambda x: x
+    service.safety_policy = SafetyPolicy(); service.report_generator = ClinicalReportGenerator()
+    monkeypatch.setattr(service, "check_and_reload_checkpoints", lambda: {})
+    monkeypatch.setattr(service, "preprocess", lambda *a, **kw: torch.ones(1,3,8,8))
+    monkeypatch.setattr(service, "_audit_ag_covid_focus", lambda *a: ratio)
+    image = Image.fromarray(np.tile(np.arange(64,dtype=np.uint8)*4,(64,1)))
+    buffer = io.BytesIO(); image.save(buffer, format="PNG")
+    result = service.predict(buffer.getvalue(), model_name="convnext_tiny", failsafe_enabled=False)
+    head = result["head_c_covidx"]
+    assert head["model_is_positive"] and head["status"] == "EXPLORATORY"
+    assert head["clinical_suspicion"] is (ratio == 0.8)
+    assert bool(head["guardrail_reasons"]) is (ratio != 0.8)
+    json.dumps(result, allow_nan=False)
+
+
+def test_ag_audit_uses_multiscale_cam_and_letterboxed_raw_mask(monkeypatch):
+    import app.backend.services as serving
+    from src.explainability.shortcut_audit import ShortcutAuditEngine
+    service = bare_service(); model = object()
+    service.models = {"convnext_tiny": model}; service.dense_unet = object()
+    raw = torch.arange(3*8*8,dtype=torch.float32).reshape(3,8,8)
+    gated = torch.ones(1,3,8,8) * -2
+    service.transform = lambda **kw: {"image": raw}
+    mask = torch.zeros(1,1,8,8); mask[:,:,2:6,2:6] = 1
+    seen = []
+    def predict_masks(x):
+        assert torch.equal(x,raw.unsqueeze(0))
+        return mask
+    service.convnext_gate_preprocessor = SimpleNamespace(predict_masks=predict_masks)
+    service.audit_engine = ShortcutAuditEngine()
+    class Explainer:
+        def __init__(self, actual): assert actual is model
+        def generate(self,x,**kw):
+            assert torch.equal(x,gated) and kw["fusion_weights"] == (0.4,0.6)
+            return np.ones((8,8))
+        def remove_hooks(self): seen.append("removed")
+    monkeypatch.setattr(serving,"MultiScaleGradCAMPlusPlus",Explainer)
+    monkeypatch.setattr(serving,"GradCAMExplainer",lambda *a: pytest.fail("not single-scale"))
+    assert service._audit_ag_covid_focus(model,gated,np.zeros((4,8,3),np.uint8)) == .25
+    assert seen == ["removed"]
+    mask.fill_(1)
+    with pytest.raises(ValueError,match="degenerate"):
+        service._audit_ag_covid_focus(model,gated,np.zeros((4,8,3),np.uint8))
+
+
+def test_anatomical_tensor_preprocessor_is_shared_and_retains_pixel_contract():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"kaggle"))
+    import train_multitask_kaggle as train
+    from src.models.dense_unet import FrozenAnatomicalGatePreprocessor,apply_dilated_soft_mask_tensor
+    assert train.FrozenAnatomicalGatePreprocessor is FrozenAnatomicalGatePreprocessor
+    class Gate(torch.nn.Module):
+        def __init__(self): super().__init__(); self.weight = torch.nn.Parameter(torch.ones(1))
+        def predict_mask_batch(self,x,**kw):
+            mask=torch.zeros_like(x[:,:1]);mask[:,:,40:210,30:110]=1;mask[:,:,40:210,146:226]=1
+            assert not self.training and not torch.is_grad_enabled()
+            return mask
+    gate = FrozenAnatomicalGatePreprocessor(Gate())
+    pixels=torch.full((1,3,512,512),.8)
+    mean=torch.tensor([.485,.456,.406]).view(1,3,1,1);std=torch.tensor([.229,.224,.225]).view(1,3,1,1)
+    normalized=(pixels-mean)/std
+    mask=gate.predict_masks(normalized)
+    expected=(apply_dilated_soft_mask_tensor(pixels,mask)-mean)/std
+    assert torch.allclose(gate(normalized),expected,atol=1e-6)
+    assert all(not p.requires_grad for p in gate.gate_model.parameters())
