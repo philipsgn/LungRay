@@ -32,7 +32,11 @@ for path in (str(PROJECT_ROOT), str(CURRENT_DIR)):
         sys.path.insert(0, path)
 
 import train_kaggle  # noqa: E402
-from train_multitask_kaggle import calibrate_thresholds, collect_probabilities  # noqa: E402
+from train_multitask_kaggle import (  # noqa: E402
+    calibrate_thresholds,
+    collect_probabilities,
+    load_frozen_anatomical_gate,
+)
 from src.data.dataset import ChestXrayDataset  # noqa: E402
 from src.data.ingestion import (  # noqa: E402
     audit_split_coverage,
@@ -41,6 +45,8 @@ from src.data.ingestion import (  # noqa: E402
     resolve_dataset_paths,
 )
 from src.data.transforms import get_val_transforms  # noqa: E402
+from src.explainability.grad_cam import MultiScaleGradCAMPlusPlus  # noqa: E402
+from src.models.dense_unet import apply_mask_coverage_failsafe  # noqa: E402
 from src.models.multi_task_net import MultiTaskChestXrayNet  # noqa: E402
 from src.models.trainer import atomic_output, multitask_collate_fn  # noqa: E402
 from src.utils.threshold_tuning import NIH_PATHOLOGY_NAMES, save_thresholds_json  # noqa: E402
@@ -54,8 +60,8 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def discover_convnext_checkpoint(explicit: Optional[str] = None) -> Path:
-    """Finds the trained ConvNeXt-Tiny checkpoint from explicit path, Kaggle, or repo."""
+def discover_convnext_checkpoint(explicit: Optional[str] = None, run_tag: str = "convnext_tiny") -> Path:
+    """Finds the trained ConvNeXt-Tiny or AG-ConvNeXt-Tiny checkpoint from explicit path, Kaggle, or repo."""
     if explicit:
         candidate = Path(explicit)
         if not candidate.is_file():
@@ -63,23 +69,63 @@ def discover_convnext_checkpoint(explicit: Optional[str] = None) -> Path:
         return candidate
 
     candidates: List[Path] = [
-        Path("/kaggle/working/convnext_tiny/best_convnext_tiny.pth"),
-        PROJECT_ROOT / "checkpoints" / "best_convnext_tiny.pth",
-        PROJECT_ROOT / "results" / "10_12_convnext_tiny" / "convnext_tiny" / "best_convnext_tiny.pth",
+        Path(f"/kaggle/working/{run_tag}/best_{run_tag}.pth"),
+        PROJECT_ROOT / "checkpoints" / f"best_{run_tag}.pth",
+        PROJECT_ROOT / "results" / "11_12_ag_convnext_tiny" / "ag_convnext_tiny" / f"best_{run_tag}.pth",
+        PROJECT_ROOT / "results" / "10_12_convnext_tiny" / "convnext_tiny" / f"best_{run_tag}.pth",
     ]
     for candidate in candidates:
         if candidate.is_file():
             return candidate
     if KAGGLE_INPUT.is_dir():
-        for name in ("best_convnext_tiny.pth", "best_convnext_tiny_inference.pth"):
+        for name in (f"best_{run_tag}.pth", f"best_{run_tag}_inference.pth"):
             mounted = sorted(KAGGLE_INPUT.rglob(name))
             if len(mounted) > 1:
                 raise RuntimeError("Multiple ConvNeXt checkpoints found; select --checkpoint explicitly")
             if mounted:
                 return mounted[0]
     raise FileNotFoundError(
-        "Unable to find best_convnext_tiny.pth. Pass --checkpoint explicitly or mount the training output dataset."
+        f"Unable to find best_{run_tag}.pth. Pass --checkpoint explicitly or mount the training output dataset."
     )
+
+
+def discover_anatomical_gate_checkpoint(
+    explicit: Optional[str] = None,
+    expected_sha256: Optional[str] = None,
+) -> Path:
+    """Finds frozen Dense-UNet gate weights and validates SHA-256 when provided."""
+    if explicit:
+        candidate = Path(explicit)
+        if not candidate.is_file():
+            raise FileNotFoundError(f"Anatomical gate checkpoint not found: {candidate}")
+    else:
+        candidates: List[Path] = [
+            PROJECT_ROOT / "checkpoints" / "dense_unet_best.pth",
+            Path("/kaggle/working/dense_unet_best.pth"),
+        ]
+        candidate = next((p for p in candidates if p.is_file()), None)
+        if candidate is None and KAGGLE_INPUT.is_dir():
+            mounted = sorted(KAGGLE_INPUT.rglob("dense_unet_best.pth"))
+            if expected_sha256 and len(mounted) > 1:
+                matched = [p for p in mounted if _sha256_file(p) == expected_sha256.lower()]
+                if len(matched) == 1:
+                    mounted = matched
+            if len(mounted) > 1:
+                raise RuntimeError("Multiple dense_unet_best.pth files found; pass --anatomical-gate-checkpoint explicitly")
+            if mounted:
+                candidate = mounted[0]
+        if candidate is None:
+            raise FileNotFoundError(
+                "Missing dense_unet_best.pth for gated AG-ConvNeXt evaluation; pass --anatomical-gate-checkpoint explicitly."
+            )
+
+    if expected_sha256:
+        actual = _sha256_file(candidate)
+        if actual != expected_sha256.lower():
+            raise ValueError(
+                f"Anatomical gate SHA-256 mismatch for {candidate}: {actual} != {expected_sha256}"
+            )
+    return candidate
 
 
 def export_inference_checkpoint(source_path: Path, dest_path: Path) -> Dict[str, Any]:
@@ -120,6 +166,8 @@ def export_inference_checkpoint(source_path: Path, dest_path: Path) -> Dict[str,
         "head_norm": "layernorm",
         "model_state_dict": state_cpu,
     }
+    if isinstance(raw, dict) and raw.get("input_pipeline_identity") is not None:
+        payload["input_pipeline_identity"] = raw["input_pipeline_identity"]
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     with atomic_output(str(dest_path)) as temporary:
         torch.save(payload, temporary)
@@ -130,6 +178,7 @@ def export_inference_checkpoint(source_path: Path, dest_path: Path) -> Dict[str,
         "epoch": payload["epoch"],
         "best_val_score": payload["best_val_score"],
         "val_metrics": payload["val_metrics"],
+        "input_pipeline_identity": payload.get("input_pipeline_identity"),
         "size_bytes": dest_path.stat().st_size,
     }
 
@@ -294,10 +343,70 @@ def _build_eval_loaders(
     return loaders
 
 
+def evaluate_covid_in_lung_energy(
+    model: MultiTaskChestXrayNet,
+    loader: DataLoader,
+    input_preprocessor: Any,
+    device: torch.device,
+    max_samples: int = 50,
+) -> Dict[str, Any]:
+    """Measures MultiScaleGradCAM++ COVID activation energy inside the Dense-UNet lung mask."""
+    if max_samples <= 0 or input_preprocessor is None:
+        return {"samples_audited": 0}
+    model.eval()
+    ratios: List[float] = []
+    with MultiScaleGradCAMPlusPlus(model) as explainer:
+        for batch in loader:
+            if len(ratios) >= max_samples:
+                break
+            images = batch["images"].to(device)
+            labels = batch["labels"]
+            lbl_arr = torch.stack(labels).cpu().numpy() if isinstance(labels, list) else labels.cpu().numpy()
+            pos_indices = [i for i, v in enumerate(lbl_arr.ravel()) if int(round(float(v))) == 1]
+            if not pos_indices:
+                continue
+            for idx in pos_indices:
+                if len(ratios) >= max_samples:
+                    break
+                raw_x = images[idx : idx + 1]
+                gated_x = input_preprocessor(raw_x)
+                with torch.no_grad():
+                    gate_in = torch.nn.functional.interpolate(
+                        raw_x,
+                        size=(input_preprocessor.gate_input_size, input_preprocessor.gate_input_size),
+                        mode="bilinear",
+                        align_corners=False,
+                    )
+                    mask_256 = input_preprocessor.gate_model.predict_mask_batch(gate_in, threshold=0.50, as_tensor=True)
+                    mask_native = torch.nn.functional.interpolate(
+                        mask_256.float(), size=raw_x.shape[-2:], mode="nearest"
+                    )
+                    mask_native = apply_mask_coverage_failsafe(mask_native)
+                heatmap = explainer.generate(
+                    gated_x, head_name="head_c", target_class_idx=0, fusion_weights=(0.4, 0.6)
+                )
+                mask_np = (mask_native[0, 0].cpu().numpy() > 0.5).astype(np.float32)
+                total = float(np.sum(np.maximum(heatmap, 0.0)))
+                ratio = float(np.sum(np.maximum(heatmap, 0.0) * mask_np) / total) if total > 1e-8 else 0.0
+                ratios.append(ratio)
+
+    if not ratios:
+        return {"samples_audited": 0}
+    return {
+        "samples_audited": len(ratios),
+        "mean_in_lung_energy": round(float(np.mean(ratios)), 4),
+        "min_in_lung_energy": round(float(np.min(ratios)), 4),
+        "pass_ge_80_pct_rate": round(float(np.mean([r >= 0.80 for r in ratios])), 4),
+    }
+
+
 def parse_args(argv=None) -> argparse.Namespace:
     default_out = "/kaggle/working/convnext_eval" if os.path.isdir("/kaggle") else str(PROJECT_ROOT / "results" / "10_12_convnext_tiny")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--checkpoint", type=str, default=None, help="Path to trained best_convnext_tiny.pth")
+    parser.add_argument("--checkpoint", type=str, default=None, help="Path to trained checkpoint")
+    parser.add_argument("--run-tag", type=str, default="convnext_tiny", help="Output tag (e.g., convnext_tiny or ag_convnext_tiny)")
+    parser.add_argument("--anatomical-gate-checkpoint", type=str, default=None, help="Frozen Dense-UNet gate path when evaluating AG-ConvNeXt")
+    parser.add_argument("--eval-xai-lung-samples", type=int, default=50, help="COVIDx positive samples for Grad-CAM++ lung energy audit (0=skip)")
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--output-dir", type=str, default=default_out)
     parser.add_argument("--thresholds-out", type=str, default=None)
@@ -312,25 +421,40 @@ def main(argv=None) -> None:
         raise ValueError("--allow-missing is unsafe for independent evaluation; attach the complete audited dataset")
     if args.batch_size < 1:
         raise ValueError("batch-size must be positive")
+    run_tag = args.run_tag.strip() or "convnext_tiny"
+    if run_tag in {".", ".."} or Path(run_tag).name != run_tag:
+        raise ValueError(f"Invalid --run-tag: {args.run_tag!r}")
     if os.path.isdir("/kaggle") and not torch.cuda.is_available():
         raise RuntimeError("Kaggle GPU required for full validation calibration and test evaluation")
 
-    checkpoint_path = discover_convnext_checkpoint(args.checkpoint)
+    checkpoint_path = discover_convnext_checkpoint(args.checkpoint, run_tag=run_tag)
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    thresholds_out = Path(args.thresholds_out) if args.thresholds_out else (output_dir / "optimal_thresholds_convnext.json")
+    default_thresh_name = "optimal_thresholds_convnext.json" if run_tag == "convnext_tiny" else f"optimal_thresholds_{run_tag}.json"
+    thresholds_out = Path(args.thresholds_out) if args.thresholds_out else (output_dir / default_thresh_name)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"[ConvNeXt Eval] checkpoint={checkpoint_path} | device={device} | output_dir={output_dir}", flush=True)
+    print(f"[ConvNeXt Eval] run_tag={run_tag} | checkpoint={checkpoint_path} | device={device} | output_dir={output_dir}", flush=True)
 
     inference_meta = export_inference_checkpoint(
-        checkpoint_path, output_dir / "best_convnext_tiny_inference.pth"
+        checkpoint_path, output_dir / f"best_{run_tag}_inference.pth"
     )
     print(
         f"[Export] Weights-only inference checkpoint: {inference_meta['inference_checkpoint_path']} "
         f"({inference_meta['size_bytes'] / (1024 ** 2):.2f} MB | sha256={inference_meta['checkpoint_sha256']})",
         flush=True,
     )
+
+    pipeline_identity = inference_meta.get("input_pipeline_identity")
+    input_preprocessor = None
+    gate_ckpt_resolved = None
+    if pipeline_identity is not None or args.anatomical_gate_checkpoint:
+        gate_ckpt_resolved = discover_anatomical_gate_checkpoint(
+            args.anatomical_gate_checkpoint,
+            expected_sha256=(pipeline_identity or {}).get("gate_sha256"),
+        )
+        input_preprocessor = load_frozen_anatomical_gate(str(gate_ckpt_resolved), device)
+        print(f"[Anatomical Gate] Loaded frozen Dense-UNet from {gate_ckpt_resolved}", flush=True)
 
     model = MultiTaskChestXrayNet(
         backbone_name="convnext_tiny",
@@ -348,13 +472,19 @@ def main(argv=None) -> None:
     loaders = _build_eval_loaders(paths, batch_size=args.batch_size, allow_missing=args.allow_missing)
 
     print("[Step 1/2] Calibrating Youden's J thresholds on validation splits ONLY...", flush=True)
-    thresholds = calibrate_thresholds(model, loaders, device)
+    if input_preprocessor is not None:
+        thresholds = calibrate_thresholds(model, loaders, device, None, None, input_preprocessor)
+    else:
+        thresholds = calibrate_thresholds(model, loaders, device)
     thresholds["backbone"] = "convnext_tiny"
-    thresholds["checkpoint"] = "best_convnext_tiny.pth"
+    thresholds["run_tag"] = run_tag
+    thresholds["checkpoint"] = f"best_{run_tag}.pth"
     thresholds["checkpoint_sha256"] = inference_meta["checkpoint_sha256"]
     thresholds["source_training_checkpoint_sha256"] = inference_meta["source_training_checkpoint_sha256"]
     thresholds["epoch"] = inference_meta["epoch"]
     thresholds["calibration_split"] = "validation_all"
+    if pipeline_identity is not None:
+        thresholds["input_pipeline_identity"] = pipeline_identity
     thresholds["note"] = "Thresholds calibrated strictly on validation; independent test set never used for selection."
 
     thresholds_out.parent.mkdir(parents=True, exist_ok=True)
@@ -363,7 +493,12 @@ def main(argv=None) -> None:
     print(f"[Calibration] Saved {thresholds_out}", flush=True)
 
     print("[Step 2/2] Running one-shot independent held-out test evaluation...", flush=True)
-    probs_a, labels_a = collect_probabilities(model, loaders["test_loader_a"], "head_a", device)
+    def _collect_test(loader_key: str, head_name: str):
+        if input_preprocessor is not None:
+            return collect_probabilities(model, loaders[loader_key], head_name, device, None, None, input_preprocessor)
+        return collect_probabilities(model, loaders[loader_key], head_name, device)
+
+    probs_a, labels_a = _collect_test("test_loader_a", "head_a")
     head_a_thresh = thresholds.get("head_a_nih_14", {})
     per_class_rows: List[Dict[str, Any]] = []
     if probs_a.size > 0 and labels_a.ndim == 2:
@@ -376,7 +511,7 @@ def main(argv=None) -> None:
     eligible_aucs = [row["auroc"] for row in per_class_rows if row["auroc"] is not None]
     macro_auc_a = float(np.mean(eligible_aucs)) if eligible_aucs else None
 
-    probs_b, labels_b = collect_probabilities(model, loaders["test_loader_b"], "head_b", device)
+    probs_b, labels_b = _collect_test("test_loader_b", "head_b")
     tb_thresh = float(thresholds.get("head_b_tb", {}).get("threshold", 0.50))
     metrics_b = (
         compute_binary_classification_metrics(labels_b.ravel(), probs_b.ravel(), tb_thresh)
@@ -384,7 +519,7 @@ def main(argv=None) -> None:
         else {"samples": 0, "auroc": None, "f1": 0.0}
     )
 
-    probs_c, labels_c = collect_probabilities(model, loaders["test_loader_c"], "head_c", device)
+    probs_c, labels_c = _collect_test("test_loader_c", "head_c")
     covid_thresh = float(thresholds.get("head_c_covid", {}).get("threshold", 0.50))
     metrics_c = (
         compute_binary_classification_metrics(labels_c.ravel(), probs_c.ravel(), covid_thresh)
@@ -394,21 +529,26 @@ def main(argv=None) -> None:
 
     s_test = _weighted_test_score(macro_auc_a, metrics_b.get("auroc"), metrics_c.get("auroc"))
 
-    per_class_csv = output_dir / "convnext_tiny_per_class_test_auroc.csv"
+    per_class_csv = output_dir / f"{run_tag}_per_class_test_auroc.csv"
     with atomic_output(str(per_class_csv)) as temporary:
         pd.DataFrame(per_class_rows).to_csv(temporary, index=False)
 
-    report = {
+    report: Dict[str, Any] = {
         "backbone": "convnext_tiny",
+        "run_tag": run_tag,
         "img_size": 512,
         "epoch": inference_meta["epoch"],
         "checkpoint_sha256": inference_meta["checkpoint_sha256"],
         "source_training_checkpoint_sha256": inference_meta["source_training_checkpoint_sha256"],
         "thresholds_path": str(thresholds_out.resolve()),
         "validation_metadata": inference_meta["val_metrics"],
-        "evaluation_protocol": {"view": "single_original", "temperature": 1.0,
-                                "precision": "cuda_autocast" if device.type == "cuda" else "cpu_float32",
-                                "cpu_cuda_parity_measured": False, "allow_missing": False},
+        "evaluation_protocol": {
+            "view": "single_original",
+            "temperature": 1.0,
+            "precision": "cuda_autocast" if device.type == "cuda" else "cpu_float32",
+            "cpu_cuda_parity_measured": False,
+            "allow_missing": False,
+        },
         "independent_test": {
             "head_a_macro_auroc": round(macro_auc_a, 6) if macro_auc_a is not None else None,
             "head_a_eligible_auroc_classes": len(eligible_aucs),
@@ -420,11 +560,19 @@ def main(argv=None) -> None:
         },
         "elapsed_seconds": round(time.monotonic() - started, 2),
     }
-    report_path = output_dir / "convnext_tiny_independent_test_report.json"
+    if pipeline_identity is not None:
+        report["input_pipeline_identity"] = pipeline_identity
+        report["anatomical_gate_checkpoint"] = str(gate_ckpt_resolved)
+    if input_preprocessor is not None and args.eval_xai_lung_samples > 0 and "test_loader_c" in loaders:
+        report["head_c_xai_lung_audit"] = evaluate_covid_in_lung_energy(
+            model, loaders["test_loader_c"], input_preprocessor, device, max_samples=args.eval_xai_lung_samples
+        )
+
+    report_path = output_dir / f"{run_tag}_independent_test_report.json"
     with atomic_output(str(report_path)) as temporary:
         Path(temporary).write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
 
-    print("=== CONVNEXT-TINY INDEPENDENT TEST REPORT ===", flush=True)
+    print(f"=== {run_tag.upper()} INDEPENDENT TEST REPORT ===", flush=True)
     print(json.dumps(report, indent=2, allow_nan=False), flush=True)
 
 

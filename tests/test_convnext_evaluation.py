@@ -167,3 +167,78 @@ def test_main_calibrates_only_validation_then_evaluates_test_and_exports_protoco
                                                  cpu_cuda_parity_measured=False, allow_missing=False)
     assert threshold["calibration_split"] == "validation_all"
     assert report["checkpoint_sha256"] == threshold["checkpoint_sha256"]
+
+
+def test_ag_convnext_gated_evaluation_requires_matching_gate_and_passes_preprocessor(tmp_path, monkeypatch):
+    import hashlib
+    import json
+    import train_multitask_kaggle
+    from src.models.dense_unet import DenseUNet
+
+    monkeypatch.setattr(evaluation, "MultiTaskChestXrayNet", TinyStrictModel)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+
+    gate_path = tmp_path / "dense_unet_best.pth"
+    gate_net = DenseUNet(pretrained=False)
+    torch.save({"model_state_dict": gate_net.state_dict()}, gate_path)
+    gate_sha = hashlib.sha256(gate_path.read_bytes()).hexdigest()
+
+    source = tmp_path / "best_ag_convnext_tiny.pth"
+    torch.save(
+        {
+            "epoch": 3,
+            "stage": "validated",
+            "backbone_name": "convnext_tiny",
+            "img_size": 512,
+            "head_norm": "layernorm",
+            "best_val_score": 0.9309,
+            "val_metrics": {"val_auc_a": 0.8352},
+            "input_pipeline_identity": {
+                "version": 1,
+                "gate_sha256": gate_sha,
+                "gate_input_size": 256,
+                "masking": "pixel_space_dilated_soft_mask_tensor_v1",
+            },
+            "model_state_dict": TinyStrictModel().state_dict(),
+        },
+        source,
+    )
+
+    bad_gate = tmp_path / "wrong_gate.pth"
+    bad_gate.write_bytes(b"corrupted")
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        evaluation.discover_anatomical_gate_checkpoint(str(bad_gate), expected_sha256=gate_sha)
+
+    tokens = {f"{split}_loader_{head}": f"{split}_loader_{head}"
+              for split in ("val", "test") for head in "abc"}
+    monkeypatch.setattr(evaluation, "resolve_dataset_paths", lambda: {})
+    monkeypatch.setattr(evaluation, "_build_eval_loaders", lambda *args, **kwargs: tokens)
+
+    seen_preprocessors = []
+    def fake_collect(model, loader, head, device, max_batches=None, runtime_check=None, input_preprocessor=None):
+        seen_preprocessors.append((loader, input_preprocessor is not None))
+        classes = 14 if head == "head_a" else 1
+        truth = np.tile(np.array([[0.], [1.]]), (1, classes))
+        return truth * 0.8 + 0.1, truth
+
+    monkeypatch.setattr(train_multitask_kaggle, "collect_probabilities", fake_collect)
+    monkeypatch.setattr(evaluation, "collect_probabilities", fake_collect)
+
+    out = tmp_path / "ag_eval_out"
+    evaluation.main([
+        "--checkpoint", str(source),
+        "--run-tag", "ag_convnext_tiny",
+        "--anatomical-gate-checkpoint", str(gate_path),
+        "--eval-xai-lung-samples", "0",
+        "--output-dir", str(out),
+        "--batch-size", "1",
+    ])
+
+    assert len(seen_preprocessors) == 6
+    assert all(used for _, used in seen_preprocessors)
+    assert (out / "best_ag_convnext_tiny_inference.pth").is_file()
+    report = json.loads((out / "ag_convnext_tiny_independent_test_report.json").read_text())
+    threshold = json.loads((out / "optimal_thresholds_ag_convnext_tiny.json").read_text())
+    assert report["run_tag"] == "ag_convnext_tiny"
+    assert report["input_pipeline_identity"]["gate_sha256"] == gate_sha
+    assert threshold["input_pipeline_identity"]["gate_sha256"] == gate_sha
