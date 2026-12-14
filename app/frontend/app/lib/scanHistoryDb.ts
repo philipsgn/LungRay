@@ -1,6 +1,7 @@
 "use client";
 
 import type { ScanHistoryItem } from "../components/ScanHistoryDrawer";
+import { hasCurrentReview } from "./casePolicy";
 
 const DB_NAME = "lungray_local_history";
 const STORE_NAME = "scans";
@@ -76,7 +77,12 @@ export async function loadHistoryFromDb(): Promise<ScanHistoryItem[]> {
     try {
       const { fileBlob, mimeType, ...metadata } = record;
       const file = new File([fileBlob], record.filename, { type: mimeType || "image/png" });
-      hydrated.push({ ...metadata, file, previewUrl: createScanPreview(fileBlob) });
+      // A timestamp alone is not a review of the current report contents.
+      const validReview = hasCurrentReview(metadata.reportRevision, metadata.signedRevision, metadata.signedOffAt);
+      hydrated.push({ ...metadata,
+        signedOffAt: validReview ? metadata.signedOffAt : null,
+        signedRevision: validReview ? metadata.signedRevision : null,
+        file, previewUrl: createScanPreview(fileBlob) });
     } catch { /* A malformed legacy record must not break the drawer. */ }
   }
   return hydrated;

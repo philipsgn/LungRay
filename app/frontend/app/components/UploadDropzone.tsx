@@ -10,6 +10,7 @@ import {
   Sparkles,
   FileCheck,
 } from "lucide-react";
+import { useLocale } from "../lib/locale";
 
 interface DimensionWarning {
   width: number;
@@ -65,12 +66,18 @@ export default function UploadDropzone({
   activeFileName,
   actionSlot,
 }: UploadDropzoneProps) {
+  const { tr } = useLocale();
+  const [sampleError, setSampleError] = useState<string | null>(null);
+  const inspectionVersion = useRef(0);
+  const sampleRequest = useRef<AbortController | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [showPresetsMenu, setShowPresetsMenu] = useState(false);
   const [loadingPreset, setLoadingPreset] = useState<string | null>(null);
   const [dimWarning, setDimWarning] = useState<DimensionWarning | null>(null);
 
   const presetsMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => () => { inspectionVersion.current += 1; sampleRequest.current?.abort(); }, []);
 
   // Close presets menu when clicking outside
   useEffect(() => {
@@ -82,13 +89,20 @@ export default function UploadDropzone({
         setShowPresetsMenu(false);
       }
     }
+    const onEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setShowPresetsMenu(false); };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", onEscape);
+    return () => { document.removeEventListener("mousedown", handleClickOutside); document.removeEventListener("keydown", onEscape); };
   }, []);
 
   const inspectAndSelectFile = useCallback(
     (file: File) => {
+      sampleRequest.current?.abort();
+      sampleRequest.current = null;
+      setLoadingPreset(null);
+      const version = ++inspectionVersion.current;
       setDimWarning(null);
+      setSampleError(null);
 
       if (file.type.startsWith("image/") || file.name.match(/\.(png|jpe?g|webp)$/i)) {
         const objectUrl = URL.createObjectURL(file);
@@ -102,6 +116,7 @@ export default function UploadDropzone({
           const ratio = h > 0 ? Number((w / h).toFixed(2)) : 1.0;
           const isRatioDeviant = ratio > 2.0 || ratio < 0.5;
 
+          if (version !== inspectionVersion.current) return;
           if (isSmall || isRatioDeviant) {
             setDimWarning({
               width: w,
@@ -137,12 +152,13 @@ export default function UploadDropzone({
     (e: React.DragEvent) => {
       e.preventDefault();
       setIsDragging(false);
+      if (disabled || loadingPreset) return;
       const droppedFile = e.dataTransfer.files?.[0];
       if (droppedFile) {
         inspectAndSelectFile(droppedFile);
       }
     },
-    [inspectAndSelectFile]
+    [inspectAndSelectFile, disabled, loadingPreset]
   );
 
   const handleChange = useCallback(
@@ -158,45 +174,55 @@ export default function UploadDropzone({
 
   const handleLoadPreset = async (fileName: string) => {
     if (disabled || loadingPreset) return;
+    const request = new AbortController();
+    sampleRequest.current = request;
+    const version = ++inspectionVersion.current;
     try {
       setLoadingPreset(fileName);
       setDimWarning(null);
-      const res = await fetch(`/demo_samples/${fileName}`);
+      setSampleError(null);
+      const res = await fetch(`/demo_samples/${fileName}`, { signal: request.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
+      if (request.signal.aborted || inspectionVersion.current !== version) return;
       const file = new File([blob], fileName, { type: "image/png" });
       onFileSelect(file);
       setShowPresetsMenu(false);
-    } catch (err) {
-      console.error("Failed to load preset sample:", err);
+    } catch {
+      if (!request.signal.aborted && inspectionVersion.current === version) setSampleError(tr("Không tải được ca mẫu. Vui lòng thử lại.", "Unable to load the sample case. Please retry."));
     } finally {
-      setLoadingPreset(null);
+      if (sampleRequest.current === request) { sampleRequest.current = null; setLoadingPreset(null); }
     }
   };
 
   return (
-    <div className="space-y-2 font-sans select-none">
+    <div className="space-y-3 font-sans select-none">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] leading-relaxed text-[var(--muted)]">
+        <span>{tr("Chỉ dùng ảnh mẫu hoặc dữ liệu đã khử định danh.", "Use sample or de-identified images only.")}</span>
+        <span className="font-mono text-[10px] tracking-wider text-[var(--accent)]">DICOM · PNG · JPEG</span>
+      </div>
+      {sampleError && <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-950/25 px-4 py-3 text-xs text-rose-200">{sampleError}</p>}
       {/* Pre-Validation Dimension Warning */}
       {dimWarning && (
         <div className="bg-amber-950/40 border border-amber-800/80 rounded-xl p-2.5 px-3.5 text-xs text-amber-200 flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
           <span>
-            Non-standard image dimensions ({dimWarning.width}×{dimWarning.height} px, aspect {dimWarning.ratio}). LungRay normalizes automatically to 512×512.
+            {tr("Kích thước ảnh khác chuẩn", "Non-standard image dimensions")} ({dimWarning.width}×{dimWarning.height} px, {tr("tỷ lệ", "aspect")} {dimWarning.ratio}). {tr("LungRay tự chuẩn hóa về 512×512.", "LungRay normalizes automatically to 512×512.")}
           </span>
         </div>
       )}
 
       {/* STATE A: A SCAN IS LOADED -> Unified 1-Line Study Action Strip */}
       {hasFile ? (
-        <div className="bg-[#0B121C] border border-[#1C2937] rounded-2xl p-2 px-3 sm:px-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 shadow-md">
+        <div className="bg-[var(--panel)] border border-[var(--line)] rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 shadow-md">
           {/* Active File Info */}
           <div className="flex items-center gap-2 text-xs min-w-0">
             <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#0A7A74]/20 border border-[#3FD0C4]/40 text-[#3FD0C4] font-medium font-mono shrink-0">
               <FileCheck className="w-3.5 h-3.5" />
-              <span>Scan</span>
+              <span>{tr("Ca chụp", "Scan")}</span>
             </span>
             <span className="text-[#E6EDF4] font-mono truncate min-w-0 flex-1">
-              {activeFileName ?? "Radiograph active"}
+              {activeFileName ?? tr("Ảnh đang mở", "Radiograph active")}
             </span>
           </div>
 
@@ -205,21 +231,22 @@ export default function UploadDropzone({
             {loadingPreset && (
               <span className="text-[11px] text-[#3FD0C4] flex items-center gap-1 animate-pulse mr-1 font-mono">
                 <Sparkles className="w-3 h-3 text-[#3FD0C4]" />
-                Loading...
+                {tr("Đang tải...", "Loading...")}
               </span>
             )}
 
             <label
-              className={`inline-flex items-center gap-1.5 cursor-pointer rounded-lg bg-[#111C2B] border border-[#1C2937] px-2.5 py-1.5 text-xs font-medium text-[#8C9DB0] hover:text-[#E6EDF4] hover:border-slate-600 transition shadow-sm ${
+              className={`inline-flex items-center gap-1.5 cursor-pointer focus-within:ring-2 focus-within:ring-[var(--accent)] focus-within:ring-offset-2 focus-within:ring-offset-[var(--bg)] rounded-xl bg-[var(--panel-card)] border border-[var(--line)] min-h-10 px-3 py-2 text-xs font-medium text-[#8C9DB0] hover:text-[#E6EDF4] hover:border-slate-600 transition shadow-sm ${
                 disabled ? "opacity-50 pointer-events-none" : ""
               }`}
             >
               <FolderOpen className="w-3.5 h-3.5" />
-              <span>Change</span>
+              <span>{tr("Đổi ảnh", "Change")}</span>
               <input
                 type="file"
                 accept=".png,.jpg,.jpeg,.dcm,image/png,image/jpeg,image/jpg"
-                className="hidden"
+                className="sr-only"
+                aria-label={tr("Chọn ảnh X-quang đã khử định danh", "Select a de-identified chest radiograph")}
                 onChange={handleChange}
                 disabled={disabled}
               />
@@ -229,11 +256,13 @@ export default function UploadDropzone({
               <button
                 type="button"
                 onClick={() => setShowPresetsMenu((prev) => !prev)}
+                aria-expanded={showPresetsMenu}
+                aria-controls="sample-case-menu"
                 disabled={disabled || Boolean(loadingPreset)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#111C2B] border border-[#1C2937] px-2.5 py-1.5 text-xs font-medium text-[#8C9DB0] hover:text-[#E6EDF4] hover:border-slate-600 transition disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--panel-card)] border border-[var(--line)] min-h-10 px-3 py-2 text-xs font-medium text-[#8C9DB0] hover:text-[#E6EDF4] hover:border-slate-600 transition disabled:opacity-50"
               >
                 <Layers className="w-3.5 h-3.5" />
-                <span>Samples</span>
+                <span>{tr("Ca mẫu", "Samples")}</span>
                 <ChevronDown
                   className={`w-3 h-3 transition-transform ${
                     showPresetsMenu ? "rotate-180" : ""
@@ -242,9 +271,9 @@ export default function UploadDropzone({
               </button>
 
               {showPresetsMenu && (
-                <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 w-[min(20rem,calc(100vw-2rem))] bg-[#0D1520] border border-[#1C2937] rounded-xl p-2.5 shadow-2xl z-50 animate-in fade-in slide-in-from-top-1">
+                <div id="sample-case-menu" className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 w-[min(20rem,calc(100vw-2rem))] bg-[#0D1520] border border-[#1C2937] rounded-xl p-2.5 shadow-2xl z-50 animate-in fade-in slide-in-from-top-1">
                   <div className="text-[10px] text-[#8C9DB0] font-semibold uppercase tracking-wider pb-2 mb-2 border-b border-[#1C2937]">
-                    Select Clinical Sample Case
+                    {tr("Chọn ca mẫu", "Select Clinical Sample Case")}
                   </div>
                   <div className="space-y-1.5">
                     {PRESETS.map((p) => (
@@ -284,39 +313,40 @@ export default function UploadDropzone({
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          className={`relative border-2 border-dashed rounded-xl p-7 text-center transition-all duration-200 ${
+          className={`relative overflow-hidden border border-dashed rounded-2xl px-5 py-8 sm:py-10 text-center transition-colors duration-200 ${
             isDragging
               ? "border-[#3FD0C4] bg-[#0A7A74]/10 shadow-lg shadow-[#3FD0C4]/10"
-              : "border-[#1C2937] bg-[#0D1520] hover:border-slate-600"
+              : "border-[#1C2937] bg-[var(--panel)] hover:border-[var(--accent)]/50"
           }`}
         >
           {/* Main Drop Content */}
           <div className="flex flex-col items-center justify-center space-y-3">
-            <div className="p-3 rounded-full bg-[#111C2B] border border-[#1C2937] text-[#3FD0C4]">
+            <div className="p-4 rounded-2xl bg-[var(--panel-card)] border border-[var(--line)] text-[var(--accent)]">
               <UploadCloud className="w-7 h-7" />
             </div>
 
             <div>
               <p className="text-sm font-semibold text-[#E6EDF4]">
-                Drop chest radiograph here, or choose from computer
+                {tr("Mở một ảnh X-quang để bắt đầu", "Drop chest radiograph here, or choose from computer")}
               </p>
               <p className="text-xs text-[#8C9DB0] mt-0.5">
-                Supports DICOM (.dcm), PNG, JPEG
+                {tr("Kéo thả ảnh vào đây hoặc chọn tệp từ thiết bị", "Supports DICOM (.dcm), PNG, JPEG")}
               </p>
             </div>
 
             {/* Single Unified Browse Button */}
             <label
-              className={`inline-flex items-center gap-1.5 cursor-pointer rounded-lg bg-[#0A7A74] hover:bg-[#0A7A74]/80 border border-[#3FD0C4]/50 px-4 py-2 text-xs font-semibold text-white transition-all shadow-md shadow-[#3FD0C4]/20 ${
+              className={`inline-flex items-center gap-1.5 cursor-pointer focus-within:ring-2 focus-within:ring-[var(--accent)] focus-within:ring-offset-2 focus-within:ring-offset-[var(--bg)] rounded-lg bg-[#0A7A74] hover:bg-[#0A7A74]/80 border border-[#3FD0C4]/50 px-4 py-2 text-xs font-semibold text-white transition-all shadow-md shadow-[#3FD0C4]/20 ${
                 disabled ? "opacity-50 pointer-events-none" : ""
               }`}
             >
               <FolderOpen className="w-3.5 h-3.5" />
-              <span>Select CXR File</span>
+              <span>{tr("Chọn ảnh X-quang", "Select CXR File")}</span>
               <input
                 type="file"
                 accept=".png,.jpg,.jpeg,.dcm,image/png,image/jpeg,image/jpg"
-                className="hidden"
+                className="sr-only"
+                aria-label={tr("Chọn ảnh X-quang đã khử định danh", "Select a de-identified chest radiograph")}
                 onChange={handleChange}
                 disabled={disabled}
               />
@@ -325,7 +355,7 @@ export default function UploadDropzone({
             {/* Integrated Quick Sample Cases (Clickable Pills) */}
             <div className="pt-3 mt-1 border-t border-[#1C2937]/80 w-full max-w-xl">
               <p className="text-[11px] text-[#8C9DB0] uppercase tracking-wider font-semibold mb-2">
-                Or test with a clinical sample case:
+                {tr("Hoặc khám phá quy trình qua ca mẫu", "Or test with a clinical sample case:")}
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2">
                 {PRESETS.map((p) => (
@@ -334,7 +364,7 @@ export default function UploadDropzone({
                     type="button"
                     onClick={() => handleLoadPreset(p.id)}
                     disabled={disabled || Boolean(loadingPreset)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#111C2B] border border-[#1C2937] hover:border-[#3FD0C4] text-xs text-[#E6EDF4] transition disabled:opacity-50 group"
+                    className="inline-flex min-h-11 items-center gap-2 px-3 py-2 rounded-xl bg-[var(--panel-card)] border border-[var(--line)] hover:border-[var(--accent)] text-xs text-[var(--ink)] transition disabled:opacity-50 group"
                   >
                     <span className="font-medium group-hover:text-[#3FD0C4]">{p.name}</span>
                     <span className={`text-[9px] font-mono px-1 py-0.2 rounded border ${p.badgeColor}`}>

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import localFont from "next/font/local";
+import { LocaleProvider } from "./lib/locale";
 
 const workstationFont = localFont({ src: "./fonts/GeistVF.woff", display: "swap" });
 
@@ -25,8 +26,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className={`${workstationFont.className} antialiased min-h-screen`}>{children}</body>
+    <html lang="vi">
+      <body className={`${workstationFont.className} antialiased min-h-screen`}><LocaleProvider>{children}</LocaleProvider></body>
     </html>
   );
 }

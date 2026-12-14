@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { cardiothoracicRatio } from "../lib/pacsUtils";
+import { useLocale } from "../lib/locale";
 import { AlertTriangle, Columns, RotateCcw, Ruler, ShieldAlert, ShieldCheck } from "lucide-react";
 import { ViewMode, WL_PRESETS } from "./ViewportControlDock";
 
@@ -69,6 +70,7 @@ export default function HeatmapViewer({
   resetSignal = 0,
   onResetViewport,
 }: HeatmapViewerProps) {
+  const { tr } = useLocale();
   const [localViewMode, setLocalViewMode] = useState<ViewMode>("both");
   const [localSplitView, setLocalSplitView] = useState(false);
   const [localInverted, setLocalInverted] = useState(false);
@@ -91,15 +93,13 @@ export default function HeatmapViewer({
   const [cardiacLine, setCardiacLine] = useState<LineSegment | null>(null);
   const [thoracicLine, setThoracicLine] = useState<LineSegment | null>(null);
   const [drawingLine, setDrawingLine] = useState<LineSegment | null>(null);
-  const lastResetSignal = useRef(resetSignal);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  if (lastResetSignal.current !== resetSignal) {
-    lastResetSignal.current = resetSignal;
-    if (cardiacLine !== null) setCardiacLine(null);
-    if (thoracicLine !== null) setThoracicLine(null);
-    if (drawingLine !== null) setDrawingLine(null);
-  }
+  useEffect(() => {
+    setCardiacLine(null);
+    setThoracicLine(null);
+    setDrawingLine(null);
+  }, [resetSignal, original]);
 
   const resetViewport = () => {
     setCardiacLine(null);
@@ -120,8 +120,8 @@ export default function HeatmapViewer({
     if (!containerRef.current) return { x: 0, y: 0 };
     const rect = containerRef.current.getBoundingClientRect();
     return {
-      x: Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100)),
-      y: Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100)),
+      x: Math.max(0, Math.min(100, ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100)),
+      y: Math.max(0, Math.min(100, ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100)),
     };
   };
 
@@ -173,34 +173,37 @@ export default function HeatmapViewer({
   return (
     <div
       ref={containerRef}
+      role="region"
+      aria-label={tr("Khung đọc ảnh X-quang", "Radiograph viewport")}
+      data-testid="cxr-viewport"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={() => setDrawingLine(null)}
-      className={`relative w-full h-[46vh] min-h-[290px] max-h-[400px] lg:h-[calc(100vh-14.5rem)] lg:min-h-[430px] lg:max-h-[650px] bg-[#05080E] rounded-2xl overflow-hidden border shadow-2xl transition-all duration-200 select-none ${
+      className={`relative w-full h-[46vh] min-h-[290px] max-h-[400px] lg:h-[calc(100dvh-16rem)] lg:min-h-[480px] lg:max-h-[780px] bg-[#05080E] rounded-2xl overflow-hidden border shadow-lg transition-colors duration-200 select-none ${
         ctrActive ? "cursor-crosshair touch-none" : "cursor-default"
-      } ${isRejected ? "border-rose-600 ring-2 ring-rose-600/40" : "border-[#1C2937]"}`}
+      } ${isRejected ? "border-rose-600 ring-2 ring-rose-600/40" : "border-[var(--line)]"}`}
     >
       {original ? (
         splitView ? (
-          <div className="absolute inset-0 grid grid-cols-2 divide-x divide-[#3FD0C4]/50">
+          <div className="absolute inset-0 grid grid-cols-2 divide-x divide-[var(--accent)]/50">
             <div className="relative w-full h-full overflow-hidden">
               <Image
                 src={original}
-                alt="Original Radiograph"
+                alt={tr("Ảnh X-quang gốc", "Original Radiograph")}
                 fill
                 className="object-contain"
                 style={{ filter: imgFilter, transform: `scale(${zoom})` }}
                 priority
               />
-              <span className="absolute top-3 left-3 px-2 py-0.5 rounded bg-[#070B12]/80 border border-[#1C2937] text-[10px] font-mono text-[#CBD5E1] z-20">
-                ORIGINAL
+              <span className="absolute top-3 left-3 px-2 py-0.5 rounded bg-[var(--bg)]/80 border border-[var(--line)] text-[10px] font-mono text-[#CBD5E1] z-20">
+                {tr("ẢNH GỐC", "ORIGINAL")}
               </span>
             </div>
             <div className="relative w-full h-full overflow-hidden">
               <Image
                 src={original}
-                alt="Localized Radiograph"
+                alt={tr("Ảnh X-quang có định vị", "Localized Radiograph")}
                 fill
                 className="object-contain"
                 style={{ filter: imgFilter, transform: `scale(${zoom})` }}
@@ -209,7 +212,7 @@ export default function HeatmapViewer({
               {heatmap && !isRejected && (
                 <Image
                   src={heatmap}
-                  alt="Grad-CAM++ Overlay"
+                  alt={tr("Lớp giải thích Grad-CAM++", "Grad-CAM++ Overlay")}
                   fill
                   className="object-contain transition-opacity duration-150"
                   style={{ opacity: alpha / 100, mixBlendMode: heatmapHasAlpha ? "normal" : "screen", transform: `scale(${zoom})` }}
@@ -219,14 +222,14 @@ export default function HeatmapViewer({
               {contour && !isRejected && (
                 <Image
                   src={contour}
-                  alt="Lesion Iso-Contour"
+                  alt={tr("Đường viền vùng kích hoạt", "Lesion Iso-Contour")}
                   fill
                   className="object-contain pointer-events-none"
                   style={{ mixBlendMode: contourHasAlpha ? "normal" : "screen", transform: `scale(${zoom})` }}
                   priority
                 />
               )}
-              <span className="absolute top-3 right-3 px-2 py-0.5 rounded bg-[#0A7A74]/80 border border-[#3FD0C4]/40 text-[10px] font-mono text-white z-20">
+              <span className="absolute top-3 right-3 px-2 py-0.5 rounded bg-[#0A7A74]/80 border border-[var(--accent)]/40 text-[10px] font-mono text-white z-20">
                 GRAD-CAM++
               </span>
             </div>
@@ -235,7 +238,7 @@ export default function HeatmapViewer({
           <>
             <Image
               src={original}
-              alt="Chest Radiograph"
+              alt={tr("Ảnh X-quang", "Chest Radiograph")}
               fill
               className="object-contain"
               style={{ filter: imgFilter, transform: `scale(${zoom})` }}
@@ -244,7 +247,7 @@ export default function HeatmapViewer({
             {heatmap && !isRejected && (viewMode === "both" || viewMode === "heatmap") && (
               <Image
                 src={heatmap}
-                alt="Grad-CAM activation overlay"
+                alt={tr("Lớp kích hoạt Grad-CAM", "Grad-CAM activation overlay")}
                 fill
                 className="object-contain transition-opacity duration-150"
                 style={{ opacity: alpha / 100, mixBlendMode: heatmapHasAlpha ? "normal" : "screen", transform: `scale(${zoom})` }}
@@ -254,7 +257,7 @@ export default function HeatmapViewer({
             {contour && !isRejected && (viewMode === "both" || viewMode === "contour") && (
               <Image
                 src={contour}
-                alt="Lesion boundary contours"
+                alt={tr("Đường viền vùng kích hoạt", "Lesion boundary contours")}
                 fill
                 className="object-contain transition-opacity duration-150 pointer-events-none"
                 style={{ mixBlendMode: contourHasAlpha ? "normal" : "screen", transform: `scale(${zoom})` }}
@@ -264,15 +267,15 @@ export default function HeatmapViewer({
           </>
         )
       ) : (
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-[#8C9DB0] gap-2 font-sans">
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-[var(--muted)] gap-2 font-sans">
           <svg className="w-12 h-12 stroke-current opacity-25" viewBox="0 0 24 24" fill="none" strokeWidth="1.5">
             <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
           </svg>
-          <span className="text-xs tracking-wider uppercase font-semibold text-[#8C9DB0]">
-            No Radiograph Loaded
+          <span className="text-xs tracking-wider uppercase font-semibold text-[var(--muted)]">
+            {tr("Chưa mở ảnh X-quang", "No Radiograph Loaded")}
           </span>
           <span className="text-[11px] text-[#566475]">
-            Drop a CXR scan or choose a Sample Case above
+            {tr("Nạp ảnh hoặc chọn ca mẫu để bắt đầu", "Drop a CXR scan or choose a Sample Case above")}
           </span>
         </div>
       )}
@@ -304,25 +307,21 @@ export default function HeatmapViewer({
       {original && (
         <div className="absolute top-3 left-3 flex flex-col gap-1.5 z-20 pointer-events-none">
           {diseaseName && !splitView && (
-            <div className="inline-flex items-center gap-2 rounded-lg border border-[#1C2937] bg-[#070B12]/80 px-2.5 py-1 text-xs font-medium text-[#E6EDF4] backdrop-blur-md">
-              <span className={`h-2 w-2 rounded-full ${isExplaining ? "bg-amber-400 animate-pulse" : "bg-[#3FD0C4]"}`} />
-              <span>Target: {diseaseName}</span>
+            <div className="inline-flex items-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--bg)]/80 px-2.5 py-1 text-xs font-medium text-[var(--ink)] backdrop-blur-md">
+              <span className={`h-2 w-2 rounded-full ${isExplaining ? "bg-amber-400 animate-pulse" : "bg-[var(--accent)]"}`} />
+              <span>{tr("Đích", "Target")}: {diseaseName}</span>
             </div>
           )}
           {ctrActive && !ctrValue && (
             <div className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/80 px-2.5 py-1 text-[11px] font-medium text-amber-200 backdrop-blur-md">
               <Ruler className="w-3.5 h-3.5" />
-              <span>{!cardiacLine ? "Step 1: Drag widest cardiac width" : "Step 2: Drag inner thoracic width"}</span>
+              <span>{!cardiacLine ? tr("Bước 1: Kéo đo chiều ngang bóng tim", "Step 1: Drag widest cardiac width") : tr("Bước 2: Kéo đo chiều ngang lồng ngực", "Step 2: Drag inner thoracic width")}</span>
             </div>
           )}
           {ctrValue !== null && (
-            <div className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-mono font-bold backdrop-blur-md ${
-              ctrValue > 0.5
-                ? "border-rose-500/50 bg-rose-950/85 text-rose-200"
-                : "border-emerald-500/50 bg-emerald-950/85 text-emerald-200"
-            }`}>
+            <div role="status" className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent)]/40 bg-[var(--bg)]/90 px-2.5 py-1 text-[11px] font-mono font-medium text-[var(--accent)] backdrop-blur-md">
               <Ruler className="w-3.5 h-3.5" />
-              <span>CTR: {ctrValue.toFixed(2)} ({ctrValue > 0.5 ? "Enlarged > 0.50" : "Normal ≤ 0.50"})</span>
+              <span>CTR: {ctrValue.toFixed(2)} · {tr("đo thủ công, tham khảo", "manual measurement, reference only")}</span>
             </div>
           )}
         </div>
@@ -343,7 +342,7 @@ export default function HeatmapViewer({
             ) : (
               <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
             )}
-            <span>In-Lung Energy: {(inLungRatio * 100).toFixed(1)}%</span>
+            <span>{tr("Năng lượng trong phổi", "In-Lung Energy")}: {(inLungRatio * 100).toFixed(1)}%</span>
           </div>
         </div>
       )}
@@ -354,41 +353,44 @@ export default function HeatmapViewer({
           onPointerDown={(e) => e.stopPropagation()}
           onPointerMove={(e) => e.stopPropagation()}
           onPointerUp={(e) => e.stopPropagation()}
-          className="absolute bottom-2.5 left-1/2 -translate-x-1/2 max-w-[calc(100%-1rem)] flex flex-wrap items-center justify-center gap-1 rounded-2xl sm:rounded-full border border-[#1C2937] bg-[#070B12]/88 px-2 py-1 backdrop-blur-md shadow-xl z-30 pointer-events-auto"
+          className="absolute bottom-2.5 left-1/2 -translate-x-1/2 max-w-[calc(100%-1rem)] flex flex-wrap items-center justify-center gap-1 rounded-2xl sm:rounded-full border border-[var(--line)] bg-[#0b151f] px-2 py-1 shadow-xl z-30 pointer-events-auto"
         >
           {(["both", "heatmap", "contour", "raw"] as const).map((m) => (
             <button
               key={m}
               type="button"
+              aria-pressed={!splitView && viewMode === m}
               onClick={() => {
                 setViewMode(m);
                 setSplitView(false);
               }}
-              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition-all ${
+              className={`min-h-8 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${
                 !splitView && viewMode === m
                   ? "bg-[#0A7A74] text-white"
-                  : "text-[#8C9DB0] hover:text-[#E6EDF4]"
+                  : "text-[var(--muted)] hover:text-[var(--ink)]"
               }`}
             >
-              {m === "both" ? "Dual" : m === "heatmap" ? "CAM++" : m === "contour" ? "Contours" : "Raw"}
+              {m === "both" ? tr("Kết hợp", "Dual") : m === "heatmap" ? "CAM++" : m === "contour" ? tr("Đường viền", "Contours") : tr("Gốc", "Raw")}
             </button>
           ))}
-          <span className="h-3 w-px bg-[#1C2937]" />
+          <span className="h-3 w-px bg-[var(--line)]" />
           <button
             type="button"
             onClick={() => setSplitView(!splitView)}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-all ${
-              splitView ? "bg-[#0A7A74] text-white" : "text-[#8C9DB0] hover:text-[#E6EDF4]"
+            aria-pressed={splitView}
+            className={`inline-flex items-center gap-1 min-h-8 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${
+              splitView ? "bg-[#0A7A74] text-white" : "text-[var(--muted)] hover:text-[var(--ink)]"
             }`}
           >
             <Columns className="w-3 h-3" />
-            Split
+            {tr("So sánh", "Split")}
           </button>
           <button
             type="button"
             onClick={toggleCtr}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-all ${
-              ctrActive ? "bg-amber-600 text-white" : "text-[#8C9DB0] hover:text-[#E6EDF4]"
+            aria-pressed={ctrActive}
+            className={`inline-flex items-center gap-1 min-h-8 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${
+              ctrActive ? "bg-amber-600 text-white" : "text-[var(--muted)] hover:text-[var(--ink)]"
             }`}
           >
             <Ruler className="w-3 h-3" />
@@ -397,8 +399,9 @@ export default function HeatmapViewer({
           <button
             type="button"
             onClick={resetViewport}
-            className="p-1 rounded-full text-[#8C9DB0] hover:text-white transition-all"
-            title="Reset Viewport"
+            className="min-h-8 min-w-8 p-1 rounded-full text-[var(--muted)] hover:text-white transition-all"
+            title={tr("Đặt lại khung ảnh", "Reset Viewport")}
+            aria-label={tr("Đặt lại khung ảnh", "Reset Viewport")}
           >
             <RotateCcw className="w-3 h-3" />
           </button>
@@ -407,17 +410,17 @@ export default function HeatmapViewer({
 
       {/* OOD Fail-Safe Lockout Overlay */}
       {isRejected && (
-        <div className="absolute inset-0 bg-[#070B12]/92 backdrop-blur-md z-35 flex flex-col items-center justify-center p-6 text-center text-rose-300">
+        <div className="absolute inset-0 bg-[var(--bg)]/92 backdrop-blur-md z-40 flex flex-col items-center justify-center p-6 text-center text-rose-300">
           <div className="w-12 h-12 rounded-full bg-rose-950/80 border border-rose-600/80 flex items-center justify-center mb-3 text-rose-400">
             <AlertTriangle className="w-6 h-6" />
           </div>
           <h3 className="text-base font-bold uppercase tracking-wider text-rose-200">
-            {isUnavailable ? "Analysis unavailable" : "Fail-Safe OOD Lockout Triggered"}
+            {isUnavailable ? tr("Chưa thể phân tích", "Analysis unavailable") : tr("Ảnh bị từ chối bởi bảo vệ OOD", "Fail-Safe OOD Lockout Triggered")}
           </h3>
           <p className="text-xs text-rose-300/80 max-w-md mt-1.5 leading-relaxed">
             {isUnavailable
-              ? "The inference server could not be reached. No diagnostic analysis was performed. Reconnect and retry."
-              : "Input rejected by the safety policy. Automated interpretation is blocked; verify the original image and review the reported rejection reasons."}
+              ? tr("Không kết nối được máy chủ. Chưa có phân tích chẩn đoán nào được thực hiện. Vui lòng kết nối lại và thử lại.", "The inference server could not be reached. No diagnostic analysis was performed. Reconnect and retry.")
+              : tr("Đầu vào không đáp ứng chính sách an toàn. Diễn giải tự động bị khóa; hãy kiểm tra ảnh gốc và lý do từ chối.", "Input rejected by the safety policy. Automated interpretation is blocked; verify the original image and review the reported rejection reasons.")}
           </p>
         </div>
       )}

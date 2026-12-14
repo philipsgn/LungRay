@@ -29,7 +29,8 @@ export interface ThresholdAwarePrediction {
   head_a_thresholds?: Record<string, number>;
   head_b_tb_screening?: { is_positive?: boolean };
   head_c_covidx?: { is_positive?: boolean };
-  safety?: { decision?: string };
+  safety?: { decision?: string; is_safe?: boolean };
+  inference_source?: string;
 }
 
 export function resolveDiseaseThreshold(
@@ -44,7 +45,7 @@ export function countDetectedFindings(
   prediction: ThresholdAwarePrediction | null | undefined,
   fallbackThresholds: Record<string, number>
 ): number {
-  if (!prediction || prediction.safety?.decision === "REJECT") return 0;
+  if (!prediction || prediction.safety?.decision !== "ACCEPT" || prediction.safety.is_safe !== true || prediction.inference_source === "unavailable") return 0;
   let count = 0;
   if (prediction.head_b_tb_screening?.is_positive) count += 1;
   if (prediction.head_c_covidx?.is_positive) count += 1;

@@ -514,3 +514,39 @@ Live browser checks on the reported frontend commit 780a899 (not exposed by the 
 The independent local corrections make positive-Head-C auditing use multi-scale Grad-CAM++ with 0.4/0.6 fusion and the same letterboxed anatomical mask grid, reject invalid energy values, validate pipeline version/resolution, and bind gate-file changes to atomic model/preprocessor reload publication. These corrections are not yet deployed. Audit evidence and final acceptance results are in results/11_12_ag_convnext_audit/INDEPENDENT_AUDIT.md. No new Production inference latency guarantee or CPU/CUDA numerical parity is asserted; the evaluation explicitly marks cpu_cuda_parity_measured=false.
 
 Acceptance on 11 December 2026: powershell -ExecutionPolicy Bypass -File scripts/verify.ps1 returned exit code 0; 428/428 Python tests, Compileall, Ruff and Rule 10 integrity checks completed successfully. Frontend acceptance completed with 32/32 tests and a successful Next.js production build including TypeScript/lint. Local safety fixes remain uncommitted and are not deployed; Production E2E observations refer to HF commit d8fda628.
+
+
+## Cập nhật workspace và atlas giải phẫu ngày 12-12-2026
+
+Đợt nâng cấp workspace đã triển khai UI bốn tab và anatomy dùng chung. Nghiệm thu phần mềm đang được tổng hợp; việc phát hành mesh vẫn chờ chuyên gia thẩm định. Trạng thái này không thay đổi các kết quả mô hình hoặc đánh giá lâm sàng lịch sử.
+
+Giao diện mặc định tiếng Việt, có chuyển tiếng Anh; nội dung nguồn y khoa giữ nguyên. Chính sách báo cáo dùng chung yêu cầu safety ACCEPT, is_safe=true, dữ liệu suy luận khả dụng và audit XAI hợp lệ với năng lượng trong phổi từ 80% trở lên, không có cảnh báo mask. Khi không đạt, kết luận AI và thao tác duyệt/xuất bị giữ lại. RAG tham khảo vẫn dùng được với ca an toàn nhưng XAI bị giữ; OOD, safety chưa rõ hoặc backend không khả dụng khóa RAG theo ca. Đổi nội dung báo cáo tạo revision và vô hiệu hóa bản duyệt demo cũ; bản duyệt này không phải chữ ký lâm sàng được xác thực. Hủy yêu cầu và kiểm tra phiên bản ngăn phản hồi cũ ghi đè ca mới; History cũ thiếu revision không được tự coi là đã duyệt.
+
+Atlas không làm đổi báo cáo, revision, safety hoặc gọi RAG; URL atlas không mang thông tin ca. BodyParts3D 4.0 có nguồn CC BY 4.0 và checksum từng tệp, nhưng tất cả mesh vẫn đang chờ thẩm định giải phẫu nên không được phục vụ trong Production. Nhóm phổi 4.0 chỉ có các nhánh phế quản/mạch bên trong, không có bề mặt nhu mô bao ngoài; màng phổi chưa có mesh được duyệt. Đây là giới hạn dữ liệu được công bố, không được thay bằng hình học giả hoặc tuyên bố độ chính xác lâm sàng.
+
+Đặc tả và bằng chứng: docs/ANATOMY_ATLAS.md; results/12_12_pacs_redesign/. Các thay đổi hiện chỉ ở workspace, chưa commit, push hoặc triển khai.
+
+Nghiệm thu phần mềm ngày 12-12-2026: lệnh powershell -ExecutionPolicy Bypass -File scripts/verify.ps1 kết thúc mã 0, với 431/431 kiểm thử Python, Compileall, Ruff và kiểm tra toàn vẹn Rule 10 đạt chuẩn. Frontend đạt 62/62 kiểm thử và production build thành công, bao gồm TypeScript/lint. E2E development và bản build production chạy trên máy kiểm thử; không phải tái kiểm chứng Production đang triển khai. Các giới hạn nguồn mesh và thẩm định giải phẫu nêu trên vẫn còn hiệu lực.
+
+
+Cập nhật bảo mật dependency ngày 12-12-2026: npm audit giảm từ 16 advisory (2 critical) xuống 0 ở thời điểm kiểm tra. Frontend dùng Next.js 15.5.29, React 19.3.1, ESLint 9.39.5 và PostCSS 8.5.35 (override cùng nhánh 8.x). Route anatomy chuyển sang await params và lint chuyển sang flat config để tương thích framework. Không thay đổi logic AI, mô hình, thresholds hoặc chính sách an toàn. Bằng chứng: results/12_12_npm_security/.
+
+
+## Atlas MVP 2D — 13-12-2026
+
+MVP dùng sơ đồ vector 2D hiện có: nhãn Phổi phải/Right lung và Phổi trái/Left lung, tìm tên VI/EN/Latin, bật/tắt lớp, opacity, isolate và Reset. Trang anatomy độc lập và phần mở rộng trong Đọc phim dùng chung thành phần. Mô tả chức năng cơ bản có liên kết NHLBI/UAMS; sơ đồ giản lược, không theo tỷ lệ, không hiển thị đầy đủ số xương sườn, màng phổi, phân thùy hay tổn thương. Chưa có hai chế độ bác sĩ/người bệnh riêng.
+
+MVP không tải manifest, mesh hay WebGL; nút 3D bị khóa. Asset vẫn pending, release_approved=false; chính sách endpoint 3D giữ nguyên. Không đổi mô hình, checkpoint, thresholds, inference, báo cáo, revision hoặc khóa OOD/RAG. Không suy diễn vị trí bệnh từ lựa chọn atlas. Sơ đồ vector không dùng mesh BodyParts3D; giấy phép mesh vẫn được giữ trong hồ sơ riêng.
+
+Thay đổi local chưa commit/push/deploy, không phải chứng nhận giải phẫu hoặc phê duyệt phát hành. Hồ sơ nghiệm thu và preview: results/13_12_atlas_2d_mvp/.
+
+Nghiệm thu MVP 2D ngày 13-12-2026: Python xác nhận 456 bài qua lượt toàn bộ 454 đạt và lượt chạy lại 2 bài lỗi quyền thư mục tạm; không tuyên bố một lượt toàn bộ xanh. Verify tiếp tục với TEMP/TMP trong workspace và --lf kết thúc mã 0, gồm Compileall, Ruff, Rule 10. Frontend 64/64 và build đạt. Preview desktop/mobile và khóa 3D được kiểm tra local; chưa chạy suy luận OOD browser trong lượt này. Hồ sơ: results/13_12_atlas_2d_mvp/MVP_ACCEPTANCE.html.
+
+
+## Cập nhật Atlas 2D thống nhất, Desk Review BP3D 4.3 & Kế hoạch 3D — 14-12-2026
+
+- **Giao diện thống nhất (thay thế định hướng 13-12-2026)**: Bỏ tách chế độ Bác sĩ / Người bệnh; toàn bộ người dùng thao tác trên một giao diện thống nhất (`app/frontend/app/components/anatomy/ThoracicAnatomy.tsx`, `app/frontend/app/globals.css`). Hai chế độ `Màu giải phẫu` và `X-quang PA` chỉ là hai kiểu hiển thị của cùng sơ đồ tổng quát, không phải ảnh chụp thực tế hay kết quả ca bệnh; không gán tỷ lệ đo hay vị trí tổn thương từ sơ đồ.
+- **8 mốc giải phẫu X-quang PA chuẩn FMA trên 5 lớp**: `Khí quản & phế quản gốc` (`FMA7394 · FMA7395 / FMA7396`), `Phổi phải` (`FMA7309`), `Phổi trái` (`FMA7310`), `Tim` (`FMA7088`), `Xương đòn` (`FMA13322 (R) · FMA13323 (L)`), `Xương ức` (`FMA7485`, vẽ mờ nét đứt ở chế độ X-quang PA và ghi rõ không hiện như đường xương tách biệt trên phim PA chuẩn), `Lồng ngực` (`FMA7480`, cung sườn biểu tượng), `Cơ hoành` (`FMA13295`). Hỗ trợ click/hover/bàn phím (`Enter`/`Space` chặn cuộn trang, cấu trúc ẩn bị gỡ khỏi DOM SVG), bật/tắt nhãn, giữ khóa nút 3D (`data-model-ready={false}`), endpoint 3D Production trả `404` và không có callback dự đoán/RAG.
+- **Desk Review BP3D 4.3 (`results/13_12_bp3d43_desk_review/DESK_REVIEW_REPORT.md`)**: Chốt `STOP_AS_UNQUALIFIED_CANDIDATE` (`FJ3178`/`FJ6297` giữ nguyên `UNRESOLVED_SOURCE_REDUNDANCY` với `6,833` cặp tam giác giao xuyên sàng lọc; `FJ6595`/`FJ6597` giữ cả hai `KEEP_BOTH_MAPPED_PIECES`). Phân biệt rõ `68` OBJ nguồn, `68` GLB preview, `30` tệp lịch sử bảo vệ và `177` mục trong chỉ mục `evidence-sha256.json` (`157` CSV cặp + `20` tệp hồ sơ). Toàn bộ hash nguyên vẹn, `mesh_edits = 0`, `pending = true`, `release_approved = false`.
+- **Kế hoạch 3D tương lai & Bằng chứng OOD**: Lập kế hoạch CT mở chuẩn `TotalSegmentator` (`CC BY 4.0`, 7 cấu trúc đồng bộ 2D, `GLB <= 4.0 MiB`, công bố rõ thiếu cơ hoành/màng phổi, lazy-load sau khi có thẩm định giải phẫu) tại `docs/ANATOMY_3D_IMPLEMENTATION_PLAN.md`. Ghi nhận kiểm chứng live OOD-to-RAG trên backend Standard CADx tại `results/14_12_ood_rag_completion/evidence.json` (`04_ood_anomaly_synthetic.png` -> `REJECT`, `is_safe=false`, RAG `BLOCKED_OOD` với 0 thẻ).
+- **Nghiệm thu & Trạng thái phát hành**: Không lấy số liệu cũ ngày 13-12-2026 (`64` frontend / `456` Python cũ) cho bản nâng cấp mới; hồ sơ tự kiểm kỹ thuật, ảnh chụp desktop/mobile, đo tương phản WCAG AA, kết quả bàn phím và một đợt nghiệm thu cuối lưu tại `results/14_12_atlas_unified_audit/` (`docs/ANATOMY_ATLAS.md`). Chỉ thay đổi tại workspace local; chưa commit/push/deploy.

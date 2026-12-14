@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { BookOpen, Search, Sparkles, ExternalLink, ShieldAlert, CheckCircle2, GitBranch, ChevronDown, ChevronUp } from "lucide-react";
 import { PredictionResponse, RagQueryResponse } from "../types";
 import { queryClinicalRag } from "../lib/api";
+import { useLocale } from "../lib/locale";
+import { deriveCaseCapabilities } from "../lib/casePolicy";
 import {
   clinicalRagContextKey,
   parseStructuredRagAnswer,
@@ -12,9 +14,9 @@ import {
 } from "../lib/ragPresentation";
 
 const QUICK_PROMPTS = [
-  "What are the key imaging hallmarks?",
-  "What are the differential diagnoses?",
-  "Recommended follow-up and clinical workup?",
+  { vi: "Đặc điểm hình ảnh chính?", en: "What are the key imaging hallmarks?" },
+  { vi: "Chẩn đoán phân biệt?", en: "What are the differential diagnoses?" },
+  { vi: "Hướng thăm khám tiếp theo?", en: "Recommended follow-up and clinical workup?" },
 ];
 
 interface Props {
@@ -27,6 +29,7 @@ export default function ClinicalRagAssistant(props: Props) {
 }
 
 function ClinicalRagSession({ prediction, ratio }: Props) {
+  const { tr } = useLocale();
   const [result, setResult] = useState<RagQueryResponse | null>(null);
   const [question, setQuestion] = useState("");
   const [error, setError] = useState("");
@@ -34,13 +37,26 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
   const [showAllExtracts, setShowAllExtracts] = useState(false);
   const [expandAllCards, setExpandAllCards] = useState(false);
   const generation = useRef(0);
+  const pendingRequest = useRef<AbortController | null>(null);
   const sourceChecked = ragVerificationLabel(result) === "Source text checked";
-  const safe =
-    prediction.safety?.is_safe === true &&
-    prediction.safety.decision !== "REJECT" &&
-    !prediction.report?.is_blocked;
+  const verificationText = ragVerificationLabel(result);
+  const verificationVi: Record<string, string> = {
+    "OOD blocked": "Đã khóa do OOD", "Reference unavailable": "Chưa có tài liệu",
+    "No evidence matched": "Chưa tìm thấy bằng chứng", "Source text checked": "Đã đối chiếu văn bản nguồn",
+    "Not verified": "Chưa đối chiếu nguồn",
+  };
+  const synthesisText = ragSynthesisLabel(result);
+  const synthesisVi: Record<string, string> = {
+    "Gemini source selection": "Chọn nguồn qua Gemini", "Offline fallback": "Dự phòng ngoại tuyến",
+    "Offline extractive": "Trích xuất ngoại tuyến",
+  };
+  const safe = deriveCaseCapabilities({ prediction, busy: false, inLungRatio: ratio,
+    auditPass: null, maskWarning: "", noActivation: false }).canQueryReferences;
 
   async function ask(text: string) {
+    pendingRequest.current?.abort();
+    const controller = new AbortController();
+    pendingRequest.current = controller;
     const current = ++generation.current;
     setBusy(true);
     setError("");
@@ -54,11 +70,11 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
         anatomical_locations: prediction.report?.anatomical_locations ?? [],
         is_safe: safe,
         in_lung_ratio: ratio,
-      });
+      }, controller.signal);
       if (current === generation.current) setResult(response);
     } catch {
-      if (current === generation.current) {
-        setError("Unable to retrieve knowledge cards. Please retry.");
+      if (current === generation.current && !controller.signal.aborted) {
+        setError(tr("Không thể truy xuất tài liệu. Vui lòng thử lại.", "Unable to retrieve knowledge cards. Please retry."));
       }
     } finally {
       if (current === generation.current) setBusy(false);
@@ -66,16 +82,17 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
   }
 
   useEffect(() => {
-    void ask(QUICK_PROMPTS[0]);
+    void ask(QUICK_PROMPTS[0].en);
     return () => {
       generation.current += 1;
+      pendingRequest.current?.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
     <section
-      className="rounded-xl border border-[#1C2937] bg-[#0D1520] p-4 space-y-4 font-sans select-none shadow-md"
+      className="pacs-panel rounded-2xl border border-[#1C2937] bg-[#0D1520] p-4 sm:p-6 space-y-5 font-sans shadow-xl min-w-0"
       aria-label="Grounded Clinical RAG Assistant"
     >
       <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-[#1C2937]">
@@ -85,28 +102,28 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
           </div>
           <div>
             <h3 className="text-sm font-bold text-[#E6EDF4]">
-              Grounded Clinical Knowledge Assistant (RAG)
+              {tr("Trợ lý tri thức có dẫn nguồn", "Grounded Clinical Knowledge Assistant (RAG)")}
             </h3>
             <p className="text-xs text-[#8C9DB0]">
-              Clinical reference retrieval (BM25 + TF-IDF RRF) · WHO ICD-10 &amp; Fleischner Society (2024)
+              {tr("Tra cứu tham khảo · WHO ICD-10 và Fleischner Society (2024)", "Clinical reference retrieval (BM25 + TF-IDF RRF) · WHO ICD-10 & Fleischner Society (2024)")}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
           {ragSynthesisLabel(result) && (
-            <span className="rounded-md bg-[#111C2B] border border-[#1C2937] px-2 py-1 text-[10px] font-mono text-[#8C9DB0]">
-              {ragSynthesisLabel(result)}
+            <span className="rounded-md bg-[#111C2B] border border-[#1C2937] px-2 py-1 text-[11px] font-mono text-[#8C9DB0]">
+              {synthesisText ? tr(synthesisVi[synthesisText] || synthesisText, synthesisText) : null}
             </span>
           )}
           {typeof result?.latency_ms === "number" && (
-            <span className="rounded-md bg-[#111C2B] border border-[#1C2937] px-2 py-1 text-[10px] font-mono text-[#8C9DB0]">
+            <span className="rounded-md bg-[#111C2B] border border-[#1C2937] px-2 py-1 text-[11px] font-mono text-[#8C9DB0]">
               {result.latency_ms.toFixed(1)} ms
             </span>
           )}
-          <span className={`rounded-md bg-[#111C2B] border border-[#1C2937] px-2.5 py-1 text-[10px] font-mono font-medium inline-flex items-center gap-1 ${sourceChecked ? "text-[#3FD0C4]" : "text-[#8C9DB0]"}`}>
+          <span className={`rounded-md bg-[#111C2B] border border-[#1C2937] px-2.5 py-1 text-[11px] font-mono font-medium inline-flex items-center gap-1 ${sourceChecked ? "text-[#3FD0C4]" : "text-[#8C9DB0]"}`}>
             {sourceChecked ? <CheckCircle2 className="w-3 h-3" /> : <ShieldAlert className="w-3 h-3" />}
-            {ragVerificationLabel(result)}
+            {tr(verificationVi[verificationText] || verificationText, verificationText)}
           </span>
         </div>
       </div>
@@ -115,22 +132,28 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
         <div className="p-3.5 rounded-lg bg-rose-950/40 border border-rose-800 text-xs text-rose-300 flex items-center gap-2">
           <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
           <span>
-            Fail-Safe Gatekeeper: Radiograph flagged as OOD or degraded. Clinical knowledge retrieval is withheld to prevent automated bias.
+            {tr("Ảnh bị từ chối hoặc chưa xác nhận an toàn. Tra cứu theo ca đang bị khóa để tránh suy diễn không phù hợp.", "Fail-Safe Gatekeeper: Radiograph flagged as OOD or degraded. Clinical knowledge retrieval is withheld to prevent automated bias.")}
           </span>
         </div>
       ) : (
         <>
+          <div className="rounded-xl border border-[#26384B] bg-[#111C2B] px-3.5 py-3 text-xs leading-relaxed text-[#AABBCB]">
+            {tr("Tài liệu y khoa giữ nguyên ngôn ngữ nguồn. Nội dung này phục vụ tham khảo, không xác nhận chẩn đoán.", "Medical content remains in its source language. Reference retrieval does not confirm a diagnosis.")}
+            {(prediction.report?.is_blocked || (ratio !== null && (!Number.isFinite(ratio) || ratio < 0.8))) && (
+              <p className="mt-2 text-amber-300">{tr("Kết luận AI đang tạm giữ. Bạn vẫn có thể đọc tài liệu tham khảo cùng cảnh báo của ca.", "The automated impression is withheld. Reference material remains available with the case warning.")}</p>
+            )}
+          </div>
           {/* Quick Prompt Pills */}
           <div className="flex flex-wrap gap-2">
             {QUICK_PROMPTS.map((prompt) => (
               <button
-                key={prompt}
+                key={prompt.en}
                 type="button"
                 disabled={busy}
-                onClick={() => void ask(prompt)}
+                onClick={() => void ask(prompt.en)}
                 className="rounded-lg border border-[#1C2937] bg-[#111C2B] px-3 py-1.5 text-xs text-[#8C9DB0] hover:text-[#E6EDF4] hover:border-[#3FD0C4] transition-all disabled:opacity-50"
               >
-                {prompt}
+                {tr(prompt.vi, prompt.en)}
               </button>
             ))}
           </div>
@@ -146,11 +169,11 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
             <div className="relative flex-1">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#8C9DB0]" />
               <input
-                aria-label="Clinical inquiry"
+                aria-label={tr("Câu hỏi tham khảo", "Clinical inquiry")}
                 maxLength={2000}
                 value={question}
                 onChange={(event) => setQuestion(event.target.value)}
-                placeholder="Ask about detected findings, differential criteria, or follow-up guidelines..."
+                placeholder={tr("Hỏi về đặc điểm hình ảnh, chẩn đoán phân biệt hoặc tài liệu theo dõi...", "Ask about detected findings, differential criteria, or follow-up guidelines...")}
                 className="w-full pl-9 pr-3 py-2.5 sm:py-2 rounded-lg bg-[#111C2B] border border-[#1C2937] text-sm sm:text-xs text-[#E6EDF4] placeholder-[#566475] focus:outline-none focus:border-[#3FD0C4] transition"
               />
             </div>
@@ -158,7 +181,7 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
               disabled={busy || !question.trim()}
               className="rounded-lg bg-[#0A7A74] border border-[#3FD0C4]/60 px-3.5 sm:px-4 text-xs font-semibold text-white hover:bg-[#0A7A74]/80 disabled:opacity-40 transition shrink-0"
             >
-              Search
+              {tr("Tra cứu", "Search")}
             </button>
           </form>
 
@@ -167,7 +190,7 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
             {busy ? (
               <div className="flex items-center gap-2 text-[#3FD0C4] animate-pulse">
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>Retrieving clinical reference evidence...</span>
+                <span>{tr("Đang truy xuất tài liệu tham khảo...", "Retrieving clinical reference evidence...")}</span>
               </div>
             ) : error ? (
               <span className="text-rose-400">{error}</span>
@@ -175,7 +198,7 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
               <>
                 {result?.graph_trace && result.graph_trace.length > 0 && (
                   <div
-                    className="flex items-center gap-1.5 flex-wrap text-[10px] font-mono text-[#8C9DB0]"
+                    className="flex items-center gap-1.5 flex-wrap text-[11px] font-mono text-[#8C9DB0]"
                     aria-label="Clinical retrieval execution trace"
                   >
                     <GitBranch className="w-3 h-3 text-[#3FD0C4] shrink-0" />
@@ -248,12 +271,12 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
                           {showAllExtracts ? (
                             <>
                               <ChevronUp className="w-3.5 h-3.5" />
-                              <span>Show top 4 only</span>
+                              <span>{tr("Chỉ hiện 4 đoạn đầu", "Show top 4 only")}</span>
                             </>
                           ) : (
                             <>
                               <ChevronDown className="w-3.5 h-3.5" />
-                              <span>Show {hiddenCount} more evidence extracts ({parsed.extracts.length} total)</span>
+                              <span>{tr(`Xem thêm ${hiddenCount} đoạn (${parsed.extracts.length} tổng cộng)`, `Show ${hiddenCount} more evidence extracts (${parsed.extracts.length} total)`)}</span>
                             </>
                           )}
                         </button>
@@ -269,16 +292,16 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
           {result?.retrieved_cards && result.retrieved_cards.length > 0 && (
             <div className="space-y-2 pt-1">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-[#8C9DB0]">
-                  Curated Reference Cards ({result.retrieved_cards.length}):
+                <span className="text-[11px] font-mono uppercase tracking-wider text-[#8C9DB0]">
+                  {tr("Thẻ tài liệu tham khảo", "Curated Reference Cards")} ({result.retrieved_cards.length})
                 </span>
                 {result.retrieved_cards.length > 4 && (
                   <button
                     type="button"
                     onClick={() => setExpandAllCards((prev) => !prev)}
-                    className="text-[10px] font-mono text-[#3FD0C4] hover:underline"
+                    className="text-[11px] font-mono text-[#3FD0C4] hover:underline"
                   >
-                    {expandAllCards ? "Collapse Cards" : "Expand All Cards"}
+                    {expandAllCards ? tr("Thu gọn thẻ", "Collapse Cards") : tr("Mở tất cả thẻ", "Expand All Cards")}
                   </button>
                 )}
               </div>
@@ -303,7 +326,7 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
                       <span className="flex items-center gap-1.5">
                         {topRel > 0 && (
                           <span title="Heuristic retrieval score, not diagnostic confidence" className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#0A7A74]/25 text-[#3FD0C4] border border-[#3FD0C4]/30">
-                            Lexical score {topRel.toFixed(2)}
+                            {tr("Điểm khớp từ vựng", "Lexical score")} {topRel.toFixed(2)}
                           </span>
                         )}
                         <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#070B12] text-[#F2A93B] border border-[#1C2937]">
@@ -314,20 +337,20 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
 
                     <dl className="mt-2 space-y-2 text-xs">
                       <div>
-                        <dt className="text-[10px] font-mono uppercase text-[#8C9DB0] font-semibold">
-                          Imaging Hallmarks:
+                        <dt className="text-[11px] font-mono uppercase text-[#8C9DB0] font-semibold">
+                          {tr("Đặc điểm hình ảnh:", "Imaging Hallmarks:")}
                         </dt>
                         <dd className="text-[#E6EDF4] mt-0.5">{card.hallmarks}</dd>
                       </div>
                       <div>
-                        <dt className="text-[10px] font-mono uppercase text-[#8C9DB0] font-semibold">
-                          Differential Diagnoses:
+                        <dt className="text-[11px] font-mono uppercase text-[#8C9DB0] font-semibold">
+                          {tr("Chẩn đoán phân biệt:", "Differential Diagnoses:")}
                         </dt>
                         <dd className="text-[#E6EDF4] mt-0.5">{card.differential}</dd>
                       </div>
                       <div>
-                        <dt className="text-[10px] font-mono uppercase text-[#8C9DB0] font-semibold">
-                          Follow-Up Workup:
+                        <dt className="text-[11px] font-mono uppercase text-[#8C9DB0] font-semibold">
+                          {tr("Thăm khám tiếp theo:", "Follow-Up Workup:")}
                         </dt>
                         <dd className="text-[#E6EDF4] mt-0.5">{card.followup}</dd>
                       </div>
@@ -347,7 +370,7 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
           {result && result.citations.length > 0 && (
             <details className="text-xs text-[#8C9DB0] pt-1">
               <summary className="cursor-pointer font-mono text-[11px] font-semibold hover:text-[#E6EDF4]">
-                Reference Sources (editorial summaries; clinician review) ({result.citations.length})
+                {tr("Nguồn tham khảo (bản tóm tắt biên tập; cần chuyên gia xem xét)", "Reference Sources (editorial summaries; clinician review)")} ({result.citations.length})
               </summary>
               <ul className="space-y-1.5 pt-2 pl-4 list-disc text-[11px]">
                 {result.citations.map((source) => {
@@ -356,7 +379,7 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
                     <li key={source}>
                       {url ? (
                         <a
-                          className="text-[#3FD0C4] hover:underline inline-flex items-center gap-1"
+                          className="max-w-full text-[#3FD0C4] hover:underline inline-flex items-center gap-1 break-words"
                           href={url}
                           target="_blank"
                           rel="noreferrer"

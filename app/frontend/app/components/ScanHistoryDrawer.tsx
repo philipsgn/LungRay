@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { History, Search, X, Clock, CheckCircle2, ShieldAlert, ArrowRight, Trash2 } from "lucide-react";
 import { PredictionResponse } from "../types";
+import { useLocale } from "../lib/locale";
+import { hasCurrentReview } from "../lib/casePolicy";
 
 export interface ScanHistoryItem {
   id: string;
@@ -13,6 +15,8 @@ export interface ScanHistoryItem {
   maskWarning?: string;
   auditPass?: boolean | null;
   noActivation?: boolean;
+  reportRevision?: number;
+  signedRevision?: number | null;
   filename: string;
   previewUrl: string;
   analyzedAt: string;
@@ -41,206 +45,140 @@ interface Props {
   onClear: () => void;
 }
 
-const getHistoryModelLabel = (item: ScanHistoryItem): string => {
-  if (item.modelName === "convnext_tiny" || item.prediction?.active_model === "convnext_tiny") {
-    return item.prediction?.model_display_name || "AG-ConvNeXt-Tiny 512";
-  }
-  return "Standard CADx";
+/** Preserve recorded model provenance; never relabel an unknown study as Standard. */
+export const getHistoryModelLabel = (item: ScanHistoryItem): string => {
+  const display = typeof item.prediction?.model_display_name === "string" ? item.prediction.model_display_name.trim() : "";
+  if (display) return display;
+  const active = typeof item.prediction?.active_model === "string" ? item.prediction.active_model.trim() : "";
+  const stored = typeof item.modelName === "string" ? item.modelName.trim() : "";
+  const id = active || stored;
+  const labels: Record<string, string> = {
+    standard: "Standard CADx",
+    convnext_tiny: "ConvNeXt-Tiny 512",
+    ag_convnext_tiny: "AG-ConvNeXt-Tiny 512",
+    convnext: "ConvNeXt-Tiny 512",
+    ag_mtcnet: "AG-MTCNet",
+    wsol: "WSOL Specialist",
+    resnet50: "ResNet-50",
+    hybrid: "Hybrid Ensemble",
+    ensemble: "Consensus Ensemble",
+  };
+  return id ? labels[id] || id : "Unknown model";
 };
 
-export default function ScanHistoryDrawer({
-  isOpen,
-  onClose,
-  items,
-  activeId,
-  onSelect,
-  onDeleteItem,
-  onClear,
-}: Props) {
+export default function ScanHistoryDrawer({ isOpen, onClose, items, activeId, onSelect, onDeleteItem, onClear }: Props) {
+  const { tr } = useLocale();
   const [query, setQuery] = useState("");
+  const panel = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const focusable = () => Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), [tabindex="0"]') ?? []);
+    (panel.current?.querySelector<HTMLElement>("input") || focusable()[0] || panel.current)?.focus();
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); closeRef.current(); }
+      if (event.key === "Tab") {
+        const controls = focusable(), first = controls[0], last = controls[controls.length - 1];
+        if (!first) { event.preventDefault(); panel.current?.focus(); return; }
+        if (event.shiftKey && (document.activeElement === first || !panel.current?.contains(document.activeElement))) {
+          event.preventDefault(); last.focus();
+        } else if (!event.shiftKey && (document.activeElement === last || !panel.current?.contains(document.activeElement))) {
+          event.preventDefault(); first.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", keydown);
+    return () => { document.removeEventListener("keydown", keydown); if (previous?.isConnected) previous.focus(); };
+  }, [isOpen]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter(
-      (item) =>
-        item.filename.toLowerCase().includes(q) ||
-        item.summaryLabel.toLowerCase().includes(q) ||
-        getHistoryModelLabel(item).toLowerCase().includes(q)
-    );
+    const value = query.trim().toLocaleLowerCase();
+    return value ? items.filter(item => [item.filename, item.summaryLabel, getHistoryModelLabel(item)].some(text => text.toLocaleLowerCase().includes(value))) : items;
   }, [items, query]);
-
   if (!isOpen) return null;
 
-  const badgeClass = (tone: ScanHistoryItem["tone"]) => {
-    switch (tone) {
-      case "critical":
-        return "bg-rose-500/20 text-rose-300 border-rose-500/40";
-      case "alert":
-        return "bg-amber-500/20 text-amber-300 border-amber-500/40";
-      case "rejected":
-        return "bg-purple-500/20 text-purple-300 border-purple-500/40";
-      default:
-        return "bg-emerald-500/15 text-emerald-300 border-emerald-500/30";
-    }
-  };
+  const badgeClass = (tone: ScanHistoryItem["tone"]) => tone === "critical" ? "border-rose-500/35 bg-rose-500/10 text-rose-200"
+    : tone === "alert" ? "border-amber-500/35 bg-amber-500/10 text-amber-200"
+    : tone === "rejected" ? "border-purple-500/35 bg-purple-500/10 text-purple-200"
+    : "border-emerald-500/30 bg-emerald-500/10 text-emerald-200";
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm" onClick={onClose}>
-      <div
-        className="w-full max-w-md bg-[#0D1520] border-l border-[#1C2937] h-full flex flex-col shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-[#1C2937] flex items-center justify-between">
-          <div>
-            <h2 className="text-sm font-semibold text-[#E6EDF4] flex items-center gap-2">
-              <History className="h-4 w-4 text-[#3FD0C4]" />
-              Scan History
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm" onClick={onClose}>
+      <div ref={panel} role="dialog" aria-modal="true" aria-labelledby="scan-history-title" tabIndex={-1}
+        className="flex h-[100dvh] w-full max-w-lg flex-col border-l border-[#26384B] bg-[#0D1520] shadow-2xl outline-none"
+        onClick={event => event.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 border-b border-[#26384B] px-5 py-5 sm:px-6">
+          <div className="min-w-0">
+            <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#3FD0C4]">{tr("Không gian ca mẫu", "Study workspace")}</p>
+            <h2 id="scan-history-title" className="flex items-center gap-2 text-lg font-semibold text-[#E6EDF4]">
+              <History className="h-5 w-5 text-[#3FD0C4]" />{tr("Lịch sử phân tích", "Scan History")}
+              <span className="rounded-full bg-[#162638] px-2 py-0.5 text-xs text-[#AABBCB]">{items.length}</span>
             </h2>
-            <p className="text-[11px] text-[#8C9DB0] mt-0.5">
-              Stored locally on your device · Zero server retention
-            </p>
+            <p className="mt-2 max-w-sm text-xs leading-relaxed text-[#AABBCB]">{tr("Lưu trên trình duyệt này. Chỉ dùng ảnh mẫu đã khử định danh; xóa ca khi dùng thiết bị chung.", "Stored in this browser. Use deidentified samples only; remove studies on shared devices.")}</p>
           </div>
-          <div className="flex items-center gap-1.5">
-            {items.length > 0 && (
-              <button
-                type="button"
-                onClick={onClear}
-                className="p-1.5 rounded-lg text-[#8C9DB0] hover:text-rose-300 hover:bg-rose-950/40 transition-colors"
-                title="Clear session history"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 rounded-lg text-[#8C9DB0] hover:text-white hover:bg-[#162233] transition-colors"
-              title="Close"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+          <button type="button" onClick={onClose} title={tr("Đóng", "Close")} aria-label={tr("Đóng lịch sử", "Close history")}
+            className="rounded-xl border border-[#26384B] p-2.5 text-[#AABBCB] transition hover:bg-[#162638] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3FD0C4]">
+            <X className="h-4 w-4" />
+          </button>
         </div>
 
-        {/* Search */}
-        {items.length > 0 && (
-          <div className="p-3.5 border-b border-[#1C2937] bg-[#090F17]">
-            <div className="relative">
-              <Search className="h-3.5 w-3.5 text-[#8C9DB0] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter by filename or finding..."
-                className="w-full rounded-lg border border-[#1C2937] bg-[#111C2B] pl-9 pr-3 py-2 text-xs text-[#E6EDF4] placeholder-[#566475] focus:border-[#3FD0C4] focus:outline-none"
-              />
-            </div>
+        {items.length > 0 && <div className="space-y-3 border-b border-[#26384B] px-5 py-4 sm:px-6">
+          <label className="relative block">
+            <span className="sr-only">{tr("Tìm theo tên ảnh, phát hiện hoặc mô hình", "Filter by filename, finding or model")}</span>
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8C9DB0]" />
+            <input type="search" value={query} onChange={event => setQuery(event.target.value)}
+              placeholder={tr("Tìm ảnh, phát hiện hoặc mô hình…", "Filter by filename, finding or model...")}
+              className="w-full rounded-xl border border-[#26384B] bg-[#111C2B] py-3 pl-10 pr-3 text-sm text-[#E6EDF4] placeholder-[#8C9DB0] outline-none focus:border-[#3FD0C4]" />
+          </label>
+          <div className="flex items-center justify-between gap-2 text-xs text-[#AABBCB]">
+            <span aria-live="polite">{filtered.length} {tr("ca hiển thị", "studies shown")}</span>
+            <button type="button" onClick={onClear} title="Clear session history" className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[#AABBCB] hover:bg-rose-950/40 hover:text-rose-200">
+              <Trash2 className="h-3.5 w-3.5" />{tr("Xóa lịch sử", "Clear history")}
+            </button>
           </div>
-        )}
+        </div>}
 
-        {/* List */}
-        <div className="flex-1 overflow-y-auto p-3 space-y-2">
-          {filtered.map((item) => {
-            const isActive = activeId === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  onSelect(item);
-                  onClose();
-                }}
-                className={`w-full text-left p-3 rounded-xl border transition-all group flex items-center gap-3 ${
-                  isActive
-                    ? "bg-[#112432] border-[#3FD0C4]"
-                    : "bg-[#111C2B] border-[#1C2937] hover:border-[#3FD0C4]/50 hover:bg-[#132031]"
-                }`}
-              >
-                {/* Real Thumbnail */}
-                <div className="h-14 w-14 rounded-lg overflow-hidden bg-black border border-[#1C2937] shrink-0">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-5">
+          {filtered.map(item => {
+            const signedCurrent = hasCurrentReview(item.reportRevision, item.signedRevision, item.signedOffAt);
+            return <article key={item.id} className={`group flex items-stretch rounded-2xl border transition ${activeId === item.id ? "border-[#3FD0C4] bg-[#112B35]" : "border-[#26384B] bg-[#111C2B] hover:border-[#3FD0C4]/50"}`}>
+              <button type="button" onClick={() => { onSelect(item); onClose(); }} aria-current={activeId === item.id ? "true" : undefined}
+                className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3FD0C4]">
+                <div className="h-16 w-14 shrink-0 overflow-hidden rounded-lg border border-[#26384B] bg-black">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={item.previewUrl}
-                    alt={item.filename}
-                    className="h-full w-full object-cover"
-                  />
+                  <img src={item.previewUrl} alt={item.filename} className="h-full w-full object-cover" />
                 </div>
-
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-[#E6EDF4] truncate">
-                      {item.filename}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[10px] text-[#8C9DB0] shrink-0">
-                      <Clock className="h-3 w-3" />
-                      {item.analyzedAt}
-                    </span>
-                  </div>
-
+                <div className="min-w-0 flex-1 space-y-2">
+                  <p className="truncate text-sm font-medium text-[#E6EDF4]" title={item.filename}>{item.filename}</p>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${badgeClass(item.tone)}`}>
-                      {item.tone === "rejected" && <ShieldAlert className="inline h-2.5 w-2.5 mr-1" />}
-                      {item.summaryLabel}
+                    <span className={`rounded-md border px-2 py-1 text-[11px] font-medium ${badgeClass(item.tone)}`}>
+                      {item.tone === "rejected" && <ShieldAlert className="mr-1 inline h-3 w-3" />}{item.summaryLabel}
                     </span>
-                    <span
-                      data-testid="history-model-badge"
-                      className="px-2 py-0.5 rounded text-[10px] font-medium border border-[#243447] bg-[#0B131E] text-[#8FA8BF]"
-                    >
-                      {getHistoryModelLabel(item)}
-                    </span>
-                    {item.signedOffAt && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-400">
-                        <CheckCircle2 className="h-3 w-3" /> Signed
-                      </span>
-                    )}
+                    <span data-testid="history-model-badge" className="max-w-full break-all rounded-md border border-[#31475C] bg-[#0B131E] px-2 py-1 text-[11px] font-medium text-[#BBCDDD]">{getHistoryModelLabel(item)}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#AABBCB]">
+                    <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" />{item.analyzedAt}</span>
+                    {signedCurrent && <span className="inline-flex items-center gap-1 text-emerald-300"><CheckCircle2 className="h-3 w-3" />{tr("Đã duyệt bản demo", "Demo reviewed")}</span>}
                   </div>
                 </div>
-
-                <div className="flex items-center gap-1 shrink-0">
-                  {onDeleteItem && (
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDeleteItem(item.id);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          onDeleteItem(item.id);
-                        }
-                      }}
-                      className="p-1 rounded-md text-[#566475] hover:text-rose-300 hover:bg-rose-950/50 transition-colors"
-                      title="Remove from local history"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </span>
-                  )}
-                  <ArrowRight className="h-3.5 w-3.5 text-[#3FD0C4] opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
-                </div>
+                <ArrowRight className="hidden h-4 w-4 shrink-0 text-[#3FD0C4] sm:block" />
               </button>
-            );
+              {onDeleteItem && <button type="button" onClick={() => onDeleteItem(item.id)}
+                aria-label={`${tr("Xóa ca", "Remove study")} ${item.filename}`} title="Remove from local history"
+                className="m-2 self-start rounded-lg p-2.5 text-[#8C9DB0] hover:bg-rose-950/40 hover:text-rose-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3FD0C4]">
+                <X className="h-4 w-4" />
+              </button>}
+            </article>;
           })}
-
-          {items.length === 0 && (
-            <div className="text-center py-14 px-6 space-y-2">
-              <History className="h-8 w-8 text-[#566475] mx-auto opacity-50" />
-              <p className="text-xs font-medium text-[#94A3B8]">No scans analyzed yet</p>
-              <p className="text-[11px] text-[#566475] leading-relaxed">
-                Upload a chest X-ray or pick a sample case and run analysis. Every scan is cached here so you can switch back instantaneously.
-              </p>
-            </div>
-          )}
-
-          {items.length > 0 && filtered.length === 0 && (
-            <div className="text-center py-10 text-xs text-[#8C9DB0]">
-              No matching scans found.
-            </div>
-          )}
+          {items.length === 0 && <div className="space-y-3 px-6 py-16 text-center">
+            <History className="mx-auto h-10 w-10 text-[#60798E]" />
+            <p className="text-base font-medium text-[#E6EDF4]">{tr("Chưa có ca phân tích", "No scans analyzed yet")}</p>
+            <p className="text-sm leading-relaxed text-[#AABBCB]">{tr("Chọn ảnh mẫu và chạy phân tích. Kết quả sẽ được lưu tại đây để mở lại.", "Choose a deidentified sample and run analysis. Its results will be available here to restore.")}</p>
+          </div>}
+          {items.length > 0 && filtered.length === 0 && <div className="px-6 py-12 text-center text-sm text-[#AABBCB]">{tr("Không có ca phù hợp.", "No matching scans found.")}</div>}
         </div>
       </div>
     </div>

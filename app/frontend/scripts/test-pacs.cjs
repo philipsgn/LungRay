@@ -119,7 +119,7 @@ test("History commits before close and prunes the oldest createdAt to twenty", a
 });
 test("History rehydration preserves sign-off, edited impression and provenance", async () => {
   await withDb({}, async db => {
-    const original={...item(1),signedOffAt:"27/11/2026 10:00",customImpression:"Physician edit",modelName:"standard",maskWarning:"approximate",auditPass:null};
+    const original={...item(1),signedOffAt:"27/11/2026 10:00",reportRevision:2,signedRevision:2,customImpression:"Physician edit",modelName:"standard",maskWarning:"approximate",auditPass:null};
     await history.saveHistoryItemToDb(original);
     const loaded=await history.loadHistoryFromDb();
     for(const key of ["signedOffAt","customImpression","modelName","maskWarning","auditPass"]) assert.equal(loaded[0][key],original[key]);
@@ -365,7 +365,7 @@ test("RAG first render is safe without optional trace or retrieval metadata", ()
 test("Findings count uses backend calibrated thresholds and zeros on REJECT", () => {
   const fallback = { Cardiomegaly: 0.485, Effusion: 0.4844, Hernia: 0.3854 };
   const prediction = {
-    safety: { decision: "ACCEPT" },
+    safety: { decision: "ACCEPT", is_safe: true },
     head_a_prediction: { Cardiomegaly: 0.39, Effusion: 0.60, Hernia: 0.05 },
     head_a_thresholds: { Cardiomegaly: 0.1856, Effusion: 0.4424, Hernia: 0.003 },
     head_b_tb_screening: { is_positive: true },
@@ -412,7 +412,9 @@ test("Mobile PWA manifest and touch-enabled CTR pointer handlers exist", () => {
   assert.match(viewerSrc, /onPointerDown=\{handlePointerDown\}/);
   assert.match(viewerSrc, /touch-none/);
   const pageSrc = fs.readFileSync(require.resolve("../app/page.tsx"), "utf8");
-  assert.match(pageSrc, /aria-label="Mobile Navigation"/);
+  assert.match(pageSrc, /role="tablist"/);
+  assert.match(pageSrc, /aria-selected=/);
+  assert.match(pageSrc, /onKeyDown=\{onTabKey\}/);
 });
 
 test("History cards render visible Standard CADx and ConvNeXt-Tiny 512 model labels", () => {
@@ -447,6 +449,7 @@ function headerWithOpenSettings(props) {
   vm.runInNewContext(compiled, { exports, require(name) {
     if (name === "react") return { useState: () => [true, () => {}], useRef: () => ({ current: null }), useEffect() {} };
     if (name === "next/image") return { default: () => null };
+    if (name === "../lib/locale") return {useLocale:()=>({locale:"en",setLocale(){},tr:(_vi,en)=>en})};
     if (name === "../lib/pacsUtils") return { installPopoverDismissal() {} };
     return require(name);
   } });
@@ -462,8 +465,8 @@ function headerButtons(node, found = []) {
   return found;
 }
 function pageHandler(name, context) {
-  const source = fs.readFileSync(require.resolve("../app/page.tsx"), "utf8");
-  const tree = ts.createSourceFile("page.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = fs.readFileSync(require.resolve("../app/hooks/usePacsController.ts"), "utf8");
+  const tree = ts.createSourceFile("usePacsController.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   let initializer;
   function visit(node) {
     if (ts.isVariableDeclaration(node) && node.name.getText(tree) === name) initializer = node.initializer.getText(tree);
@@ -525,4 +528,34 @@ test("Unavailable historical models cannot issue fresh prediction or explanation
     pageHandler("handleModelChange", { ...flags, availableModels: ["standard"], caseVersion })(flags.loading || flags.isExplaining ? "standard" : "convnext_tiny");
     assert.equal(caseVersion.current, 4);
   }
+});
+
+require("./test-viewport-ui.cjs");
+require("./test-findings-report.cjs");
+require("./test-rag-history.cjs");
+
+require("./test-case-policy.cjs");
+
+test("Pathology Monograph installs all 16 valid AI WebP plates, removes SVG cartoons, and links Atlas to /pipeline-atlas.html", () => {
+  const monoPlates = atlasData("D");
+  assert.equal(monoPlates.length, 16, "Expected 16 pathology entries in pipeline-atlas.html");
+  for (const f of monoPlates) {
+    const webp = fs.readFileSync(path.join(__dirname, `../public/pathology-plates/${f.id}.webp`));
+    assert.equal(webp.subarray(0, 4).toString("ascii"), "RIFF");
+    assert.equal(webp.subarray(8, 12).toString("ascii"), "WEBP");
+  }
+  assert.ok(!atlasHtml.includes("ZONE_SHAPES"), "Cartoon SVG ZONE_SHAPES must be removed");
+  assert.ok(atlasHtml.includes("./pathology-plates/"), "Pathology plates directory must be wired");
+  assert.ok(atlasHtml.includes('id="mono-lang-toggle"'), "Editorial VI/EN toggle must exist");
+  const monoVi = atlasData("MONO_VI");
+  for (const f of atlasData("D")) {
+    assert.ok(monoVi[f.id] && monoVi[f.id].what && monoVi[f.id].xray && monoVi[f.id].diff, `Missing MONO_VI entry for ${f.id}`);
+  }
+  const headerSrc = fs.readFileSync(path.join(__dirname, "../app/components/PacsHeader.tsx"), "utf8");
+  assert.ok(atlasHtml.includes('data-theme="light"'), "Atlas must default to bright light theme");
+  assert.ok(atlasHtml.includes('id="theme-toggle"'), "Atlas must provide Light/Dark theme toggle");
+  assert.ok(atlasHtml.includes('[data-theme="dark"]'), "Atlas must support dark theme tokens");
+  assert.ok(atlasHtml.includes("prefers-reduced-motion: reduce"), "Atlas must respect reduced-motion preferences");
+  assert.ok(headerSrc.includes('href="/pipeline-atlas.html"'), "Atlas button must link to /pipeline-atlas.html");
+  assert.ok(!headerSrc.includes('href="/anatomy"'), "Obsolete /anatomy header route must be removed");
 });
