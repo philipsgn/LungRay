@@ -97,8 +97,8 @@ test("Viewport inspector disables all XAI targets for rejected or unknown safety
       loading:false,isExplaining:false,findingsCount:0,selectedHead:"head_a",selectedClass:0,
       alpha:45,viewMode:"both",wlPreset:"default",brightness:100,contrast:100,zoom:1,
     });
-    const targets=findAll(node,n=>n.type==="button"&&/^(TB|COVID-19|Finding \d+)$/.test(text(n).replace(/0%$/, "")));
-    assert.equal(targets.length,16);
+    const targets=findAll(node,n=>n.type==="button"&&/^(TB|Finding \d+)$/.test(text(n).replace(/0%$/, "")));
+    assert.equal(targets.length,15);
     assert.ok(targets.every(button=>button.props.disabled));
     const scopes=findAll(node,n=>n.type==="button"&&/^(Masked|Full Frame)$/.test(text(n)));
     assert.equal(scopes.length,2);

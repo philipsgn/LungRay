@@ -29,15 +29,12 @@ const reportProps = data => ({ prediction: data, filename: "sample.png", selecte
 const render = (Component, props) => renderToStaticMarkup(React.createElement(Component, props));
 const buttonTag = (html, id) => html.match(new RegExp(`<button[^>]*data-testid="${id}"[^>]*>`))[0];
 
-test("Findings display actual calibrated cutoffs and distinguish suppressed COVID score", () => {
+test("Findings display calibrated NIH/TB cutoffs and omit retired Head C (COVID-19)", () => {
   const html = render(Dashboard, dashboardProps(prediction()));
-  assert.match(html, /61.2%/);
-  assert.match(html, /left:61.23%/);
   assert.match(html, /95.0%/);
-  assert.match(html, /Guardrail downgraded/);
-  assert.match(html, /EXPLORATORY/);
-  assert.match(html, /Only 23% of energy is inside lung mask/);
-  assert.doesNotMatch(html, /COVID Suspect|Nature MI|Confidence:/);
+  assert.match(html, /82.0%/);
+  assert.match(html, /HEAD B · TB/);
+  assert.doesNotMatch(html, /covid-screening-card|COVID-19|HEAD C|COVID Suspect|Nature MI|Confidence:/i);
 });
 
 test("Rejected or unknown-safety findings do not present zero scores as clinical clearance", () => {
@@ -77,12 +74,11 @@ test("Vietnamese report interface keeps medical source content unchanged", () =>
 });
 
 
-test("Legacy unavailable Head C never appears as a below-cutoff result", () => {
+test("Legacy unavailable Head C payload stays completely absent from findings UI", () => {
   const data = prediction(); data.head_c_covidx = { available: false, status: "UNAVAILABLE" };
   const html = render(Dashboard, dashboardProps(data));
-  const covidCard = html.slice(html.indexOf('data-testid="covid-screening-card"'));
-  assert.match(covidCard, /Unavailable/);
-  assert.doesNotMatch(covidCard, /Below cutoff/);
+  assert.doesNotMatch(html, /covid-screening-card|COVID-19|HEAD C/i);
+  assert.match(html, /tb-screening-card/);
 });
 
 
@@ -102,4 +98,16 @@ test("Signed demo report offers an explicit new-revision editing action", () => 
   assert.match(html, /data-testid="report-reopen"/);
   assert.match(html, /Reopen as new revision/);
   assert.match(buttonTag(html,"report-signoff"), /\sdisabled(?:=|\s|>)/);
+});
+
+test("Findings dashboard stratifies 14 NIH labels into 6 core, 3 airspace, 5 research tiers and drops Head C", () => {
+  const { NIH_14_DISEASES } = require("../app/components/DiagnosisDashboard.tsx");
+  const counts = { core: 0, airspace: 0, research: 0 };
+  for (const d of NIH_14_DISEASES) counts[d.tier]++;
+  assert.deepEqual(counts, { core: 6, airspace: 3, research: 5 });
+  const html = render(Dashboard, dashboardProps(prediction()));
+  assert.doesNotMatch(html, /covid-screening-card|COVID-19|HEAD C/i);
+  assert.match(html, /Core \(6\)/);
+  assert.match(html, /Airspace \(3\)/);
+  assert.match(html, /Research-Only \(5\)/);
 });

@@ -416,27 +416,6 @@ export default function ViewportControlDock({
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => onSelectPathology("head_c", 0, "COVID-19")}
-            aria-pressed={selectedHead === "head_c"}
-            disabled={!prediction || unsafe || isExplaining}
-            className={`min-h-9 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition-all flex items-center gap-1 ${
-              selectedHead === "head_c"
-                ? "bg-[#0A7A74] text-white border-[var(--accent)] shadow-sm shadow-[var(--accent)]/20"
-                : prediction?.head_c_covidx?.is_positive
-                ? "bg-rose-950/60 text-rose-300 border-rose-700"
-                : "bg-[var(--panel-card)] text-[var(--muted)] border-[var(--line)] hover:text-[var(--ink)]"
-            } disabled:opacity-40`}
-          >
-            <span>COVID-19</span>
-            {prediction && (
-              <span className="font-mono text-[10px] opacity-80">
-                {((prediction.head_c_covidx?.covid_probability ?? 0) * 100).toFixed(0)}%
-              </span>
-            )}
-          </button>
-
           {NIH_14_DISEASES.map((d, idx) => {
             const isSelected = selectedHead === "head_a" && selectedClass === idx;
             const prob = prediction?.head_a_prediction?.[d.id] ?? 0;

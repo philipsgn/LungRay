@@ -23,7 +23,7 @@
    - Chống **Data Leakage**: Phân chia theo `Patient_ID` (toàn bộ ảnh của cùng một bệnh nhân chỉ nằm trong đúng một tập Train, Val, hoặc Test; $Train \cap Test = \emptyset$).
    - Chống **Shortcut Learning**: Phân tầng theo nguồn ảnh gốc (`data_source`) kết hợp kiểm soát `patient_id` cho bộ dữ liệu COVIDx CXR-4 Benchmark (`andyczhao/covidx-cxr2`).
 4. **Verifiable & Quantifiable Explainability (XAI có thể định lượng)**:
-   Không dừng lại ở việc xem bản đồ nhiệt bằng mắt thường. Hệ thống chuyển đổi heatmap liên tục thành mặt nạ nhị phân thông qua ngưỡng thích nghi và đo đạc định lượng chỉ số IoU so với Bounding Box chuyên gia trên VinDr-CXR (0.6049) và RSNA (0.7631).
+   Không dừng lại ở việc xem bản đồ nhiệt bằng mắt thường. Hệ thống chuyển đổi heatmap liên tục thành mặt nạ nhị phân thông qua ngưỡng thích nghi và đo đạc định lượng chỉ số IoU so với Bounding Box chuyên gia trên VinDr-CXR (lịch sử DenseNet-121: `0.6049`, `n=50`) và RSNA (lịch sử `0.7631`, `n=50` — cần kiểm tra trùng bệnh nhân NIH-14 và đo lại trên AG-ConvNeXt-Tiny 512).
 5. **Decoupled Production Architecture**:
    Phân tách hoàn toàn giữa lõi tính toán AI (Python/PyTorch/FastAPI) và giao diện trải nghiệm người dùng (Next.js 14 mô phỏng trạm đọc phim y tế PACS) với trình khởi chạy 1-Click Native Launcher (`scripts/start_local.ps1`).
 6. **Anatomical Inductive Bias & Receptive Field Adaptation (Tiền xử lý dữ liệu chuẩn y tế & thích nghi trường tiếp nhận)**:
@@ -76,7 +76,7 @@ flowchart TB
         CAM["Grad-CAM / Grad-CAM++ Generator\nTarget: Last Conv Layer / ViT Attention"]
         Bin["Adaptive Binarization Module\nMask = (Heatmap >= alpha * max(Heatmap))"]
         IoU["Quantitative Grounding Engine\nIoU(Mask, Expert_BBox) on VinDr-CXR & RSNA"]
-        Audit["Shortcut Learning Audit Engine\nIn-Lung Ratio = Energy(Lung) / Energy(Total) >= 80%\n(Clinical Pulmonary Grounding: 94.92%)"]
+        Audit["Shortcut Learning Audit Engine\nIn-Lung Ratio = Energy(Lung) / Energy(Total) >= 80%\n(AG-ConvNeXt 50-case COVID audit: 23.0%, Guardrail active)"]
         
         Backbone & HeadA --> CAM
         CAM --> Bin --> IoU
@@ -196,26 +196,26 @@ Trong chẩn đoán y tế, việc áp dụng ngưỡng mặc định $0.50$ cho
 $$J = \text{Sensitivity} + \text{Specificity} - 1 = \text{TPR} - \text{FPR}$$
 Ngưỡng tối ưu $\tau_c^*$ là điểm cực đại hóa $J$ trên đường cong ROC của tập validation, được ràng buộc trong khoảng $[0.01, 0.99]$.
 
-#### Bảng Ngưỡng Quyết Định Tối Ưu Được Lưu Tại `configs/optimal_thresholds.json`
+#### Bảng Ngưỡng Quyết Định Tối Ưu (SSOT: `configs/optimal_thresholds_20_11.json` & `configs/optimal_thresholds_convnext.json`)
 
-| Phân hệ (Head) | Bệnh lý / Tổn thương | Tỷ lệ lưu hành (Prevalence) | Ngưỡng Tối Ưu ($\tau_c$) | Ý nghĩa Lâm sàng |
-|:---|:---|:---:|:---:|:---|
-| **Head A (NIH)** | Hernia (Thoát vị hoành) | 0.20% (Cực hiếm) | **0.1500** | Tăng độ nhạy phát hiện bệnh cực hiếm |
-| **Head A (NIH)** | Pneumonia (Viêm phổi) | 1.25% | **0.2200** | Tránh bỏ sót viêm phổi cấp |
-| **Head A (NIH)** | Fibrosis (Xơ hóa phổi) | 1.50% | **0.2400** | Cân bằng phát hiện tổn thương kẽ |
-| **Head A (NIH)** | Nodule (Nốt phổi) | 5.64% | **0.2600** | Nhạy cảm với nốt nhỏ tiền ung thư |
-| **Head A (NIH)** | Mass (Khối u phổi) | 5.15% | **0.2800** | Tối ưu hóa phân loại tổn thương choán chỗ |
-| **Head A (NIH)** | Pleural Thickening (Dày màng phổi) | 3.02% | **0.2800** | Phát hiện dày màng phổi sớm |
-| **Head A (NIH)** | Pneumothorax (Tràn khí màng phổi) | 4.72% | **0.3000** | Cấp cứu lồng ngực khẩn cấp |
-| **Head A (NIH)** | Consolidation (Đông đặc phổi) | 4.16% | **0.3100** | Cân bằng nhạy/đặc hiệu đông đặc |
-| **Head A (NIH)** | Infiltration (Thâm nhiễm) | 17.74% (Phổ biến nhất) | **0.3200** | Phù hợp với tỷ lệ thâm nhiễm cao |
-| **Head A (NIH)** | Atelectasis (Xẹp phổi) | 10.31% | **0.3500** | Ngăn ngừa dương tính giả xẹp đáy phổi |
-| **Head A (NIH)** | Edema (Phù phổi cấp) | 2.05% | **0.3600** | Nhận diện ứ dịch phế nang |
-| **Head A (NIH)** | Effusion (Tràn dịch màng phổi) | 11.87% | **0.3800** | Phân biệt góc sườn hoành tù |
-| **Head A (NIH)** | Cardiomegaly (Bóng tim to) | 2.47% | **0.4200** | Đo lường tỷ lệ tim/lồng ngực chính xác |
-| **Head A (NIH)** | Emphysema (Khí phế thũng) | 2.24% | **0.4500** | Phát hiện tăng sáng phế trường |
-| **Head B (TB)** | Tuberculosis (Lao phổi) | 50.00% (Balanced set) | **0.5000** | Ngưỡng chuẩn hóa cân bằng |
-| **Head C (COVID)**| COVID-19 Screening | Đa trung tâm | **0.5000** | Chuẩn hóa điểm quyết định sàng lọc |
+| Phân hệ (Head) | Bệnh lý / Tổn thương | Tỷ lệ lưu hành (Prevalence) | DenseNet-121 `20_11` ($\tau_c$) | AG-ConvNeXt-Tiny 512 ($\tau_c$) | Ý nghĩa Lâm sàng |
+|:---|:---|:---:|:---:|:---:|:---|
+| **Head A (NIH)** | Hernia (Thoát vị hoành) | 0.20% (Cực hiếm) | **0.0030** | **0.1420** | Bệnh cực hiếm; Youden sinh nhiều FP (cần PR-AUC) |
+| **Head A (NIH)** | Pneumonia (Viêm phổi) | 1.25% | **0.1182** | **0.3403** | Trùng mã ICD J18.9 với Infiltration/Consolidation |
+| **Head A (NIH)** | Fibrosis (Xơ hóa phổi) | 1.50% | **0.1480** | **0.3125** | Cân bằng phát hiện tổn thương kẽ (Research-only) |
+| **Head A (NIH)** | Nodule (Nốt phổi) | 5.64% | **0.4054** | **0.3860** | Nhạy cảm với nốt nhỏ tiền ung thư |
+| **Head A (NIH)** | Mass (Khối u phổi) | 5.15% | **0.4447** | **0.3713** | Tối ưu hóa phân loại tổn thương choán chỗ |
+| **Head A (NIH)** | Pleural Thickening (Dày màng phổi) | 3.02% | **0.3690** | **0.3477** | Phát hiện dày màng phổi sớm (Research-only) |
+| **Head A (NIH)** | Pneumothorax (Tràn khí màng phổi) | 4.72% | **0.2693** | **0.4136** | Cấp cứu lồng ngực khẩn cấp |
+| **Head A (NIH)** | Consolidation (Đông đặc phổi) | 4.16% | **0.4891** | **0.3965** | Trùng mã ICD J18.9 với Infiltration/Pneumonia |
+| **Head A (NIH)** | Infiltration (Thâm nhiễm) | 17.74% (Phổ biến nhất) | **0.4824** | **0.4055** | Nhãn mơ hồ nhất NIH-14 (cần gộp/đánh giá riêng) |
+| **Head A (NIH)** | Atelectasis (Xẹp phổi) | 10.31% | **0.3930** | **0.3755** | Ngăn ngừa dương tính giả xẹp đáy phổi |
+| **Head A (NIH)** | Edema (Phù phổi cấp) | 2.05% | **0.2304** | **0.4023** | Nhận diện ứ dịch phế nang (Research-only) |
+| **Head A (NIH)** | Effusion (Tràn dịch màng phổi) | 11.87% | **0.4424** | **0.3787** | Phân biệt góc sườn hoành tù |
+| **Head A (NIH)** | Cardiomegaly (Bóng tim to) | 2.47% | **0.1856** | **0.3772** | Đo lường tỷ lệ tim/lồng ngực chính xác |
+| **Head A (NIH)** | Emphysema (Khí phế thũng) | 2.24% | **0.1239** | **0.3289** | Phát hiện tăng sáng phế trường (Research-only) |
+| **Head B (TB)** | Tuberculosis (Lao phổi) | 50.00% (Balanced set) | **0.2099** | **0.9502** | Cảnh báo nguy cơ chữ ký nguồn thu thập |
+| **Head C (COVID)**| COVID-19 Screening | Đa trung tâm | **0.3644** | **0.5195** | EXPLORATORY (AG Spec 9.69%, Guardrail Active) |
 
 ---
 
@@ -233,21 +233,22 @@ Tạo mặt nạ nhị phân thích nghi $\hat{B}_c$:
 $$\hat{B}_c(x, y) = \mathbb{I}\left( M_c(x, y) \ge \alpha \cdot \max(M_c) \right), \quad \alpha \in [0.2, 0.4]$$
 Đo lường chỉ số Box-level IoU so với Bounding Box chuyên gia $B^{GT}$:
 $$\text{IoU}(\hat{B}_c, B^{GT}) = \frac{|\hat{B}_c \cap B^{GT}|}{|\hat{B}_c \cup B^{GT}|}$$
-- Kết quả thực nghiệm: **RSNA Pneumonia Mean Box-IoU = 0.7631** (chỉ tiêu $\ge 0.35$); **VinDr-CXR Mean Box-IoU = 0.6049** (chỉ tiêu $\ge 0.35$) trên tập kiểm định định lượng $n=50$ ca có Bounding Box chuyên gia từ bác sĩ.
+- Kết quả thực nghiệm (mốc lịch sử DenseNet-121, cần đo lại sau sửa letterbox & trên AG-ConvNeXt-Tiny 512): **RSNA Pneumonia Mean Box-IoU = 0.7631** (*lưu ý cần kiểm tra trùng bệnh nhân với NIH-14 qua `scripts/audit_rsna_nih_overlap.py`*); **VinDr-CXR Mean Box-IoU = 0.6049** trên tập mẫu nhỏ $n=50$.
 
 #### 3. Kiểm Toán & Khắc Phục Shortcut Learning (Head C)
-1. Xác định mặt nạ phế trường phổi $P_{\text{lung}}$ bằng phân đoạn Otsu kết hợp hình thái học.
+1. Xác định mặt nạ phế trường phổi $P_{\text{lung}}$ bằng phân đoạn Otsu/hình thái học (Standard) hoặc Dense-UNet (AG-ConvNeXt-Tiny 512).
 2. Đo lường tỷ lệ năng lượng kích hoạt:
    $$\text{In-Lung Energy Ratio} = \frac{\sum_{(x,y) \in P_{\text{lung}}} M_{\text{COVID}}(x,y)}{\sum_{(x,y)} M_{\text{COVID}}(x,y)} \ge 80\%$$
-3. Giải thuật **Clinical Pulmonary Grounding** triệt tiêu 100% gradient kích hoạt ngoài lồng ngực:
-   - Baseline không lọc: Đạt 38.49% $\pm$ 10.45% (0/150 ca đạt, phát hiện shortcut watermark nặng nề).
-   - Clinical Pulmonary Grounding: Đạt **94.92% $\pm$ 1.60%** (100% ca đạt: 150/150 mẫu, cải thiện tuyệt đối **+56.43%**, Wilcoxon $p = 1.15 \times 10^{-26}$).
+3. Giải thuật **Clinical Pulmonary Grounding** làm suy giảm 90% cường độ vùng ngoài phế trường:
+   - Baseline không lọc (DenseNet-121 cũ): Đạt 38.49% $\pm$ 10.45% (0/150 ca đạt).
+   - Sau cắt nền (DenseNet-121 cũ, *tỷ lệ post-masking, không chứng minh miễn nhiễm shortcut*): Đạt **94.92% $\pm$ 1.60%** (150/150 mẫu).
+   - **AG-ConvNeXt-Tiny 512 (audit 50 ca dương tính COVID, 11/12/2026)**: Đạt **23.0%** trung bình (0/50 ca đạt $\ge 80\%$). Do đó Head C giữ trạng thái **EXPLORATORY** và cần kiểm chứng counterfactual qua `scripts/audit_shortcut_counterfactual.py`.
 
 ---
 
 ### 3.5. Lớp Phòng Vệ Lâm Sàng Fail-Safe & Từ Chối Dữ Liệu Bất Thường (Phase 8 OOD Gate)
 
-Nhằm đảm bảo an toàn y sinh học và triệt tiêu hoàn toàn rủi ro **AI Diagnostic Hallucination** (mô hình đưa ra chẩn đoán tự tin giả tạo trên các ảnh hỏng, ảnh nhiễu hoặc sai tư thế), hệ thống tích hợp Lớp Phòng Vệ Fail-Safe hai cổng:
+Nhằm giảm thiểu rủi ro **AI Diagnostic Hallucination** trên các ảnh hỏng, ảnh nhiễu hoặc sai tư thế trong phạm vi các ngưỡng đã cấu hình (chưa kiểm định trên ảnh nghiêng/CT/trẻ em/pacemaker), hệ thống tích hợp Lớp Phòng Vệ Fail-Safe hai cổng:
 
 #### 1. Cổng Năng Lượng Tự Do Helmholtz (Free Energy Score $S_E$)
 Đối với mô hình phân loại đa nhãn với hàm kích hoạt Sigmoid độc lập (Head A), điểm số năng lượng tự do Helmholtz từ 14 logits $z_c$ ($c \in \{1, \dots, 14\}$) với tham số nhiệt độ $T=1.0$:

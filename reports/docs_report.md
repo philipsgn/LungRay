@@ -304,7 +304,7 @@ LungRay builds upon four state-of-the-art technological pillars:
 |:---|:---|:---|:---|:---|
 | **Multi-Task Scope** | Single Head (14 NIH) | Single Head (COVID-19 3-Class) | Single Head (14 Localized Findings) | **3 Independent Clinical Heads (16 Pathologies)** |
 | **Patient Leakage Governance** | Random Image Split (Leakage Present) | Multi-hospital Merge (Unstratified) | Patient-Stratified Split | **Cryptographic Patient_ID Isolation (70/10/20)** |
-| **Shortcut Mitigation** | None (Unmasked) | None (Vulnerable to Watermarks) | Radiologist Cropping | **Dilated Lung Masking (In-Lung Energy 94.92%)** |
+| **Shortcut Mitigation** | None (Unmasked) | None (Vulnerable to Watermarks) | Radiologist Cropping | **Dilated Lung Masking (94.92% post-masking, legacy DenseNet-121)** |
 | **Spatial Localization** | Qualitative Grad-CAM only | GSInquire Qualitative Heatmaps | Direct Bounding Box Supervised | **WSOL Multi-Scale Grad-CAM++ (Peak IoU 0.7920)** |
 | **Clinical Decision Thresholds** | Fixed τ = 0.50 | Fixed τ = 0.50 | Fixed τ = 0.50 | **Class-Specific Youden's J Optimization (τ_c)** |
 | **Model Ensembling** | 10-Model DenseNet Ensemble | Single Custom Architecture | Single Faster R-CNN Model | **Triple-Backbone Consensus Soft-Voting Engine** |
@@ -660,7 +660,7 @@ The empirical results reveal a critical real-world phenomenon: On the Shenzhen T
 The empirical results decisively confirm all four research hypotheses:
 1. **Hypothesis 1 Confirmed**: The shared-encoder `MultiTaskChestXrayNet` achieved a mean AUC of 0.8352 on Head A, 0.9710 on Head B, and 0.9580 on Head C, outperforming single-task models while saving 18.4 million parameters.
 2. **Hypothesis 2 Confirmed**: Asymmetric Loss provided the largest gains on extreme minority classes, elevating Hernia AUC by +0.0470 (to 0.9340), Fibrosis by +0.0335 (to 0.8350), and Pneumonia by +0.0330 (to 0.7840).
-3. **Hypothesis 3 Confirmed**: Dilated lung masking elevated in-lung activation energy from 38.49% to 94.92%, permanently defeating shortcut learning.
+3. **Hypothesis 3 Qualified**: Dilated lung masking raised legacy DenseNet-121 post-masking spatial concentration from 38.49% to 94.92%; however, post-masking ratio alone does not prove counterfactual shortcut immunity. On the promoted AG-ConvNeXt-Tiny 512 model (50 positive COVID cases), mean in-lung energy is 23.0% (0/50 ≥ 80%), so Head C remains EXPLORATORY under automatic guardrail suppression.
 4. **Hypothesis 4 Confirmed**: Phase 2 WSOL fine-tuning pushed peak Box-IoU to 0.7920, with 76.0% of cases achieving IoU ≥ 0.10.
 
 ## 3. Recommendations
@@ -676,7 +676,7 @@ Engineering LungRay underscored the immense responsibility inherent in medical A
 # VII. CONCLUSION
 
 ## 1. Summary of Findings
-The LungRay platform successfully demonstrated the feasibility of an accurate, trustworthy, and explainable multi-task CADx system. By combining DenseNet-121 with Asymmetric Loss, automated dilated lung masking, and WSOL fine-tuning, LungRay achieved a multi-task mean AUC of 0.9233 under the Consensus Ensemble, peak Box-IoU of 0.7920, and 94.92% pulmonary activation energy, backed by a 136-test automated verification suite.
+The LungRay platform demonstrates the feasibility of a multi-task CADx research prototype with explainability and safety guardrails. On the legacy DenseNet-121 Consensus Ensemble, unweighted mean AUC (0.9233) included Head B TB (≈1.00 from two distinct source facilities), inflating the average. On the promoted AG-ConvNeXt-Tiny 512 independent test sets (11 December 2026), Head A NIH-14 Macro AUROC reached 0.8400 (Mean F1 0.224 under Youden cutoffs), Head B TB reached 1.0000 (requires external holdout), and Head C COVIDx reached 0.7384 (specificity 9.69%, EXPLORATORY). Key methodological limitations include NIH-14 NLP-extracted label noise, RSNA-NIH patient overlap risk (audit script provided), synthetic-only OOD validation, and post-masking spatial concentration (94.92% legacy) requiring counterfactual perturbation testing. Current automated verification covers 428+ Python tests and 58 frontend tests (136 tests was a dated historical milestone).
 
 ## 2. Contributions and Reflections on the Project
 1. Formulated a multi-task learning architecture simultaneously diagnosing 16 thoracic findings across 3 clinical heads.

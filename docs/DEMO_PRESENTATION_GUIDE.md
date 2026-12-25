@@ -119,9 +119,9 @@ npm run dev
     1. Cổng giải phẫu Dense-UNet (BMC Infectious Diseases 2026, Dice 0.9848) với Dilated Soft Masking (giãn 6%, giảm sáng ngoài phổi 90%).
        - Ảnh suy luận được chuyển grayscale, letterbox theo kích thước checkpoint (256 mặc định), lặp ba kênh và chuẩn hóa ImageNet; padding được bỏ khỏi mask trước khi khôi phục kích thước ảnh gốc.
     2. Hàng rào Smart Clinical Report Guardrail: Tự động khóa và dập tắt chẩn đoán dương tính giả khi năng lượng ngoài phổi $> 20\%$ hoặc khi phế nang âm tính.
-  - Kết quả kiểm toán: Năng lượng trong phổi trên 150 ca COVID-19 tăng từ 35.07% lên 94.92% $\pm$ 1.60% (100% ca đạt chuẩn $\ge 80\%$).
+  - Kết quả kiểm toán: Tỷ lệ năng lượng trong phổi trên bản DenseNet-121 cũ tăng từ 35.07% lên 94.92% $\pm$ 1.60% (*post-masking spatial ratio*, không chứng minh miễn nhiễm shortcut). Trên AG-ConvNeXt-Tiny 512 (50 ca dương tính COVID), trung bình đạt 23.0% (0/50 ca đạt $\ge 80\%$), do đó Head C giữ trạng thái **EXPLORATORY** và chịu khóa báo cáo tự động.
 - **Lời thoại thuyết minh của người trình bày**:
-  > *"Dựa trên nghiên cứu công bố năm 2026 trên tạp chí BMC Infectious Diseases, chúng em tích hợp mô hình Dense-UNet làm Cổng lọc giải phẫu để làm mờ 90% các ký tự kim loại bên ngoài lồng ngực. Đồng thời, tầng bảo vệ Smart Guardrail sẽ lập tức hủy bỏ kết quả chẩn đoán nếu phát hiện nhiệt lượng tập trung ngoài thành ngực. Nhờ đó, tỷ lệ năng lượng tập trung trong phổi đạt 94.92%, bảo đảm an toàn tính mạng người bệnh."*
+  > *"Dựa trên nghiên cứu công bố năm 2026 trên tạp chí BMC Infectious Diseases, chúng em tích hợp mô hình Dense-UNet làm Cổng lọc giải phẫu để làm mờ 90% cường độ vùng ngoài lồng ngực (giữ 10% nền). Đồng thời, tầng bảo vệ Smart Guardrail tự động hạ cờ cảnh báo khi năng lượng tập trung trong phổi dưới 80% hoặc khi các nhãn nhu mô Head A âm tính. Đây là cơ chế hỗ trợ kiểm soát an toàn, không thay thế chẩn đoán của bác sĩ lâm sàng."*
 
 ### Slide 6: Kịch bản Phản biện Chuyên sâu Từng Nhãn Bệnh Trước Hội đồng
 - **Nội dung hiển thị trên Slide**:
@@ -279,13 +279,13 @@ Dữ liệu được trích xuất từ tệp kiểm định thực nghiệm `re
 9. **Shortcut Learning trong chẩn đoán COVID-19 là gì (nghiên cứu Nature 2021)?**  
    *Trả lời*: Mạng nơ-ron học vẹt các đặc trưng ngoại lai tần số cao như chữ "PORTABLE", ký hiệu chữ R/L kim loại, hoặc viền máy chụp của bệnh viện dã chiến thay vì nhìn vào phế nang.
 10. **Chỉ số In-Lung Energy Ratio được tính toán như thế nào và kết quả của LungRay ra sao?**  
-    *Trả lời*: Tính bằng tỷ lệ năng lượng kích hoạt Grad-CAM nằm trong mặt nạ phổi $P_{\text{lung}}$ chia cho tổng năng lượng toàn ảnh. Mô hình gốc chỉ đạt 35.07% (0% ca đạt chuẩn $\ge 80\%$). Sau khi áp dụng Cổng giải phẫu Dense-UNet và Dilated Soft Masking, tỷ lệ vọt lên **94.92% $\pm$ 1.60%** (100% ca đạt chuẩn).
+    *Trả lời*: Tính bằng tỷ lệ năng lượng kích hoạt Grad-CAM nằm trong mặt nạ phổi $P_{\text{lung}}$ chia cho tổng năng lượng toàn ảnh. Ở bản DenseNet-121 cũ, tỷ lệ sau khi cắt nền (post-masking) đạt **94.92% $\pm$ 1.60%** (nhưng đây không phải bằng chứng miễn nhiễm shortcut hoàn toàn). Ở bản AG-ConvNeXt-Tiny 512 (audit 50 ca dương tính COVID), trung bình đạt **23.0%** nên Head C được đánh dấu **EXPLORATORY** và chịu khóa Smart Guardrail; nhóm bổ sung phép kiểm chứng counterfactual (`scripts/audit_shortcut_counterfactual.py`) để đo độ nhạy trực tiếp khi che góc ảnh.
 
 ### Chủ đề 4: Định Vị Tổn Thương WSOL & Triển Khai Thực Tế
 11. **Sự khác biệt bản chất giữa Bounding Box trong LungRay và YOLO/Faster R-CNN?**  
     *Trả lời*: Object Detection thông thường cần hàng trăm ngàn bounding box do bác sĩ vẽ tay để học có giám sát. LungRay sử dụng Weakly-Supervised Object Localization: Huấn luyện hoàn toàn không dùng Bounding Box, chỉ học từ nhãn mức ảnh. Bounding Box chỉ được trích xuất từ heatmap và CHỈ dùng trên tập đánh giá (VinDr-CXR, RSNA) để đo chỉ số IoU.
 12. **Chỉ số IoU trên VinDr-CXR và RSNA có ý nghĩa gì?**  
-    *Trả lời*: Đạt 0.7631 trên RSNA và 0.6049 trên VinDr-CXR (vượt xa ngưỡng lâm sàng $\ge 0.35$). Minh chứng mô hình định vị chính xác ổ tổn thương tương đồng với bác sĩ X-quang Việt Nam tại Bệnh viện Bạch Mai và Bệnh viện E.
+    *Trả lời*: Kết quả lịch sử trên DenseNet-121 (`n=50`) ghi nhận 0.7631 trên RSNA và 0.6049 trên VinDr-CXR (nhóm lưu ý RSNA rút từ NIH-14 nên đã viết script kiểm tra trùng bệnh nhân `scripts/audit_rsna_nih_overlap.py`, và cần đo lại toàn bộ trên AG-ConvNeXt-Tiny 512 cùng tập test VinDr-CXR 3,000 ảnh).
 13. **Tại sao chọn DenseNet-121 làm mô hình nền tảng thay vì Vision Transformer (ViT)?**  
     *Trả lời*: ViT-Base có 86.4M tham số, nặng 330MB, độ trễ CPU lên tới 1.78s. DenseNet-121 chỉ có 6.97M tham số, nhẹ hơn 12 lần (26.6MB), suy luận trong 0.35s trên GPU và 0.67s trên CPU máy trạm, đáp ứng hoàn hảo tiêu chí chạy mượt mà tại các bệnh viện tuyến dưới.
 14. **Thanh trượt Alpha Slider trong PACS Viewer giải quyết bài toán lâm sàng nào?**  

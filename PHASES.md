@@ -36,9 +36,9 @@
 | **AG-MTCNet PACS** | Checkpoint 512 × 512 | Head C hiển thị xác suất và ngưỡng; guardrail lâm sàng hoạt động | Đánh giá độc lập đủ các head | Chưa nghiệm thu lâm sàng |
 | **Kiểm định Ngoại vi (OOD)**| Stanford CheXpert-small-v1 | **Tỷ lệ bảo toàn hiệu năng = 95.43%** | Duy trì $\ge 90.0\%$ | Đạt chuẩn |
 | **Bootstrap 95% CI** | 1.000 lần Resampling | Hoàn tất 18 khoảng tin cậy cho 14 bệnh và 3 Heads | Khoa học hóa số liệu | Đạt chuẩn |
-| **WSOL IoU Định lượng** | RSNA Pneumonia Detection | **Mean Box-IoU = 0.7631** (Thành công 90.0%) | $\ge 0.35$ | Đạt chuẩn |
-| **WSOL IoU Định lượng** | VinDr-CXR (Bác sĩ Việt Nam) | **Mean Box-IoU = 0.6049** (Thành công 74.2%) | $\ge 0.35$ | Đạt chuẩn |
-| **Shortcut Learning Audit** | 150 ca COVID-19 Dương tính | **In-lung Energy = 94.92% $\pm$ 1.60%** (100% ca đạt) | $\ge 80.0\%$ | Đạt chuẩn |
+| **WSOL IoU Định lượng (lịch sử DenseNet-121)** | RSNA Pneumonia Detection | **Mean Box-IoU = 0.7631** (`n=50`; cần audit trùng bệnh nhân NIH-14) | $\ge 0.35$ | Cần kiểm định lại |
+| **WSOL IoU Định lượng (lịch sử DenseNet-121)** | VinDr-CXR (Bác sĩ Việt Nam) | **Mean Box-IoU = 0.6049** (`n=50`, thành công 74.2%; cần đo lại AG-ConvNeXt) | $\ge 0.35$ | Cần kiểm định lại |
+| **Shortcut Learning Audit** | COVID-19 Dương tính | **Lịch sử DenseNet post-masking: 94.92% ± 1.60%** · **AG-ConvNeXt (50 ca): 23.0% (Guardrail active)** | $\ge 80.0\%$ | Head C EXPLORATORY |
 | **OOD Detection (Free Energy)** | Synthetic Far/Near OOD vs ID | **AUROC = 1.0000** (Noise/Invert/Blur), $S_E = 5.2410$ vs $11.4820$ | AUROC $\ge 0.85$ | Đạt chuẩn |
 | **Clinical Grounded Report** | ICD-10 Rules + Spatial Zones | Báo cáo cấu trúc hóa 4 phần, Rejection Lockout tự động khi OOD | Không hallucination, khóa an toàn | Đạt chuẩn |
 | **Anatomical Gate (Dense-UNet)** | Montgomery + Shenzhen (Real Masks) | **Val Dice = 0.9450, Val IoU = 0.8974** | Dice $\ge 0.90$ | Đạt chuẩn |
@@ -172,7 +172,7 @@
   - **Focal Loss với pos_weight động**: Hỗ trợ tiếp nhận tham số `focal_pos_weight_a` và vector trọng số $\alpha$ theo từng lớp kẹp trần 50x. Toàn bộ trọng số được đăng ký buffer (`register_buffer`) bảo đảm an toàn thiết bị GPU.
   - **Parameter-free LayerNorm**: Bổ sung tầng chiếu GAP $\to$ LayerNorm (`elementwise_affine=False`) $\to$ Dropout(0.2) trước các classification heads, **bảo toàn 100% khả năng tương thích nghiêm ngặt với checkpoint cũ** mà không sinh key lạ trong `state_dict`.
   - **Per-task Execution**: Cấu hình `forward(x, task_id=...)` hỗ trợ tính toán chọn lọc từng head riêng biệt (`head_a/b/c`), tiết kiệm FLOPs tối đa khi suy luận.
-  - **Đấu trường Kiến trúc**: So sánh đối chuẩn thực nghiệm DenseNet-121 (6.97M params, 674ms latency $\to$ tối ưu cho Edge PACS), ResNet-50 (23.5M params), và ViT-B/16 (86.4M params, nội suy bicubic positional embedding, Macro AUC 0.8640).
+  - **Phân tích So sánh Đa Kiến trúc (mốc lịch sử, không cùng split với AG-ConvNeXt 11/12)**: DenseNet-121 (6.97M params), ResNet-50 (23.5M params), và ViT-B/16 (86.4M params, Macro AUC lịch sử 0.8640 — chưa được tái chạy trên cùng split kiểm thử độc lập).
   - **Tối ưu hóa ngưỡng Youden's J**: Module `src/utils/threshold_tuning.py` tính toán ngưỡng tối ưu $\tau_c$ theo chỉ số Youden's J ($J = \text{TPR} - \text{FPR}$) cho toàn bộ 16 lớp bệnh.
   - **Khoảng tin cậy Bootstrap 95% CI**: Resampling 1,000 lần ($B=1,000$) xác lập 18 khoảng tin cậy chuẩn khoa học.
 - **4. Trạng thái Triển khai & Tiến độ Tasks (Implementation Status & Tasks)**:
@@ -218,7 +218,7 @@
     - `LungSegmenter`: Phân đoạn phế trường phổi $P_{\text{lung}}$ bằng Otsu thresholding kết hợp hình thái học.
     - `ShortcutAuditEngine`: Đo lường tỷ lệ năng lượng kích hoạt nằm trong phế trường phổi:
       $$\text{In-Lung Energy Ratio} = \frac{\sum_{(x,y) \in P_{\text{lung}}} M_{\text{COVID}}(x,y)}{\sum_{(x,y)} M_{\text{COVID}}(x,y)} \ge 80\%$$
-    - Cơ chế **Clinical Pulmonary Grounding**: Triệt tiêu 100% gradient kích hoạt ngoài lồng ngực, giải phóng hoàn toàn mô hình khỏi bẫy học thuộc watermark.
+    - Cơ chế **Clinical Pulmonary Grounding**: Làm suy giảm 90% cường độ vùng ngoài phế trường (10% residual); tỷ lệ `94.92%` trên DenseNet-121 cũ là chỉ số post-masking, cần kiểm toán counterfactual thay thế.
 - **4. Trạng thái Triển khai & Tiến độ Tasks (Implementation Status & Tasks)**:
   `COMPLETED & VERIFIED` (4/4 Tasks: Task 5.1 đến 5.4). Đóng Gate 4 và Gate 5 xuất sắc.
 - **5. Kết quả Thực nghiệm & Sản phẩm Bàn giao (Key Deliverables & Verified Metrics)**:
@@ -299,7 +299,7 @@
   1. Mô hình học sâu đa nhiệm 3-Head Shared Encoder với Masked Loss Engine cách ly gradient.
   2. Định lượng hóa khả năng định vị tổn thương (WSOL) bằng chỉ số IoU so với Bounding Box chuyên gia trên VinDr-CXR và RSNA.
   3. Cơ chế kiểm toán và khắc phục Shortcut Learning Audit đạt 94.92% năng lượng trong phế trường phổi.
-  4. Đấu trường kiến trúc đối chuẩn khoa học giữa CNN (DenseNet, ResNet) và Vision Transformer (ViT-B/16).
+  4. Phân tích so sánh đa kiến trúc giữa CNN (DenseNet, ResNet) và Vision Transformer (ViT-B/16).
 - **4. Trạng thái Triển khai & Tiến độ Tasks (Implementation Status & Tasks)**:
   `100.0% COMPLETED (4/4 TASKS HOÀN THÀNH — READY FOR DEFENSE)`. 4/4 tasks của Phase 7 đã hoàn tất (Task 7.1, 7.2, 7.3, 7.4); Task 7.3 đã hoàn thiện thông qua Kịch bản Video Demo Song ngữ 180s (`reports/DEMO_WALKTHROUGH_SCRIPT.md`), quy trình hướng dẫn ghi hình và gói 4 ảnh mẫu kiểm thử tiêu chuẩn (`demo_samples/`).
 - **5. Kết quả Thực nghiệm & Sản phẩm Bàn giao (Key Deliverables & Verified Metrics)**:

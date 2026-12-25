@@ -1,34 +1,43 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Activity, AlertTriangle, ArrowRight, ChevronDown, ChevronUp, Lock, Search, ShieldAlert } from "lucide-react";
+import { Activity, AlertTriangle, ArrowRight, ChevronDown, ChevronUp, Lock, Search } from "lucide-react";
 import { countDetectedFindings, resolveDiseaseThreshold } from "../lib/pacsUtils";
 import { useLocale } from "../lib/locale";
 import { PredictionResponse } from "../types";
+
+export type ClinicalTier = "core" | "airspace" | "research";
 
 export interface DiseaseMeta {
   id: string;
   name: string;
   icd10: string;
   category: string;
+  tier: ClinicalTier;
 }
 
 export const NIH_14_DISEASES: DiseaseMeta[] = [
-  { id: "Atelectasis", name: "Atelectasis", icd10: "J98.11", category: "Volume Loss" },
-  { id: "Cardiomegaly", name: "Cardiomegaly", icd10: "I51.7", category: "Cardiac" },
-  { id: "Effusion", name: "Pleural Effusion", icd10: "J90", category: "Pleural" },
-  { id: "Infiltration", name: "Infiltration", icd10: "R91", category: "Parenchyma" },
-  { id: "Mass", name: "Lung Mass", icd10: "R91", category: "Focal Lesion" },
-  { id: "Nodule", name: "Pulmonary Nodule", icd10: "R91", category: "Focal Lesion" },
-  { id: "Pneumonia", name: "Pneumonia", icd10: "J18.9", category: "Infection" },
-  { id: "Pneumothorax", name: "Pneumothorax", icd10: "J93.9", category: "Pleural" },
-  { id: "Consolidation", name: "Consolidation", icd10: "R91", category: "Parenchyma" },
-  { id: "Edema", name: "Pulmonary Edema", icd10: "J81", category: "Vascular/Interstitial" },
-  { id: "Emphysema", name: "Emphysema", icd10: "J43.9", category: "Airway" },
-  { id: "Fibrosis", name: "Pulmonary Fibrosis", icd10: "J84.1", category: "Interstitial" },
-  { id: "Pleural_Thickening", name: "Pleural Thickening", icd10: "J94.9", category: "Pleural" },
-  { id: "Hernia", name: "Diaphragmatic Hernia", icd10: "K44.9", category: "Diaphragm" },
+  { id: "Atelectasis", name: "Atelectasis", icd10: "J98.11", category: "Volume Loss", tier: "core" },
+  { id: "Cardiomegaly", name: "Cardiomegaly", icd10: "I51.7", category: "Cardiac", tier: "core" },
+  { id: "Effusion", name: "Pleural Effusion", icd10: "J90", category: "Pleural", tier: "core" },
+  { id: "Infiltration", name: "Infiltration", icd10: "R91", category: "Parenchyma", tier: "airspace" },
+  { id: "Mass", name: "Lung Mass", icd10: "R91", category: "Focal Lesion", tier: "core" },
+  { id: "Nodule", name: "Pulmonary Nodule", icd10: "R91", category: "Focal Lesion", tier: "core" },
+  { id: "Pneumonia", name: "Pneumonia", icd10: "J18.9", category: "Infection", tier: "airspace" },
+  { id: "Pneumothorax", name: "Pneumothorax", icd10: "J93.9", category: "Pleural", tier: "core" },
+  { id: "Consolidation", name: "Consolidation", icd10: "R91", category: "Parenchyma", tier: "airspace" },
+  { id: "Edema", name: "Pulmonary Edema", icd10: "J81", category: "Vascular/Interstitial", tier: "research" },
+  { id: "Emphysema", name: "Emphysema", icd10: "J43.9", category: "Airway", tier: "research" },
+  { id: "Fibrosis", name: "Pulmonary Fibrosis", icd10: "J84.1", category: "Interstitial", tier: "research" },
+  { id: "Pleural_Thickening", name: "Pleural Thickening", icd10: "J94.9", category: "Pleural", tier: "research" },
+  { id: "Hernia", name: "Diaphragmatic Hernia", icd10: "K44.9", category: "Diaphragm", tier: "research" },
 ];
+
+const TIER_BADGE_STYLE: Record<ClinicalTier, string> = {
+  core: "border-[var(--accent)]/30 bg-[var(--accent)]/10 text-[var(--accent)]",
+  airspace: "border-sky-500/30 bg-sky-500/10 text-sky-300",
+  research: "border-amber-500/30 bg-amber-500/10 text-amber-200",
+};
 
 export const NIH_THRESHOLDS: Record<string, number> = {
   Atelectasis: 0.4658,
@@ -80,13 +89,14 @@ function ScoreMeter({ score, threshold, label, active = false }: { score: number
 export default function DiagnosisDashboard({ prediction, selectedHead, selectedClass, onSelectPathology, onNavigateToScan, isExplaining = false, query, onQueryChange }: DiagnosisDashboardProps) {
   const { tr } = useLocale();
   const [localQuery, setLocalQuery] = useState("");
+  const [tierFilter, setTierFilter] = useState<"all" | ClinicalTier>("all");
   const [expanded, setExpanded] = useState(true);
   const searchQuery = query ?? localQuery;
   const blocked = Boolean(prediction && (prediction.safety?.is_safe !== true || prediction.safety?.decision === "REJECT" || prediction.inference_source === "unavailable"));
   const positiveCount = blocked ? 0 : countDetectedFindings(prediction, NIH_THRESHOLDS);
   const diseases = useMemo(() => {
     const term = searchQuery.trim().toLowerCase();
-    return NIH_14_DISEASES.filter(d => !term || [d.name, d.id, d.icd10, d.category].some(v => v.toLowerCase().includes(term))).sort((a, b) => {
+    return NIH_14_DISEASES.filter(d => (tierFilter === "all" || d.tier === tierFilter) && (!term || [d.name, d.id, d.icd10, d.category, d.tier].some(v => v.toLowerCase().includes(term)))).sort((a, b) => {
       if (!prediction || blocked) return 0;
       const aScore = prediction.head_a_prediction[a.id] ?? 0;
       const bScore = prediction.head_a_prediction[b.id] ?? 0;
@@ -94,31 +104,26 @@ export default function DiagnosisDashboard({ prediction, selectedHead, selectedC
       const bPositive = bScore >= resolveDiseaseThreshold(prediction, b.id, NIH_THRESHOLDS);
       return Number(bPositive) - Number(aPositive) || bScore - aScore;
     });
-  }, [searchQuery, prediction, blocked]);
+  }, [searchQuery, tierFilter, prediction, blocked]);
   const inspect = (head: string, index: number, name: string) => {
     if (!prediction || blocked || isExplaining) return;
     onSelectPathology(head, index, name);
     onNavigateToScan?.();
   };
-  const infection = (kind: "tb" | "covid") => {
-    const covid = kind === "covid";
-    const unavailable = covid && prediction?.head_c_covidx.available === false;
-    const data = prediction && !blocked && !unavailable ? prediction : null;
-    const score = covid ? data?.head_c_covidx.covid_probability : data?.head_b_tb_screening.tb_probability;
-    const threshold = (covid ? prediction?.head_c_covidx.threshold : prediction?.head_b_tb_screening.threshold) ?? 0.5;
-    const positive = Boolean(covid ? data?.head_c_covidx.is_positive : data?.head_b_tb_screening.is_positive);
-    const downgraded = Boolean(covid && data?.head_c_covidx.model_is_positive && !positive);
-    const reasons = covid ? prediction?.head_c_covidx.guardrail_reasons ?? [] : [];
+  const tbCard = () => {
+    const data = prediction && !blocked ? prediction : null;
+    const score = data?.head_b_tb_screening.tb_probability;
+    const threshold = prediction?.head_b_tb_screening.threshold ?? 0.5;
+    const positive = Boolean(data?.head_b_tb_screening.is_positive);
     return (
-      <article className="min-w-0 rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-5 sm:p-6" data-testid={covid ? "covid-screening-card" : "tb-screening-card"}>
+      <article className="min-w-0 rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-5 sm:p-6" data-testid="tb-screening-card">
         <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-          <div><p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">{covid ? "HEAD C · EXPLORATORY" : "HEAD B · TB"}</p><h3 className="text-lg font-semibold text-[var(--ink)]">{covid ? "COVID-19" : "Tuberculosis"}</h3><p className="mt-1 text-xs text-[var(--muted)]">{covid ? "ICD-10 U07.1" : "ICD-10 A15.0 / A16.2"}</p></div>
-          <span className={`rounded-full border px-3 py-1.5 text-xs font-medium ${blocked ? "border-rose-500/30 bg-rose-500/10 text-rose-300" : downgraded || positive ? "border-amber-500/30 bg-amber-500/10 text-amber-200" : "border-[var(--line)] text-[var(--muted)]"}`}>{blocked ? tr("Đã khóa", "Blocked") : unavailable ? tr("Không khả dụng", "Unavailable") : !data ? tr("Chưa phân tích", "Pending") : downgraded ? tr("Đã hạ cờ", "Guardrail downgraded") : positive ? tr("Vượt ngưỡng", "Above cutoff") : tr("Dưới ngưỡng", "Below cutoff")}</span>
+          <div><p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">HEAD B · TB</p><h3 className="text-lg font-semibold text-[var(--ink)]">Tuberculosis</h3><p className="mt-1 text-xs text-[var(--muted)]">ICD-10 A15.0 / A16.2</p></div>
+          <span className={`rounded-full border px-3 py-1.5 text-xs font-medium ${blocked ? "border-rose-500/30 bg-rose-500/10 text-rose-300" : positive ? "border-amber-500/30 bg-amber-500/10 text-amber-200" : "border-[var(--line)] text-[var(--muted)]"}`}>{blocked ? tr("Đã khóa", "Blocked") : !data ? tr("Chưa phân tích", "Pending") : positive ? tr("Vượt ngưỡng", "Above cutoff") : tr("Dưới ngưỡng", "Below cutoff")}</span>
         </div>
-        <ScoreMeter score={typeof score === "number" ? score : null} threshold={threshold} label={tr("Điểm mô hình", "Model score")} active={positive || downgraded} />
-        {covid && <p className="mt-4 text-xs leading-relaxed text-[var(--muted)]">{tr("Kết quả thăm dò. Điểm mô hình không phải xác suất chẩn đoán đã được xác thực.", "Exploratory output. The model score is not a validated diagnostic probability.")}</p>}
-        {reasons.length > 0 && <div className="mt-4 flex gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-100"><ShieldAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" /><div><strong className="block mb-1">{tr("Hàng rào an toàn đang áp dụng", "Safety guardrail applied")}</strong><ul className="space-y-1">{reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul></div></div>}
-        <button type="button" onClick={() => inspect(covid ? "head_c" : "head_b", 0, covid ? "COVID-19" : "Tuberculosis")} disabled={!prediction || blocked || unavailable || isExplaining} className="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--panel-card)] px-4 py-2 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-40">{tr("Xem bản đồ kích hoạt", "View heatmap")}<ArrowRight aria-hidden="true" className="h-4 w-4" /></button>
+        <ScoreMeter score={typeof score === "number" ? score : null} threshold={threshold} label={tr("Điểm mô hình", "Model score")} active={positive} />
+        <p className="mt-4 text-xs leading-relaxed text-[var(--muted)]">{tr("Huấn luyện từ bộ Tawsifur Rahman TB (đa nguồn Normal/TB; cần kiểm chứng độc lập external holdout).", "Trained on Tawsifur Rahman TB dataset (multi-source normal/TB; external holdout pending).")}</p>
+        <button type="button" onClick={() => inspect("head_b", 0, "Tuberculosis")} disabled={!prediction || blocked || isExplaining} className="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--panel-card)] px-4 py-2 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-40">{tr("Xem bản đồ kích hoạt", "View heatmap")}<ArrowRight aria-hidden="true" className="h-4 w-4" /></button>
       </article>
     );
   };
@@ -126,28 +131,37 @@ export default function DiagnosisDashboard({ prediction, selectedHead, selectedC
   return (
     <div className="space-y-5" data-testid="findings-panel">
       <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-5 sm:p-6">
-        <div className="flex items-center gap-4"><span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[var(--accent)]/20 bg-[var(--accent)]/10 text-[var(--accent)]"><Activity aria-hidden="true" className="h-5 w-5" /></span><div><p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">{tr("Kết quả mô hình", "Model findings")}</p><h2 className="mt-1 text-lg font-semibold tracking-tight text-[var(--ink)]">{tr("Đọc kết quả theo ngưỡng đã hiệu chuẩn", "Review calibrated model outputs")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{tr("14 nhãn NIH · Lao phổi · COVID-19 thăm dò", "14 NIH labels · TB · Exploratory COVID-19")}</p></div></div>
+        <div className="flex items-center gap-4"><span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[var(--accent)]/20 bg-[var(--accent)]/10 text-[var(--accent)]"><Activity aria-hidden="true" className="h-5 w-5" /></span><div><p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">{tr("Kết quả mô hình", "Model findings")}</p><h2 className="mt-1 text-lg font-semibold tracking-tight text-[var(--ink)]">{tr("Đọc kết quả theo ngưỡng đã hiệu chuẩn", "Review calibrated model outputs")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{tr("14 nhãn NIH phân tầng · Sàng lọc Lao phổi", "14 tiered NIH labels · TB screening")}</p></div></div>
         <span aria-live="polite" className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-sm font-medium ${blocked ? "border-rose-500/30 bg-rose-500/10 text-rose-300" : "border-[var(--line)] bg-[var(--panel-card)] text-[var(--accent)]"}`}>{blocked ? <Lock aria-hidden="true" className="h-4 w-4" /> : null}{!prediction ? tr("Chờ phân tích", "Awaiting analysis") : blocked ? tr("Đã khóa · 0 phát hiện", "Blocked · 0 findings") : `${positiveCount} ${tr("nhãn vượt ngưỡng", "threshold-positive findings")}`}</span>
       </header>
       {blocked && <section role="alert" className="flex gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-5 text-sm text-rose-100"><AlertTriangle aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0" /><div><h3 className="font-semibold">{tr("Không phát hành kết luận tự động", "Automated conclusions withheld")}</h3><p className="mt-1 text-rose-200/90">{tr("Dữ liệu bị từ chối hoặc chưa có kết quả an toàn đã xác nhận.", "Input was rejected or a verified safety decision is unavailable.")}</p>{prediction?.safety?.rejection_reasons?.length ? <ul className="mt-3 list-disc space-y-1 pl-4 text-xs leading-relaxed">{prediction.safety.rejection_reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul> : null}</div></section>}
       <section className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--panel)]">
         <button type="button" onClick={() => setExpanded(v => !v)} aria-expanded={expanded} aria-controls="nih-findings-grid" className="flex min-h-16 w-full items-center justify-between gap-4 px-5 py-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] sm:px-6"><div><h3 className="font-semibold text-[var(--ink)]">{tr("Phân hệ NIH-14", "NIH-14 thoracic panel")}</h3><p className="mt-1 text-xs text-[var(--muted)]">{tr("Mốc vàng là ngưỡng phân loại; không phải giới hạn bình thường.", "The amber marker is the classification cutoff, not a normal-range limit.")}</p></div>{expanded ? <ChevronUp aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--muted)]" /> : <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--muted)]" />}</button>
-        {expanded && <div className="border-t border-[var(--line)] p-4 sm:p-6"><label className="relative mb-5 block"><span className="sr-only">{tr("Lọc kết quả", "Filter findings")}</span><Search aria-hidden="true" className="absolute left-3.5 top-3.5 h-4 w-4 text-[var(--muted)]" /><input type="search" value={searchQuery} onChange={event => { setLocalQuery(event.target.value); onQueryChange?.(event.target.value); }} placeholder={tr("Tìm tên nhãn, ICD-10 hoặc vùng giải phẫu…", "Search finding, ICD-10 or region…")} className="min-h-11 w-full rounded-xl border border-[var(--line)] bg-[var(--bg)] py-3 pl-10 pr-4 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none" /></label>
+        {expanded && <div className="border-t border-[var(--line)] p-4 sm:p-6">
+          <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <label className="relative block flex-1"><span className="sr-only">{tr("Lọc kết quả", "Filter findings")}</span><Search aria-hidden="true" className="absolute left-3.5 top-3.5 h-4 w-4 text-[var(--muted)]" /><input type="search" value={searchQuery} onChange={event => { setLocalQuery(event.target.value); onQueryChange?.(event.target.value); }} placeholder={tr("Tìm tên nhãn, ICD-10 hoặc vùng giải phẫu…", "Search finding, ICD-10 or region…")} className="min-h-11 w-full rounded-xl border border-[var(--line)] bg-[var(--bg)] py-3 pl-10 pr-4 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none" /></label>
+            <div role="group" aria-label={tr("Phân tầng nhãn lâm sàng", "Clinical tier filter")} className="flex flex-wrap gap-1.5">
+              {([["all", tr("Tất cả (14)", "All (14)")], ["core", tr("Cốt lõi (6)", "Core (6)")], ["airspace", tr("Nhu mô J18.9 (3)", "Airspace (3)")], ["research", tr("Nghiên cứu (5)", "Research-Only (5)")]] as const).map(([key, label]) => (
+                <button key={key} type="button" onClick={() => setTierFilter(key)} aria-pressed={tierFilter === key} className={`min-h-9 rounded-full border px-3 py-1.5 text-xs font-medium transition ${tierFilter === key ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]" : "border-[var(--line)] bg-[var(--panel-card)] text-[var(--muted)] hover:text-[var(--ink)]"}`}>{label}</button>
+              ))}
+            </div>
+          </div>
           <div id="nih-findings-grid" className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">{diseases.map(d => {
             const index = NIH_14_DISEASES.findIndex(item => item.id === d.id);
             const score = prediction && !blocked ? prediction.head_a_prediction[d.id] : undefined;
             const threshold = resolveDiseaseThreshold(prediction, d.id, NIH_THRESHOLDS);
             const positive = typeof score === "number" && score >= threshold;
             const selected = selectedHead === "head_a" && selectedClass === index;
+            const tierLabel = d.tier === "core" ? tr("Cốt lõi", "Core") : d.tier === "airspace" ? tr("Nhu mô J18.9", "Airspace") : tr("Nghiên cứu", "Research-only");
             return <article key={d.id} className={`min-w-0 rounded-xl border p-4 ${selected ? "border-[var(--accent)] bg-[var(--accent)]/5" : "border-[var(--line)] bg-[var(--panel-card)]"}`}>
-              <div className="mb-4 flex items-start justify-between gap-2"><div><h4 className="text-sm font-semibold text-[var(--ink)]">{d.name}</h4><p className="mt-1 font-mono text-[11px] text-[var(--muted)]">{d.icd10} · {d.category}</p></div><span className={`shrink-0 rounded-md border px-2 py-1 text-[10px] font-semibold uppercase tracking-wide ${positive ? "border-[var(--accent)]/30 text-[var(--accent)]" : "border-[var(--line)] text-[var(--muted)]"}`}>{blocked ? tr("Đã khóa", "Blocked") : score === undefined ? "—" : positive ? tr("Vượt ngưỡng", "Above cutoff") : tr("Dưới ngưỡng", "Below cutoff")}</span></div>
+              <div className="mb-4 flex items-start justify-between gap-2"><div><h4 className="text-sm font-semibold text-[var(--ink)]">{d.name}</h4><p className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[var(--muted)]"><span>{d.icd10} · {d.category}</span><span className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${TIER_BADGE_STYLE[d.tier]}`}>{tierLabel}</span></p></div><span className={`shrink-0 rounded-md border px-2 py-1 text-[10px] font-semibold uppercase tracking-wide ${positive ? "border-[var(--accent)]/30 text-[var(--accent)]" : "border-[var(--line)] text-[var(--muted)]"}`}>{blocked ? tr("Đã khóa", "Blocked") : score === undefined ? "—" : positive ? tr("Vượt ngưỡng", "Above cutoff") : tr("Dưới ngưỡng", "Below cutoff")}</span></div>
               <ScoreMeter score={score ?? null} threshold={threshold} label={tr("Điểm", "Score")} active={positive} />
               <button type="button" onClick={() => inspect("head_a",index,d.id)} disabled={!prediction || blocked || isExplaining} aria-pressed={selected} className="mt-4 flex min-h-10 w-full items-center justify-between gap-2 border-t border-[var(--line)] pt-3 text-xs font-medium text-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-40"><span>{selected ? tr("Đang xem trên ảnh", "Active in viewport") : tr("Xem bản đồ kích hoạt", "View heatmap")}</span><ArrowRight aria-hidden="true" className="h-3.5 w-3.5" /></button>
             </article>;
           })}</div>{diseases.length === 0 && <p role="status" className="py-10 text-center text-sm text-[var(--muted)]">{tr("Không có nhãn phù hợp với bộ lọc.", "No findings match this filter.")}</p>}
         </div>}
       </section>
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">{infection("tb")}{infection("covid")}</div>
+      <div className="grid grid-cols-1 gap-5">{tbCard()}</div>
       <p className="px-1 text-xs leading-relaxed text-[var(--muted)]">{tr("Bản trình diễn nghiên cứu. Các điểm số không thay thế đánh giá chuyên môn và không xác nhận chẩn đoán.", "Research demonstration. Scores do not replace specialist review or establish a diagnosis.")}</p>
     </div>
   );

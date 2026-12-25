@@ -443,14 +443,6 @@ export function usePacsController() {
         bestName = "Tuberculosis";
       }
 
-      const covProb = predResult.head_c_covidx?.covid_probability ?? 0;
-      if (predResult.head_c_covidx?.is_positive && covProb > maxScore) {
-        maxScore = covProb;
-        bestHead = "head_c";
-        bestClass = 0;
-        bestName = "COVID-19";
-      }
-
       // Compute concise real summary for History
       let summaryLabel = "Below thresholds";
       let tone: ScanHistoryItem["tone"] = "clear";
@@ -459,9 +451,6 @@ export function usePacsController() {
         tone = "rejected";
       } else if (predResult.head_b_tb_screening?.is_positive) {
         summaryLabel = `TB Alert ${(tbProb * 100).toFixed(0)}%`;
-        tone = "critical";
-      } else if (predResult.head_c_covidx?.is_positive) {
-        summaryLabel = `COVID-19 ${(covProb * 100).toFixed(0)}%`;
         tone = "critical";
       } else if (maxScore >= resolveDiseaseThreshold(predResult, bestName, NIH_THRESHOLDS)) {
         summaryLabel = `${bestName.replace(/_/g, " ")} ${(maxScore * 100).toFixed(0)}%`;

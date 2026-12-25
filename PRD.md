@@ -44,8 +44,8 @@ Xây dựng **LungRay** — hệ sinh thái phần mềm **Hỗ trợ Ra Quyết
 ### 2.2. Giải pháp kỹ thuật toàn diện
 - **Kiến trúc Multi-Task 3-Head Shared Encoder**: Tận dụng một backbone duy nhất (DenseNet-121 / ResNet-50 / ViT) để giải quyết đồng thời 3 nhiệm vụ lâm sàng độc lập, tối ưu tài nguyên tính toán và bộ nhớ GPU.
 - **Bộ máy hàm mất mát cải tiến (TASK-013)**: Kết hợp Asymmetric Loss (ASL) triệt tiêu easy negatives và Focal Loss với `pos_weight` động kẹp trần 50x cho 14 bệnh lồng ngực NIH.
-- **Kiểm định định lượng IoU (WSOL Grounding)**: Binarize heatmap thích nghi và so sánh trực tiếp với Bounding Box chuyên gia từ bác sĩ Việt Nam (VinDr-CXR: Mean Box-IoU 0.6049) và RSNA Pneumonia Detection (Mean Box-IoU 0.7631).
-- **Shortcut Learning Audit Engine**: Cơ chế kiểm toán độc lập đo lường tỷ lệ năng lượng kích hoạt nằm trong phế trường phổi ($\ge 80\%$) cho nhánh COVID-19; giải thuật Clinical Pulmonary Grounding đạt 94.92% năng lượng trong phổi.
+- **Kiểm định định lượng IoU (WSOL Grounding — kết quả lịch sử DenseNet-121, cần đo lại cho AG-ConvNeXt-Tiny 512 và kiểm tra trùng bệnh nhân RSNA↔NIH)**: Binarize heatmap thích nghi và so sánh với Bounding Box chuyên gia trên VinDr-CXR (Mean Box-IoU lịch sử `0.6049`, `n=50`) và RSNA Pneumonia Detection (Mean Box-IoU lịch sử `0.7631`, `n=50`).
+- **Shortcut Learning Audit Engine**: Cơ chế kiểm toán đo lường tỷ lệ năng lượng kích hoạt nằm trong phế trường phổi ($\ge 80\%$) cho nhánh COVID-19. Con số **94.92%** ở bản DenseNet-121 cũ là **tỷ lệ không gian sau khi cắt nền (post-masking)**, không chứng minh miễn nhiễm shortcut; kết quả AG-ConvNeXt-Tiny 512 (50 ca dương tính) chỉ đạt `23.0%` trung bình (`0/50` đạt $\ge 80\%$), do đó Head C giữ trạng thái **EXPLORATORY** và chịu khóa báo cáo tự động.
 - **Trải nghiệm Full-stack Decoupled chuẩn PACS**: Tách rời Backend FastAPI Microservice (Port 8000) và Frontend Next.js 14 PACS Viewer (Port 3000) với 1-Click Native Launcher (`scripts/start_local.ps1`).
 
 ---
@@ -55,22 +55,22 @@ Xây dựng **LungRay** — hệ sinh thái phần mềm **Hỗ trợ Ra Quyết
 ### FR1: Multi-Task Inference Engine (Lõi suy luận 3 nhánh)
 - **FR1.1 — Head A (Phân loại đa nhãn 14 bệnh lý lồng ngực NIH ChestX-ray14)**:
   - Dự đoán đồng thời xác suất của 14 bệnh/bất thường lồng ngực được chuẩn hóa danh mục theo **Hội Lồng ngực Fleischner Society** và gắn mã **WHO ICD-10** quốc tế:
-    | Bệnh lý tiếng Anh | Thuật ngữ Y khoa tiếng Việt | Mã WHO ICD-10 | Phân loại Fleischner / Giải phẫu | Ngưỡng Youden $\tau$ |
-    |:---|:---|:---:|:---|:---:|
-    | **Atelectasis** | Xẹp phổi (mất thể tích phế nang) | `J98.11` | Linear / Lobar collapse | 0.35 |
-    | **Cardiomegaly** | Bóng tim to (chỉ số tim-lồng ngực $> 0.5$) | `I51.7` | Cardiothoracic ratio $> 0.5$ | 0.40 |
-    | **Effusion** | Tràn dịch màng phổi | `J90` | Costophrenic blunting | 0.38 |
-    | **Infiltration** | Thâm nhiễm mô kẽ / phế nang | `J18.9` | Interstitial / Alveolar opacity | 0.32 |
-    | **Mass** | Khối mờ lồng ngực ($> 30\text{mm}$) | `R91.8` | Solid mass lesion $> 30\text{mm}$ | 0.28 |
-    | **Nodule** | Nốt mờ phế trường ($\le 30\text{mm}$) | `R91.1` | Solitary / Multiple nodules | 0.26 |
-    | **Pneumonia** | Viêm phổi thùy / phế quản phế viêm | `J18.9` | Consolidation with air bronchograms | 0.30 |
-    | **Pneumothorax** | Tràn khí màng phổi | `J93.9` | Visceral pleural line | 0.30 |
-    | **Consolidation** | Đông đặc nhu mô phổi | `J18.9` | Opacity obscuring underlying vessels | 0.34 |
-    | **Edema** | Phù phổi cấp / Thuyên tắc huyết quản | `J81.0` | Kerley B lines, bat-wing pattern | 0.36 |
-    | **Emphysema** | Khí phế thũng (tăng sáng phế trường) | `J43.9` | Hyperlucency, flattened diaphragms | 0.25 |
-    | **Fibrosis** | Xơ hóa phổi (dải xơ mô kẽ) | `J84.10` | Reticular / Honeycombing pattern | 0.22 |
-    | **Pleural Thickening** | Dày màng phổi | `J92.9` | Pleural plaque / Apical capping | 0.24 |
-    | **Hernia** | Thoát vị hoành | `K44.9` | Diaphragmatic defect with bowel gas | 0.18 |
+    | Bệnh lý tiếng Anh | Thuật ngữ Y khoa tiếng Việt | Mã WHO ICD-10 | Phân loại Fleischner / Giải phẫu | DenseNet-121 (`20_11`) $\tau$ | AG-ConvNeXt-Tiny 512 $\tau$ |
+    |:---|:---|:---:|:---|:---:|:---:|
+    | **Atelectasis** | Xẹp phổi (mất thể tích phế nang) | `J98.11` | Linear / Lobar collapse | 0.3930 | 0.3755 |
+    | **Cardiomegaly** | Bóng tim to (chỉ số tim-lồng ngực $> 0.5$) | `I51.7` | Cardiothoracic ratio $> 0.5$ | 0.1856 | 0.3772 |
+    | **Effusion** | Tràn dịch màng phổi | `J90` | Costophrenic blunting | 0.4424 | 0.3787 |
+    | **Infiltration** | Thâm nhiễm mô kẽ / phế nang | `J18.9` | Interstitial / Alveolar opacity | 0.4824 | 0.4055 |
+    | **Mass** | Khối mờ lồng ngực ($> 30\text{mm}$) | `R91.8` | Solid mass lesion $> 30\text{mm}$ | 0.4447 | 0.3713 |
+    | **Nodule** | Nốt mờ phế trường ($\le 30\text{mm}$) | `R91.1` | Solitary / Multiple nodules | 0.4054 | 0.3860 |
+    | **Pneumonia** | Viêm phổi thùy / phế quản phế viêm | `J18.9` | Consolidation with air bronchograms | 0.1182 | 0.3403 |
+    | **Pneumothorax** | Tràn khí màng phổi | `J93.9` | Visceral pleural line | 0.2693 | 0.4136 |
+    | **Consolidation** | Đông đặc nhu mô phổi | `J18.9` | Opacity obscuring underlying vessels | 0.4891 | 0.3965 |
+    | **Edema** | Phù phổi cấp / Thuyên tắc huyết quản | `J81.0` | Kerley B lines, bat-wing pattern | 0.2304 | 0.4023 |
+    | **Emphysema** | Khí phế thũng (tăng sáng phế trường) | `J43.9` | Hyperlucency, flattened diaphragms | 0.1239 | 0.3289 |
+    | **Fibrosis** | Xơ hóa phổi (dải xơ mô kẽ) | `J84.10` | Reticular / Honeycombing pattern | 0.1480 | 0.3125 |
+    | **Pleural Thickening** | Dày màng phổi | `J92.9` | Pleural plaque / Apical capping | 0.3690 | 0.3477 |
+    | **Hernia** | Thoát vị hoành | `K44.9` | Diaphragmatic defect with bowel gas | 0.0030 | 0.1420 |
   - Hỗ trợ chuẩn hóa hàm mất mát:
     - **Asymmetric Loss (ASL)**: $\gamma_-=4.0, \gamma_+=1.0, \text{clip}=0.05$ giúp triệt tiêu gradient của các nhãn âm tính áp đảo, tối ưu hóa các bệnh lý hiếm gặp.
     - **Dynamic Focal Loss**: $\gamma=2.0, \alpha=0.25$ với per-class `pos_weight` kẹp trần tại 50.0.
@@ -78,7 +78,7 @@ Xây dựng **LungRay** — hệ sinh thái phần mềm **Hỗ trợ Ra Quyết
 - **FR1.2 — Head B (Sàng lọc Lao phổi nhị phân - Tuberculosis)**:
   - Trả về xác suất nhị phân: Normal vs Tuberculosis (`A15.0`) bằng BCEWithLogitsLoss.
   - Ngưỡng phân loại Youden $\tau_B = 0.50$.
-  - *Ghi chú trung thực về dữ liệu (Dataset Transparency)*: AUROC 1.0000 ghi nhận trên tập kiểm định Shenzhen phản ánh sự phân tách rõ rệt giữa hai cơ sở thu thập (bệnh viện chuyên khoa lao vs trạm khám sức khỏe bình thường), đòi hỏi cần kiểm định thêm trên mẫu đa trung tâm trước khi áp dụng lâm sàng.
+  - *Ghi chú trung thực về dữ liệu (Dataset Transparency)*: AUROC 1.0000 ghi nhận trên tập kiểm định Tawsifur Rahman TB (`N=841`) phản ánh nguy cơ chữ ký nguồn chụp (đa nguồn Normal/TB ghép từ RSNA/NLM/Belarus/NIAID), đòi hỏi cần kiểm định thêm trên mẫu đa trung tâm trước khi áp dụng lâm sàng.
 - **FR1.3 — Head C (Sàng lọc nhị phân COVID-19 trên COVIDx CXR-4)**:
   - Phân loại nhị phân sàng lọc COVID-19 (`U07.1`) Positive vs Non-COVID/Normal qua Sigmoid (`num_classes_c=1`) tối ưu hóa theo Youden's J threshold ($\tau_C = 0.4893$) trên kiến trúc production.
   - Chuẩn hóa theo benchmark quốc tế COVIDx CXR-4 (*Nature Scientific Reports*).
@@ -108,7 +108,7 @@ Xây dựng **LungRay** — hệ sinh thái phần mềm **Hỗ trợ Ra Quyết
   - Đo lường mức độ bất định chẩn đoán trung bình trên 14 xác suất: $H(x) = -\frac{1}{14}\sum_{c=1}^{14} [p_c \log_2 p_c + (1-p_c)\log_2(1-p_c)]$.
   - Ngưỡng bất định: $\tau_H = 0.6275$. Khi $H(x) > \tau_H$, hệ thống cảnh báo "High Clinical Uncertainty" để ngăn ngừa các phán đoán thiếu căn cứ.
 - **FR1.5.3 — Khóa Tự Động Báo Cáo Sơ Bộ (ICD-10 Diagnostic Lockout)**:
-  - Khi phát hiện OOD hoặc mẫu bất định cao: Trạng thái hệ thống chuyển sang `REJECTED_OOD`, kích hoạt viền cảnh báo đỏ phẫu thuật, đóng dấu watermark `INVALID - OOD ANOMALY DETECTED` lên bản đồ nhiệt và khóa hoàn toàn bảng kết luận ICD-10 để triệt tiêu 100% nguy cơ ảo tưởng chẩn đoán (AI Diagnostic Hallucination).
+  - Khi phát hiện OOD hoặc mẫu bất định cao: Trạng thái hệ thống chuyển sang `REJECTED_OOD`, kích hoạt viền cảnh báo đỏ phẫu thuật, đóng dấu watermark `INVALID - OOD ANOMALY DETECTED` lên bản đồ nhiệt và khóa hoàn toàn bảng kết luận ICD-10 nhằm giảm thiểu rủi ro ảo tưởng chẩn đoán (AI Diagnostic Hallucination) trong phạm vi các ngưỡng đã cấu hình.
 
 ### FR1.7 — Phase 8.1: Anatomical Lung Grounding & Shortcut Mitigation Gate (BMC Infectious Diseases 2026)
 - **FR1.7.1 — Dense-UNet Segmentation Backbone**: Tích hợp mô hình Dense-UNet (kiến trúc chuẩn Dubey et al., *BMC Infectious Diseases* 2026) làm cổng tiền lọc giải phẫu không phá hủy (non-destructive anatomical gate). Đạt hiệu năng phân đoạn phế trường thực nghiệm thực tế Val Dice 0.9450 và Val IoU 0.8974 trên tập nhãn phổi chuyên gia (Montgomery & Shenzhen), kèm cơ chế White-out Lung Fail-Safe tự động bỏ qua cổng lọc khi thể tích phổi dưới 18% (tránh làm mất thông tin ở các ca tràn dịch toàn bộ hoặc xẹp phổi nặng).
@@ -131,7 +131,7 @@ Xây dựng **LungRay** — hệ sinh thái phần mềm **Hỗ trợ Ra Quyết
 - **FR3.2 — Activation In-Lung Ratio Calculation**:
   - Tính toán tỷ lệ phần trăm năng lượng kích hoạt nằm trong phế trường phổi so với toàn bộ ảnh (đặc biệt loại trừ 4 góc chứa ký hiệu R/L, watermark máy chụp, mép viền ảnh).
 - **FR3.3 — Clinical Pulmonary Grounding & Cảnh báo Shortcut**:
-  - Chế độ lâm sàng triệt tiêu 100% gradient kích hoạt ngoài lồng ngực, nâng tỷ lệ năng lượng trong phổi lên 94.92%.
+  - Chế độ lâm sàng làm suy giảm 90% cường độ vùng ngoài phổi (dilated soft mask, 10% residual). Con số 94.92% trên DenseNet-121 cũ là tỷ lệ tập trung năng lượng sau khi cắt nền (post-masking spatial ratio), không phải bằng chứng miễn nhiễm shortcut.
   - Gắn nhãn cảnh báo đỏ "High Shortcut Risk" nếu tỷ lệ kích hoạt trong phổi $< 75\%$.
 
 ### FR4: Ingestion & Tiền xử lý ảnh Y tế An toàn
@@ -160,10 +160,10 @@ Xây dựng **LungRay** — hệ sinh thái phần mềm **Hỗ trợ Ra Quyết
 - **AG-MTCNet Head A (NIH 14 bệnh)**: Checkpoint metadata ghi held-out test AUROC = **0.7578**; chưa đạt ngưỡng chấp nhận 0.82.
 - **AG-MTCNet Head B (Lao phổi)**: Checkpoint metadata ghi held-out test AUROC = **0.9975**; sensitivity/specificity chưa được tái xác minh từ dự đoán từng mẫu.
 - **Head C của checkpoint AG-MTCNet**: Không có metric hợp lệ để công bố (`auc_c = NaN`) trong checkpoint; nhãn bị gộp về một lớp theo log notebook. Các tuyên bố AUROC/F1/accuracy 1.0000 trước đây được rút lại. Notebook fine-tuning đã được cấu hình lại cho sàng lọc nhị phân, kiểm tra đủ hai lớp trên train/validation/test, ImageNet initialization, BCE `pos_weight`, EMA và hiệu chuẩn Youden; cấu hình chưa được chạy lại trên Kaggle và chưa tạo metric mới.
-- **WSOL Grounding Accuracy**: Mean Box-IoU đạt **0.7631** trên RSNA Pneumonia (Tỷ lệ thành công@0.30 = 90.0%) và **0.6049** trên VinDr-CXR (Tỷ lệ thành công@0.30 = 74.2%).
-- **Shortcut Audit & Lớp Fail-Safe**: Sau khi áp dụng Cổng phân đoạn giải phẫu Dense-UNet (Dilated Soft Masking), In-lung Energy Ratio đạt **94.92% $\pm$ 1.60%** (100% ca đạt $\ge 80\%$, vượt chuẩn Rule 6).
-- **Độ ổn định Ngoại vi (Domain Shift)**: Tỷ lệ bảo toàn hiệu năng trên Stanford CheXpert-small-v1 đạt **95.43%** (vượt tiêu chuẩn duy trì $\ge 90.0\%$).
-- **Quy chuẩn Kiểm thử Tự động**: **305 / 305 kiểm thử đạt chuẩn (09/12/2026)** qua `scripts/verify.ps1`; chi tiết kiểm toán notebook và giới hạn GPU được ghi ở phần bổ sung cuối tài liệu.
+- **WSOL Grounding Accuracy (kết quả lịch sử DenseNet-121, cần đo lại sau letterbox & trên AG-ConvNeXt-Tiny 512)**: Mean Box-IoU lịch sử `0.7631` trên RSNA Pneumonia (`n=50`, thành công@0.30 = 90.0%; *lưu ý RSNA rút từ NIH-14 nên cần chạy `scripts/audit_rsna_nih_overlap.py`*) và `0.6049` trên VinDr-CXR (`n=50`, thành công@0.30 = 74.2%).
+- **Shortcut Audit & Lớp Fail-Safe**: Con số `94.92% ± 1.60%` ở DenseNet-121 cũ là tỷ lệ năng lượng **sau khi cắt nền (post-masking)**, không chứng minh miễn nhiễm shortcut. Với AG-ConvNeXt-Tiny 512 (audit 50 ca dương tính COVID), `mean_in_lung_energy = 23.0%` (`0/50` đạt ≥ 80%), do đó Head C giữ trạng thái **EXPLORATORY** và chịu khóa báo cáo qua Smart Clinical Report Guardrail.
+- **Độ ổn định Ngoại vi (Domain Shift)**: Tỷ lệ bảo toàn hiệu năng lịch sử trên Stanford CheXpert-small-v1 (`95.43%`, 5 nhãn chồng lấp trên DenseNet-121 cũ) cần đo lại cho AG-ConvNeXt-Tiny 512.
+- **Quy chuẩn Kiểm thử Tự động**: Mốc gần nhất là **428 / 428 kiểm thử Python đạt chuẩn** và **58 / 58 kiểm thử Frontend đạt chuẩn** (14/12/2026); các con số `114`, `125`, `138`, `165`, `170`, `305` bên dưới là mốc lịch sử từng giai đoạn.
 
 ### NFR3: An toàn, Bảo mật & Liêm chính dữ liệu (Data Integrity & Safety)
 - **Zero Data Leakage**: Tuyệt đối không để ảnh của cùng một bệnh nhân xuất hiện ở cả tập Train và Test (phân chia nghiêm ngặt theo `Patient_ID`, $Train \cap Test = \emptyset$).
@@ -183,6 +183,11 @@ Xây dựng **LungRay** — hệ sinh thái phần mềm **Hỗ trợ Ra Quyết
 2. **Không áp dụng trên ảnh CT Scanner hoặc MRI**: Chỉ xử lý ảnh chụp X-quang lồng ngực phẳng 2D tư thế thẳng (PA / AP view).
 3. **Không tải toàn bộ dữ liệu MIMIC-CXR 570GB**: Giới hạn trong 6 tập dữ liệu mở khả thi đã phê duyệt (NIH ChestX-ray14, TB Database, COVIDx CXR-4, VinDr-CXR, RSNA, CheXpert-small).
 4. **Bounding Box CHỈ dùng cho tập đánh giá**: Tuyệt đối không dùng Bounding Box cho tập huấn luyện; toàn bộ mạng học từ nhãn mức ảnh (WSOL).
+5. **Giới hạn Khoa học & Phân tầng Nhãn (Scientific Limitations)**:
+   - *Nhiễu nhãn NIH-14*: Nhãn Head A được rút tự động bằng NLP từ báo cáo X-quang (Oakden-Rayner 2020), tạo trần nhiễu nhãn cho các lớp mơ hồ (`Infiltration`, `Pneumonia`, `Consolidation` đều chung `J18.9`).
+   - *False Positive của ngưỡng Youden*: Trên AG-ConvNeXt-Tiny 512, Head A đạt Macro AUROC `0.8400` nhưng `Mean F1 = 0.224` do các lớp cực hiếm (`Hernia` FP 7,435, `Pneumonia` FP 5,269).
+   - *Độc lập nguồn dữ liệu TB & COVIDx*: Head B (`TB AUROC 1.0000`, `N=841`) huấn luyện từ bộ Tawsifur Rahman TB (đa nguồn Normal/TB), cần external holdout. Head C (`AUROC 0.7384`, `Spec 9.69%`, XAI `23.0%`) chỉ mang tính **EXPLORATORY** và đã gỡ khỏi UI PACS.
+   - *Giới hạn OOD & RSNA*: Bộ Far-OOD AUROC `1.0000` lịch sử chỉ đo trên nhiễu tổng hợp (Gaussian, đảo âm bản, làm mờ), chưa kiểm thử ảnh nghiêng/CT/trẻ em/pacemaker. RSNA là tập con rút từ NIH-14 nên cần audit trùng bệnh nhân (`scripts/audit_rsna_nih_overlap.py`).
 
 ---
 
@@ -229,7 +234,7 @@ Xây dựng **LungRay** — hệ sinh thái phần mềm **Hỗ trợ Ra Quyết
 ### Phase 4: SOTA Mathematical Optimization & Threshold Calibration (TASK-013)
 - **Product Need**: Khắc phục hiện tượng dự đoán sai lệch do mất cân bằng lớp cực hạn và đưa ra ngưỡng quyết định tối ưu cho từng bệnh lý thay vì con số 0.5 tùy tiện.
 - **User Persona**: Bác sĩ Chẩn đoán hình ảnh chuyên sâu và Nghiên cứu sinh AI Y tế.
-- **Feature Scope**: Tích hợp Asymmetric Loss (ASL) triệt tiêu easy negatives; Focal Loss với pos_weight động kẹp trần 50x; LayerNorm parameter-free bảo tồn strict `state_dict`; hiệu chuẩn 16 ngưỡng quyết định theo Youden's J statistic; đấu trường kiến trúc CNN vs ViT-B16; kịch bản SOTA `kaggle/train_multitask_kaggle.py`.
+- **Feature Scope**: Tích hợp Asymmetric Loss (ASL) triệt tiêu easy negatives; Focal Loss với pos_weight động kẹp trần 50x; LayerNorm parameter-free bảo tồn strict `state_dict`; hiệu chuẩn 16 ngưỡng quyết định theo Youden's J statistic; phân tích so sánh đa kiến trúc CNN vs ViT-B16; kịch bản SOTA `kaggle/train_multitask_kaggle.py`.
 - **Quality Gate DoD**: Delivery Gate 3 Approved — **114/114 Unit Tests PASS** qua `scripts/verify.ps1`.
 - **Clinical Safety**: Cân bằng độ nhạy (Sensitivity) và độ đặc hiệu (Specificity) lâm sàng cho từng bệnh lý nguy hiểm.
 
@@ -237,8 +242,8 @@ Xây dựng **LungRay** — hệ sinh thái phần mềm **Hỗ trợ Ra Quyết
 - **Product Need**: Bác sĩ chỉ tin tưởng mô hình AI nếu vùng kích hoạt trùng khớp với tổn thương thực tế và không bị đánh lừa bởi ký hiệu máy chụp hay watermark.
 - **User Persona**: Hội đồng Thẩm định Y khoa và Bác sĩ Lâm sàng.
 - **Feature Scope**: Module Grad-CAM và Grad-CAM++ bậc cao; Adaptive Binarization; kiểm chứng định lượng Box-IoU trên VinDr-CXR và RSNA; kiểm toán Shortcut Learning Audit trên 150 ca COVID-19; giải thuật Clinical Pulmonary Grounding.
-- **Quality Gate DoD**: Delivery Gate 4 & 5 Approved — RSNA Mean Box-IoU đạt 0.7631, VinDr-CXR đạt 0.6049 (vượt chỉ tiêu $\ge 0.35$); In-lung energy ratio đạt 94.92% $\pm$ 1.60% (100% ca đạt); xuất bản Báo cáo học thuật `reports/SHORTCUT_LEARNING_AUDIT_REPORT.pdf` (Rule 9).
-- **Clinical Safety**: Triệt tiêu 100% nguy cơ chẩn đoán sai do học thuộc watermark hoặc viền máy chụp.
+- **Quality Gate DoD**: Delivery Gate 4 & 5 (lịch sử DenseNet-121, cần đo lại cho AG-ConvNeXt-Tiny 512) — RSNA Mean Box-IoU lịch sử `0.7631`, VinDr-CXR `0.6049` (`n=50`); tỷ lệ năng lượng sau cắt nền (post-masking) đạt `94.92% ± 1.60%` trên bản cũ (AG-ConvNeXt-Tiny 512 audit 50 ca COVID đạt `23.0%`).
+- **Clinical Safety**: Giảm thiểu nguy cơ mô hình dựa vào watermark/viền máy chụp bằng cổng giải phẫu mềm và khóa hậu xử lý Guardrail; cần kiểm chứng counterfactual (`scripts/audit_shortcut_counterfactual.py`) thay cho phép đo post-masking.
 
 ### Phase 6: Production Medical PACS Web Viewer & Serving Microservice
 - **Product Need**: Bác sĩ cần một trạm đọc phim X-quang trực quan, thao tác tức thì, cho phép kéo thanh trượt điều chỉnh độ mờ heatmap và chọn xem từng tổn thương riêng biệt.
@@ -258,8 +263,8 @@ Xây dựng **LungRay** — hệ sinh thái phần mềm **Hỗ trợ Ra Quyết
 - **Product Need**: Bác sĩ cần hệ thống có năng lực nhận biết giới hạn chuyên môn, tự động từ chối chẩn đoán (REJECT / LOCKOUT) khi gặp ảnh hỏng, ảnh nhiễu hoặc ảnh nằm ngoài phân phối giải phẫu hỗ trợ thay vì đưa ra xác suất tự tin giả mạo.
 - **User Persona**: Bác sĩ Trưởng khoa Chẩn đoán Hình ảnh, Ban Quản lý Chất lượng Bệnh viện và Hội đồng Đạo đức Y sinh.
 - **Feature Scope**: Lớp an toàn kép (Dual-Gate Safety) tích hợp Năng lượng Tự do Helmholtz $S_E(x)$ và Entropy Shannon $H(x)$; ma trận thử nghiệm nhiễu OOD Perturbation Benchmarks (Gauss, Uniform, Inversion, Bilinear Blur, Washout); cơ chế khóa tự động kết luận sơ bộ WHO ICD-10 và đóng dấu watermark INVALID lên bản đồ nhiệt.
-- **Quality Gate DoD**: Delivery Gate 6+ Approved — Far-OOD Detection AUROC đạt 1.0000, 100% ca nhiễu bị khóa, **125/125 Unit Tests PASS** qua `scripts/verify.ps1`.
-- **Clinical Safety**: Triệt tiêu hoàn toàn rủi ro ảo tưởng chẩn đoán (Diagnostic Hallucination) trong môi trường lâm sàng thực tế.
+- **Quality Gate DoD**: Mốc lịch sử Phase 8 — Far-OOD Detection trên nhiễu tổng hợp (Gaussian, đảo âm bản, làm mờ) đạt AUROC `1.0000`, mốc kiểm thử tại thời điểm đó **125/125 Unit Tests PASS** qua `scripts/verify.ps1` (hiện tại: **428/428**). Cần kiểm định bổ sung trên ảnh nghiêng, CT, ảnh trẻ em và thiết bị y tế.
+- **Clinical Safety**: Giảm thiểu rủi ro ảo tưởng chẩn đoán (Diagnostic Hallucination) trong phạm vi ngưỡng OOD đã cấu hình; không thay thế thẩm định của bác sĩ lâm sàng.
 
 
 ### Tùy chọn TTA trong bản demo

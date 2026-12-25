@@ -527,7 +527,7 @@ To evaluate whether the attention-regularized model from Phase 2 (Notebook 06) i
 | **Head A: Mean ROC-AUC (14 Pathologies)** | **0.8352** | 0.7351 | -0.1001 (-12.0%) | Diffuse multi-label features constrained by spatial loss |
 | **Head B: Tuberculosis Screening ROC-AUC** | 0.9412 | **0.9684** | **+0.0272 (+2.9%)** | Enhanced focal apical infiltrate and cavitation sensitivity |
 | **Head C: COVID-19 Differential ROC-AUC** | **0.9520** | 0.6135 | -0.3385 (-35.6%) | Task interference from strict spatial consistency penalty |
-| **VinDr-CXR: Mean Best Box-IoU** | 0.1250 | **0.1299** | **+0.0049 (+3.9%)** | Peak: Fibrosis Best IoU **0.6028** (vs 0.4851) |
+| **VinDr-CXR: Mean Best Box-IoU** | 0.1250 | **0.1299** | **+0.0049 (+3.9%)** | Peak: Fibrosis Best IoU **0.6028** (vs 0.4851; legacy n=50, pending AG-ConvNeXt re-audit) |
 | **RSNA Pneumonia: Mean Best Box-IoU** | 0.1840 | **0.2454** | **+0.0614 (+33.4%)** | Peak: Pneumonia Best IoU **0.7920**; **76.0%** cases IoU ≥ 0.10 |
 | **VinDr-CXR: In-Lung Activation Energy Ratio** | 86.4% | **89.6%** | **+3.2%** | Robust suppression of non-thoracic hospital letter markers |
 | **RSNA Pneumonia: In-Lung Activation Energy Ratio**| 87.1% | **90.4%** | **+3.3%** | Attention strictly concentrated within anatomical lung margins |
