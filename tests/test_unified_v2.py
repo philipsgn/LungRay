@@ -307,3 +307,41 @@ def test_nb13_consensus_and_holdout(tmp_path, monkeypatch):
     assert hold[0]["target_majority"][:2].tolist() == [0, 1]
     df = df.drop(columns="rad_id")
     assert np.isnan(env["build_vindr_splits"](None, tmp_path)[2][0]["target_majority"]).all()
+
+
+def test_nb13_metadata_pruning_and_nih_disambiguation(tmp_path):
+    env = _nb13_functions(tmp_path)
+    # 1. Real dataset CSV alongside images/ folder
+    nih_img_dir = tmp_path / "datasets" / "phanphat" / "lungray-nih-512" / "nih_512" / "images"
+    nih_img_dir.mkdir(parents=True)
+    nih_csv = nih_img_dir.parent / "Data_Entry_2017.csv"
+    nih_csv.write_text("Image Index,Finding Labels,Patient ID\na.png,No Finding,1\n", encoding="utf-8")
+    # Trap CSV deep inside images/ that must be pruned
+    (nih_img_dir / "ignored.csv").write_text("Image Index,Finding Labels,Patient ID\n", encoding="utf-8")
+    # 2. Notebook copy CSV without sibling images/ folder
+    nb_copy = tmp_path / "notebooks" / "phanphat" / "nb" / "LungRay" / "dataset" / "nih-chestXray-14" / "Data_Entry_2017.csv"
+    nb_copy.parent.mkdir(parents=True)
+    nb_copy.write_text("Image Index,Finding Labels,Patient ID\na.png,No Finding,1\n", encoding="utf-8")
+    # 3. patient_splits.csv at depth 6 under root must still be discovered
+    splits_csv = tmp_path / "notebooks" / "phanphat" / "nb" / "LungRay" / "dataset" / "splits" / "patient_splits.csv"
+    splits_csv.parent.mkdir(parents=True)
+    splits_csv.write_text("Patient ID,split\n1,train\n", encoding="utf-8")
+    # 4. CheXpert patient folder must be pruned
+    cxp_patient = tmp_path / "datasets" / "ashery" / "chexpert" / "train" / "patient00001" / "study1"
+    cxp_patient.mkdir(parents=True)
+    (cxp_patient / "trap.csv").write_text("Path,Frontal/Lateral\n", encoding="utf-8")
+
+    found = env["discover_metadata"]([tmp_path])
+    found_names = {p.name for p in found}
+    assert "ignored.csv" not in found_names
+    assert "trap.csv" not in found_names
+    assert splits_csv in found
+    assert nih_csv in found and nb_copy in found
+
+    env["METADATA"] = found
+    resolved_nih = env["find_csv_with_columns"](
+        ["Image Index", "Finding Labels", "Patient ID"],
+        forbidden=("split", "subset"),
+        predicate=lambda p: any((p.parent / d).is_dir() for d in ("images", "images_001")),
+    )
+    assert resolved_nih == nih_csv
