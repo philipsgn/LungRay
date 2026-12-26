@@ -102,3 +102,14 @@ def test_nb13_json_and_code_cells_parse_cleanly():
     for idx, cell in enumerate(code_cells):
         src = "".join(cell["source"])
         ast.parse(src, filename=f"nb13-cell-{idx}")
+
+
+def test_nb14_step1_benchmark_json_and_code_cells_parse_cleanly():
+    nb_path = Path("kaggle/14_step1_vindr_benchmark_and_audits.ipynb")
+    data = json.loads(nb_path.read_text(encoding="utf-8"))
+    assert data["nbformat"] == 4
+    code_cells = [c for c in data["cells"] if c["cell_type"] == "code"]
+    assert len(code_cells) == 6
+    for idx, cell in enumerate(code_cells):
+        src = "".join(cell["source"])
+        ast.parse(src, filename=f"nb14-cell-{idx}")
