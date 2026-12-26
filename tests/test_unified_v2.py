@@ -50,6 +50,8 @@ def test_unified_net_shapes_and_linear_probe_freezing():
     x = torch.randn(2, 3, 256, 256)
     for backbone in ("densenet121", "convnext_tiny"):
         model = UnifiedChestXrayNet(backbone=backbone, pretrained=False, linear_probe=True)
+        model.train()
+        assert not model.encoder.training and model.head.training
         assert all(not p.requires_grad for p in model.encoder.parameters())
         assert all(p.requires_grad for p in model.head.parameters())
         out = model(x)
@@ -113,3 +115,32 @@ def test_nb14_step1_benchmark_json_and_code_cells_parse_cleanly():
     for idx, cell in enumerate(code_cells):
         src = "".join(cell["source"])
         ast.parse(src, filename=f"nb14-cell-{idx}")
+
+
+def test_nb14_reports_only_evaluable_core_classes(tmp_path):
+    from src.models.unified_multidataset import VINDR_TO_UNIFIED
+    assert VINDR_TO_UNIFIED["Nodule/Mass"] == 5
+    nb = json.loads(next(Path("kaggle").glob("14_*ipynb")).read_bytes())
+    source = "\n".join("".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code")
+    assert "AG_MODEL.encoder" not in source and "backbone_name=backbone" in source
+    assert "norm_boxes[0]" not in source and "fit_precision_constrained_thresholds" not in source
+    fit = next(x for x in ast.walk(ast.parse(source)) if isinstance(x, ast.Call)
+               and isinstance(x.func, ast.Name) and x.func.id == "fit_validation_ensemble_weights")
+    assert "y_val" in ast.unparse(fit) and "y_te" not in ast.unparse(fit)
+    fn = next(x for x in ast.parse(source).body if isinstance(x, ast.FunctionDef) and x.name == "summarize_15")
+    env = dict(globals(), OUT_DIR=tmp_path, SEED=42, HOLDOUT=[{"image_id": i} for i in range(4)],
+               bootstrap_auroc_ci=lambda *args, **kwargs: [None, None])
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "nb14", "exec"), env)
+    targets = np.zeros((4, 15))
+    targets[0, [0, 1, 2, 5, 7]] = 1
+    report = env["summarize_15"](targets, targets, np.ones_like(targets), "check")
+    assert report["core_count"] == 5 and "Mass" not in report["core_classes"]
+    assert report["core_macro_auroc"] == 1.0
+
+
+def test_ensemble_rejects_broadcast_and_undefined_objective():
+    import pytest
+    with pytest.raises(ValueError):
+        fit_validation_ensemble_weights([np.ones((3, 1))], np.ones((3, 2)))
+    with pytest.raises(ValueError):
+        fit_validation_ensemble_weights([np.ones(3)], np.zeros(3))

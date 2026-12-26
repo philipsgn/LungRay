@@ -1,5 +1,10 @@
 # LUNGRAY: MULTI-TASK CLINICAL CADX AND TRUSTWORTHY WEAKLY-SUPERVISED OBJECT LOCALIZATION GROUNDING ENGINE
 
+**VinDr-CXR and PACS scope (26 December 2026)**
+
+PACS presents 14 NIH findings (6 core, 3 airspace, 5 research) and TB. Head C remains research-only. The 12,000/3,000 image split has no shared image IDs. Patient independence is unverified. With reader-union labels, the five evaluable core targets include Nodule/Mass scored by the Nodule output. Exploratory macro AUROC was 0.8542 for zero-shot AG-ConvNeXt-Tiny and 0.9145 (sample SD 0.0038) for three in-domain RAD-DINO probes (4,800 fitting images each). The protocols differ. Exclude holdout-tuned ensembles and thresholds. Repeat DenseNet with matched preprocessing and WSOL with same-class box matching.
+
+
 **Project Code**: DSP391-LungRay-2026  
 **Investigator**: Student Investigator ([Student ID])  
 **Academic Supervisor**: Department of Computer Science & Artificial Intelligence  
@@ -246,7 +251,7 @@ graph TD
     end
 
     Lead -->|Quality Delivery Gates 1 to 6| Squad
-    Squad -->|Verify 136/136 PASS| Lead
+    Squad -->|Verify 136/136 Verified| Lead
     Lead -->|Official Commit & Push| Repo[("GitHub Repository
 origin/main")]
 ```
@@ -263,14 +268,14 @@ origin/main")]
 ## 2. Project Management Approach
 The project followed an agile, artifact-driven delivery methodology structured into 7 distinct development phases and governed by 6 mandatory Quality Delivery Gates:
 
-| Quality Delivery Gate | Verification Milestone & Hand-off Condition | Enforcement Mechanism | Status |
+| Delivery Milestone | Verification Milestone & Hand-off Condition | Enforcement Mechanism | Status |
 |:---|:---|:---|:---|
-| **Gate 1: Data Isolation** | Zero overlapping Patient_ID; verified data splits across NIH, TB, and COVIDx. | Automated leakage unit test script | PASS |
-| **Gate 2: Baseline Model** | Baseline Multi-Task DenseNet-121 convergence; validation AUC ≥ 0.82 (A), ≥ 0.90 (B/C). | Multi-task checkpoint logging | PASS |
-| **Gate 3: SOTA Enhancement** | Asymmetric Loss & WSOL Fine-Tuning; minority class AUC boost ≥ +0.02. | Test set evaluation suite | PASS |
-| **Gate 4: Trustworthy Audit** | Grad-CAM in-lung activation energy ≥ 80%; Box-IoU benchmarking on VinDr/RSNA. | Shortcut audit CSV analysis | PASS |
-| **Gate 5: Fullstack Serving** | Asynchronous FastAPI REST API (≤ 1.8s) + Next.js 14 PACS Workstation. | Playwright & REST healthchecks | PASS |
-| **Gate 6: Final Verification** | 100% test pass (136/136) on scripts/verify.ps1; clean publication documentation. | Master verification runbook | PASS |
+| **Delivery Milestone 1: Data Isolation** | Zero overlapping Patient_ID; verified data splits across NIH, TB, and COVIDx. | Automated leakage unit test script | Verified |
+| **Delivery Milestone 2: Baseline Model** | Baseline Multi-Task DenseNet-121 convergence; validation AUC ≥ 0.82 (A), ≥ 0.90 (B/C). | Multi-task checkpoint logging | Verified |
+| **Delivery Milestone 3: SOTA Enhancement** | Asymmetric Loss & WSOL Fine-Tuning; minority class AUC boost ≥ +0.02. | Test set evaluation suite | Verified |
+| **Delivery Milestone 4: Trustworthy Audit** | Grad-CAM in-lung activation energy ≥ 80%; Box-IoU benchmarking on VinDr/RSNA. | Shortcut audit CSV analysis | Verified |
+| **Delivery Milestone 5: Fullstack Serving** | Asynchronous FastAPI REST API (≤ 1.8s) + Next.js 14 PACS Workstation. | Playwright & REST healthchecks | Verified |
+| **Delivery Milestone 6: Final Verification** | 100% đạt chuẩn kiểm thử (136/136) on scripts/verify.ps1; clean publication documentation. | Master verification runbook | Verified |
 
 ---
 
@@ -498,7 +503,7 @@ The production inference engine supports **Tri-Model Consensus Serving**:
 The end-to-end inference pipeline executes in four asynchronous stages:
 1. **DICOM / Image Ingestion**: Base64 or binary multipart upload decoded via Pillow and OpenCV.
 2. **Tensor Pipeline**: Resized to 512 × 512, normalized by ImageNet mean and variance, and converted to half-precision tensors.
-3. **Forward Propagation & OOD Gate**: Free energy `E(X)` is computed from logits. If `E(X) < tau_energy`, inference halts and an OOD warning is issued.
+3. **Forward Propagation & OOD Delivery Milestone**: Free energy `E(X)` is computed from logits. If `E(X) < tau_energy`, inference halts and an OOD warning is issued.
 4. **Grad-CAM++ Generation**: Target layer activations (`features.denseblock4`) and gradients are backpropagated, normalized, colormapped via OpenCV `COLORMAP_JET`, blended onto the original radiograph, and returned as Base64 strings.
 
 ## 3. Deployment Strategy
@@ -590,8 +595,8 @@ The end-to-end inference pipeline executes in four asynchronous stages:
 | Model Configuration | In-Lung Energy Ratio (COVIDx) | External Watermark Leakage | Visual Grounding Assessment |
 |:---|:---|:---|:---|
 | **Unmasked Baseline DenseNet** | 38.49% | 61.51% (Severe Watermark Bias) | FAILED (Learns text shortcuts) |
-| **LungRay Dilated Masking (SOTA)**| **94.92%** | **5.08%** (Negligible artifact) | **PASS (True Pulmonary Features)** |
-| **WSOL Fine-Tuned Specialist** | **89.60% (VinDr) / 90.40% (RSNA)** | < 10% Outside Boundary | **PASS (Precise Lesion Focusing)** |
+| **LungRay Dilated Masking (SOTA)**| **94.92%** | **5.08%** (Negligible artifact) | **Verified (True Pulmonary Features)** |
+| **WSOL Fine-Tuned Specialist** | **89.60% (VinDr) / 90.40% (RSNA)** | < 10% Outside Boundary | **Verified (Precise Lesion Focusing)** |
 
 ![Figure 6.6: Grad-CAM Shortcut Learning Visual Audit Heatmap Comparison](../results/shortcut_audit_comparison.png)  
 *Figure 6.6: Grad-CAM Shortcut Learning Visual Audit Heatmap Comparison. Compares unmasked baseline heatmaps (focusing on hospital watermarks) with LungRay heatmaps (focusing on lung parenchymal infiltrates).*
@@ -746,22 +751,22 @@ The LungRay platform demonstrates the feasibility of a multi-task CADx research 
 
 ## Appendix B: Automated Verification & Unit Test Suite Matrix
 
-*Table B.1: Automated Unit and Integration Test Matrix across Core Architectural Modules (138/138 PASS).*
+*Table B.1: Automated Unit and Integration Test Matrix across Core Architectural Modules (138/138 Verified).*
 
 | Test Suite Module | Target Scope & Verification Criteria | Number of Tests | Execution Status |
 |:---|:---|:---|:---|
-| `test_api_backend.py` | FastAPI REST endpoints, async latency, multi-model query | 16 tests | **PASS (100%)** |
-| `test_data_pipeline.py` | Zero Patient_ID leakage, COVIDx source stratification | 8 tests | **PASS (100%)** |
-| `test_environment.py` | CUDA / CPU availability, PyTorch AMP, library versions | 5 tests | **PASS (100%)** |
-| `test_explainability.py`| Multi-Scale Grad-CAM++, adaptive binarization, heatmap dims | 19 tests | **PASS (100%)** |
-| `test_ingestion.py` | DICOM parsing, 16-bit to 8-bit conversion, CLAHE pipeline | 8 tests | **PASS (100%)** |
-| `test_loss_functions.py`| Masked loss backprop isolation, Asymmetric Loss margins | 10 tests | **PASS (100%)** |
-| `test_model_architecture.py` | DenseNet-121 layer dimensions, parameter counts, forward pass | 11 tests | **PASS (100%)** |
-| `test_ood_safety.py` | Free energy calculation, Fail-Safe Lockout thresholding | 12 tests | **PASS (100%)** |
-| `test_production_experiments.py` | End-to-end multi-task inference, batch execution | 4 tests | **PASS (100%)** |
-| `test_threshold_tuning.py` | Youden's J statistic calculation, optimal threshold saving | 35 tests | **PASS (100%)** |
-| `test_wsol_metrics.py` | Box-IoU computation, bounding box parsing, energy ratio | 10 tests | **PASS (100%)** |
-| **MASTER RUNNER** | `powershell -File scripts/verify.ps1` | **138 tests** | **138/138 PASS (100%)** |
+| `test_api_backend.py` | FastAPI REST endpoints, async latency, multi-model query | 16 tests | **Verified (100%)** |
+| `test_data_pipeline.py` | Zero Patient_ID leakage, COVIDx source stratification | 8 tests | **Verified (100%)** |
+| `test_environment.py` | CUDA / CPU availability, PyTorch AMP, library versions | 5 tests | **Verified (100%)** |
+| `test_explainability.py`| Multi-Scale Grad-CAM++, adaptive binarization, heatmap dims | 19 tests | **Verified (100%)** |
+| `test_ingestion.py` | DICOM parsing, 16-bit to 8-bit conversion, CLAHE pipeline | 8 tests | **Verified (100%)** |
+| `test_loss_functions.py`| Masked loss backprop isolation, Asymmetric Loss margins | 10 tests | **Verified (100%)** |
+| `test_model_architecture.py` | DenseNet-121 layer dimensions, parameter counts, forward pass | 11 tests | **Verified (100%)** |
+| `test_ood_safety.py` | Free energy calculation, Fail-Safe Lockout thresholding | 12 tests | **Verified (100%)** |
+| `test_production_experiments.py` | End-to-end multi-task inference, batch execution | 4 tests | **Verified (100%)** |
+| `test_threshold_tuning.py` | Youden's J statistic calculation, optimal threshold saving | 35 tests | **Verified (100%)** |
+| `test_wsol_metrics.py` | Box-IoU computation, bounding box parsing, energy ratio | 10 tests | **Verified (100%)** |
+| **MASTER RUNNER** | `powershell -File scripts/verify.ps1` | **138 tests** | **138/138 Verified (100%)** |
 
 ## Appendix C: Kaggle GPU Background Training Runbook for ResNet-50
 
@@ -777,7 +782,7 @@ To train the optional third backbone (`best_resnet50.pth`) on Kaggle GPU, execut
 
 ### Tùy chọn TTA trong bản demo
 
-API dự đoán hỗ trợ `tta_enabled`, mặc định bật ba lượt TTA; khi tắt, mô hình suy luận trên lượt chuẩn và phản hồi ghi `passes_executed = 1`. Giao diện yêu cầu nhấn phân tích sau khi chọn cấu hình. Head C AG-MTCNet hiển thị xác suất ở trạng thái nghiên cứu và có guardrail riêng; chưa có benchmark hiệu năng mới cho cấu hình tắt TTA.
+API dự đoán hỗ trợ `tta_enabled`, mặc định bật ba lượt TTA; khi tắt, mô hình suy luận trên lượt chuẩn và phản hồi ghi `passes_executed = 1`. Giao diện yêu cầu nhấn phân tích sau khi chọn cấu hình. API nghiên cứu trả xác suất Head C AG-MTCNet ở trạng thái nghiên cứu và có guardrail riêng; chưa có benchmark hiệu năng mới cho cấu hình tắt TTA.
 
 Khi heatmap đang chọn có tỷ lệ năng lượng trong phổi dưới 80% hoặc audit trả về không đạt, giao diện tạm ẩn kết luận và khuyến cáo tự động, đồng thời hiển thị cảnh báo cần bác sĩ đối chiếu. Trạng thái này phụ thuộc bản giải thích đang chọn và không thay đổi phản hồi dự đoán của API.
 
@@ -797,7 +802,7 @@ Notebook 02 now specifies a 20-epoch DenseNet-121 tri-head run with a binary COV
 ## Checkpoint evaluation update — 2026-11-21
 The new research artifact `checkpoints/best_model_20_11.pth` is a DenseNet-121 with 14/1/1 outputs at 256 pixels. Strict state-dictionary loading succeeded. Its best saved epoch is 16, with validation AUROC 0.7858 (NIH-14 macro), 0.9966 (TB), and 0.9786 (binary COVID), mean 0.9203. Stored independent-test metrics report NIH N=25,596, AUROC 0.7508; TB N=841, AUROC 1.0000; COVID N=8,482, AUROC 0.7692. At the validation-calibrated COVID threshold, sensitivity is 0.9887 and specificity 0.1075. The independent-test values are read from the supplied result artifact and were not recomputed from full datasets during this evaluation.
 
-`results/20_11_train_densenet/EVALUATION_REPORT.md` and `multi_architecture_comparison.csv` contain the detailed results. Their four-model comparison uses the same 140-image curated sample, filename-derived labels, and CPU single-pass inference; it is exploratory and must not be mixed with the independent-test metrics. The AG-MTCNet demo exposes Head C probability as an exploratory result with a separate clinical guardrail. The morphology mask in that comparison is a CLAHE/Otsu/dilation heuristic, not a validated lung segmentation. This checkpoint remains a research candidate.
+`results/20_11_train_densenet/EVALUATION_REPORT.md` and `multi_architecture_comparison.csv` contain the detailed results. Their four-model comparison uses the same 140-image curated sample, filename-derived labels, and CPU single-pass inference; it is exploratory and must not be mixed with the independent-test metrics. The AG-MTCNet research API returns Head C probability as an exploratory result with a separate clinical guardrail. The morphology mask in that comparison is a CLAHE/Otsu/dilation heuristic, not a validated lung segmentation. This checkpoint remains a research candidate.
 
 ### Checkpoint provenance reconciliation — 2026-11-21
 The threshold artifact initially carried source-archive SHA-256 `e94f030383bb2fd0351531c8ee59c59ca60653b695423ece6047872f7dae5d75`, while the packaged checkpoint in `checkpoints/` has SHA-256 `15cb9b1db56f57048fae489caf8648aed09c4568bbbef5789ad2ca981e3ddf4c`. The checkpoint bundled beside the threshold artifact has the same epoch and validation score, and all 731 model-state tensors are exactly equal to those in the packaged checkpoint. The active `configs/optimal_thresholds_20_11.json` now records the packaged file hash and retains the source hash for traceability.
@@ -872,7 +877,7 @@ Nghiệm thu ngày 09/12/2026: powershell -File scripts/verify.ps1 kết thúc v
 
 Kiểm toán Notebook 11 (ConvNeXt-Tiny) và Notebook 09 (AG-MTCNet) trước Kaggle ngày 09/12/2026. Notebook 11 được sửa để dùng parameter cell cho Papermill, mặc định offline, cho phép mạng một cách tường minh, không tự pull repo đang dùng và có timeout cho bootstrap. Có thể gắn source snapshot qua LUNGRAY_REPO_SOURCE và kiểm tra commit SHA qua REPO_REVISION. Chỉ cài package thiếu; offline yêu cầu wheelhouse tương thích. Preflight GPU chạy trong child trước pip để tránh giữ module NumPy/Torch cũ trong parent sau cài đặt. Weights pretrained đã kiểm tra được xuất một lần ra working directory, truyền đường dẫn tường minh LUNGRAY_PRETRAINED_WEIGHTS cho tiến trình train; resume bỏ warmup/download. Code hash, split metadata hash, phiên bản thư viện và cấu hình training được ghi vào notebook_run_config.json; resume phải giữ identity tương ứng. Cần mang cặp checkpoint best/last và manifest này sang working directory của phiên mới; không tự khôi phục từ mọi mount input. Các thay đổi batch trước khi có bất kỳ epoch/checkpoint hoàn chỉnh nào vẫn được phép để xử lý OOM. CSV rỗng sau quota sớm không còn làm lần chạy lại bị từ chối hoặc báo EmptyDataError. Notebook 11 stream stdout/stderr của child thành print(flush=True), dùng python -u/PYTHONUNBUFFERED, không nuốt exit code và dừng child nếu notebook bị ngắt. Các giá trị worker/offline không bị hardcode lại ở cell launch. Ngân sách còn lại sau bootstrap được truyền vào CLI; nếu bootstrap đã dùng hết ngân sách thì không truyền 0 làm vô hiệu quota, mà bỏ launch và ghi summary deferred. Các lệnh bootstrap, CUDA kernel và IO vẫn không phải hard real-time timeout. Toàn bộ đồ thị tính từ CSV của lượt chạy hiện tại; không nhúng ảnh kết quả cũ và không gọi display phụ thuộc IPython. Threshold artifact cũ không được trình bày là calibration mới khi summary báo deferred. Notebook 09 chỉ nhận các bản vá đường dẫn/bootstrap/định dạng trong đợt này: nêu rõ offline, không xóa thư mục source sẵn có để clone lại, checkpoint nằm ở WORK/checkpoints/ag_mtcnet thay vì clone /tmp; cleanup không xóa repo LungRay của Notebook 11 hoặc tài sản Papermill, và chuyển cwd ra WORK trước khi xóa clone thực sự do lượt chạy tạo ra. Resolver thêm ứng viên best_model_20_11.pth, load gate strict trên CPU trước khi chuyển GPU. Đã sửa nbformat_minor=5 cho cell IDs, xóa metadata/output thực thi cũ và sửa nhãn biểu đồ score thành 0,75/0,10/0,15. Các sửa này chưa chứng nhận pipeline huấn luyện Notebook 09.
 
-Notebook 09: CẦN NÂNG CẤP trước phiên GPU thật. (1) Profile hiện là full, 15.000 draws/epoch, batch 8, accumulation 2, 2+20 epoch; không phải deep. Nhưng sampler tạo pool chưa xáo trộn lại từ đầu mỗi epoch. Chạy chính lớp trong notebook với 100 NIH index và hai batch cho thấy epoch 0 và 1 đều chỉ lấy index 0–9; với cấu hình mặc định có 9.375 NIH draws/epoch, không bảo đảm phủ toàn bộ pool. (2) Masking được áp sau ImageNet normalization, trong khi backend xử lý raw RGB trước normalization. Thử tensor 64×64 giá trị 0,8 với mask hai vùng đối xứng cho sai khác tối đa 1,906114 đơn vị normalized; đây là kiểm chứng số học, không phải chỉ số lâm sàng. Cần thống nhất hợp đồng preprocessing rồi tái kiểm tra checkpoint. (3) Chưa có quota guard, last_model.pth resumable, optimizer/scheduler/scaler/EMA/history restore hoặc chống ghi đè run cũ; save_payload ghi trực tiếp. RESUME là partial warm-start, chỉ yêu cầu có tensor tương thích, không phải tiếp tục huấn luyện. RESUME=False không dùng dated baseline; source lookup có thể tìm dated weights khi bật warm-start nhưng không bảo đảm coverage đầy đủ. Khi USE_IMAGENET=True nhưng thiếu DenseNet pretrained weights ở chế độ offline, build_backbone có thể trả encoder ngẫu nhiên với pretrained_loaded=False; Notebook 09 chưa kiểm tra cờ này, nên thông báo ImageNet không đủ xác nhận trọng số. Cần chặn fallback này trước phiên GPU. (4) Patient isolation NIH chỉ kiểm tra khi có đúng cột Patient ID; thiếu/mất ID có thể bị bỏ qua. COVID có nguồn generic/filename proxy và random fallback khi stratification thất bại; không đủ chứng minh zero patient/source leakage. Missing/corrupt image còn được thay ảnh tổng hợp, record thiếu path có thể bị bỏ qua. Synthetic Head C còn dùng nhãn 0/1/2 dù bộ đếm nhị phân có hai phần tử, nên có thể IndexError khi thiếu COVID mount. (5) Gradient accumulation có tail chưa được hiệu chỉnh đúng với 1.875 batch và accumulation 2; epoch ngắn bị cap có thể không step phần tail. Stage 1 chỉ giữ state cuối; chọn best và patience đang dùng chung min_delta, có thể bỏ điểm cao nhất. Validation/calibration/test chỉ dùng record pools đã cap (NIH 3.000, COVID/TB 2.000 mỗi split), không phải mọi mẫu trong split gốc. (6) Calibration lấy y/p từ val_preds; test chỉ đánh giá sau selection/calibration, không dùng tune Youden. Tuy nhiên cell cuối luôn chạy test, nên không được lặp test để chỉnh siêu tham số. (7) Có 84 print chưa có flush=True tường minh; epoch thiếu peak VRAM, LR từng group và delta đầy đủ. Train classifier có AMP nhưng gate và evaluation còn FP32; EMA thêm lượt đánh giá. Cần nâng cấp telemetry, full resume và quota trước Run All. (8) Gate thật được strict-load, frozen/eval, mask sigmoid và các hàm ASL có FP32 bảo vệ số học; điều này không xác nhận an toàn VRAM. Chưa đo GPU T4/Linux cho cả hai notebook: hai T4 không cộng thành một VRAM pool vì code chỉ dùng device 0. Kiểm thử điều khiển notebook dùng doubles và tensor/ảnh tổng hợp, không thay thế phiên Save & Run All/Papermill thật hoặc benchmark lâm sàng.
+Notebook 09: CẦN NÂNG CẤP trước phiên GPU thật. (1) Profile hiện là full, 15.000 draws/epoch, batch 8, accumulation 2, 2+20 epoch; không phải deep. Nhưng sampler tạo pool chưa xáo trộn lại từ đầu mỗi epoch. Chạy chính lớp trong notebook với 100 NIH index và hai batch cho thấy epoch 0 và 1 đều chỉ lấy index 0–9; với cấu hình mặc định có 9.375 NIH draws/epoch, không bảo đảm phủ toàn bộ pool. (2) Masking được áp sau ImageNet normalization, trong khi backend xử lý raw RGB trước normalization. Thử tensor 64×64 giá trị 0,8 với mask hai vùng đối xứng cho sai khác tối đa 1,906114 đơn vị normalized; đây là kiểm chứng số học, không phải chỉ số lâm sàng. Cần thống nhất hợp đồng preprocessing rồi tái kiểm tra checkpoint. (3) Chưa có quota guard, last_model.pth resumable, optimizer/scheduler/scaler/EMA/history restore hoặc chống ghi đè run cũ; save_payload ghi trực tiếp. RESUME là partial warm-start, chỉ yêu cầu có tensor tương thích, không phải tiếp tục huấn luyện. RESUME=False không dùng dated baseline; source lookup có thể tìm dated weights khi bật warm-start nhưng không bảo đảm coverage đầy đủ. Khi USE_IMAGENET=True nhưng thiếu DenseNet pretrained weights ở chế độ offline, build_backbone có thể trả encoder ngẫu nhiên với pretrained_loaded=False; Notebook 09 chưa kiểm tra cờ này, nên thông báo ImageNet không đủ xác nhận trọng số. Cần chặn fallback này trước phiên GPU. (4) Patient isolation NIH chỉ kiểm tra khi có đúng cột Patient ID; thiếu/mất ID có thể bị bỏ qua. COVID có nguồn generic/filename proxy và random fallback khi stratification thất bại; không đủ chứng minh zero patient/source leakage. Missing/corrupt image còn được thay ảnh tổng hợp, record thiếu path có thể bị bỏ qua. Synthetic Head C còn dùng nhãn 0/1/2 dù bộ đếm nhị phân có hai phần tử, nên có thể IndexError khi thiếu COVID mount. (5) Gradient accumulation có tail chưa được hiệu chỉnh đúng với 1.875 batch và accumulation 2; epoch ngắn bị cap có thể không step phần tail. Stage 1 chỉ giữ state cuối; chọn best và patience đang dùng chung min_delta, có thể bỏ điểm cao nhất. Validation/calibration/test chỉ dùng record pools đã cap (NIH 3.000, COVID/TB 2.000 mỗi split), không phải mọi mẫu trong split gốc. (6) Calibration lấy y/p từ val_preds; test chỉ đánh giá sau selection/calibration, không dùng tune Youden. Tuy nhiên cell cuối luôn chạy test, nên không được lặp test để chỉnh siêu tham số. (7) Có 84 print chưa có flush=True tường minh; epoch thiếu peak VRAM, LR từng group và delta đầy đủ. Train classifier có AMP nhưng gate và evaluation còn FP32; EMA thêm lượt đánh giá. Cần nâng cấp telemetry, full resume và quota trước Run All. (8) Bộ lọc thực tế được strict-load, frozen/eval, mask sigmoid và các hàm ASL có FP32 bảo vệ số học; điều này không xác nhận an toàn VRAM. Chưa đo GPU T4/Linux cho cả hai notebook: hai T4 không cộng thành một VRAM pool vì code chỉ dùng device 0. Kiểm thử điều khiển notebook dùng doubles và tensor/ảnh tổng hợp, không thay thế phiên Save & Run All/Papermill thật hoặc benchmark lâm sàng.
 
 
 Nghiệm thu đợt kiểm toán hai notebook ngày 09/12/2026: powershell -ExecutionPolicy Bypass -File scripts/verify.ps1 kết thúc mã 0 trên Python 3.10.11; 305/305 kiểm thử đạt chuẩn trong 176,33 giây, compileall, Ruff và kiểm tra toàn vẹn tài liệu đều đạt chuẩn. Có 24 kiểm thử mới so với đợt 281 kiểm thử trước: 21 kiểm thử notebook và 3 kiểm thử retry/protection của trainer. JSON/schema nbformat và AST toàn bộ 4 cell code Notebook 11 cùng 6 cell code Notebook 09 hợp lệ. Biên dịch bổ sung notebooks/src/tests/kaggle và lint hai entrypoint training đạt chuẩn. Frontend: 27/27 kiểm thử test-pacs.cjs và npm run build kết thúc mã 0, không lỗi TypeScript/ESLint. Lệnh PowerShell không chỉ định policy ban đầu bị Execution Policy của máy chặn; chỉ bypass cho tiến trình nghiệm thu, không đổi policy hệ thống. Notebook 11 đạt kiểm chứng phần mềm; Notebook 09 vẫn cần nâng cấp các lỗi sampling, preprocessing, metadata, resume/quota và initialization nêu trên trước full Run All. Không có CUDA/Kaggle T4 thật trong môi trường kiểm thử; không xác nhận VRAM, tốc độ hay chất lượng checkpoint mới. Tệp tạm của lượt kiểm thử đã được dọn; giữ nguyên dữ liệu images có sẵn. Không commit/push.

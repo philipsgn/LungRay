@@ -164,6 +164,13 @@ class UnifiedChestXrayNet(nn.Module):
         self.norm = nn.LayerNorm(feat_dim, elementwise_affine=False)
         self.drop = nn.Dropout(p=float(dropout))
         self.head = nn.Linear(feat_dim, self.num_classes)
+        self.train(self.training)
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        if self.linear_probe:
+            self.encoder.eval()  # freeze batch statistics and stochastic depth too
+        return self
 
     def forward_features(self, x: torch.Tensor) -> torch.Tensor:
         if self._is_timm:
@@ -309,6 +316,13 @@ def fit_validation_ensemble_weights(
     if y.ndim == 1:
         y = y[:, None]
         probs = [p[:, None] if p.ndim == 1 else p for p in probs]
+
+    if y.ndim != 2 or any(p.shape != y.shape for p in probs):
+        raise ValueError("Validation predictions and targets must have identical shapes")
+    if steps < 1 or not any(np.unique(col).size == 2 for col in y.T):
+        raise ValueError("Require positive steps and a validation class with both outcomes")
+    if not all(np.isfinite(arr).all() for arr in [y, *probs]):
+        raise ValueError("Non-finite ensemble inputs")
 
     def score_weights(w: np.ndarray) -> float:
         blend = sum(wi * pi for wi, pi in zip(w, probs))

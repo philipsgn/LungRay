@@ -126,6 +126,8 @@ def compute_rsna_nih_overlap(
 
     rsna_img_candidates: set[str] = set()
     rsna_pat_candidates: set[str] = set()
+    unresolved = set()
+    unique_ids = set()
     for row in rsna_rows:
         nih_img = _normalize_id(row.get("nih_image_id", ""))
         raw_id = _normalize_id(row.get("rsna_id", ""))
@@ -138,8 +140,11 @@ def compute_rsna_nih_overlap(
             if raw_id in img_to_pat:
                 rsna_pat_candidates.add(img_to_pat[raw_id])
         nih_pat = str(row.get("nih_patient_id", "")).strip()
+        unique_ids.add(raw_id)
         if nih_pat:
             rsna_pat_candidates.add(nih_pat)
+        elif (nih_img or raw_id) not in img_to_pat:
+            unresolved.add(raw_id)
 
     split_summary: dict[str, dict[str, Any]] = {}
     for sp in ("train", "val", "test"):
@@ -159,10 +164,11 @@ def compute_rsna_nih_overlap(
         or split_summary["train"]["overlap_patients"] > 0
     )
     return {
-        "rsna_unique_ids": len(rsna_img_candidates),
+        "rsna_unique_ids": len(unique_ids),
+        "unresolved_ids": len(unresolved),
         "rsna_mapped_patients": len(rsna_pat_candidates),
         "nih_total_rows": len(nih_rows),
-        "train_leakage_detected": train_leak,
+        "train_leakage_detected": train_leak if train_leak or (unique_ids and not unresolved and by_split_pats["train"]) else None,
         "splits": split_summary,
     }
 

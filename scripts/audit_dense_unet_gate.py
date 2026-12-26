@@ -79,7 +79,7 @@ def summarize_gate_audit(records: list[dict[str, Any]]) -> dict[str, Any]:
         counts[st] = counts.get(st, 0) + 1
         coverages.append(float(rec["coverage"]))
         label = str(rec.get("pathology", "")).strip()
-        if label:
+        for label in set(rec.get("pathologies", [label])) - {""}:
             by_path[label]["total"] += 1
             if rec.get("bypassed", st != "passed"):
                 by_path[label]["bypassed"] += 1
@@ -141,9 +141,12 @@ def main() -> int:
     if not args.image_dir and not args.manifest_csv:
         raise SystemExit("Provide either --image-dir or --manifest-csv.")
 
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     import cv2
     import torch
-    from src.models.dense_unet import DenseUNet
+    from src.models.dense_unet import DenseUNet, FrozenAnatomicalGatePreprocessor
+    from src.data.transforms import get_val_transforms
 
     items = _collect_images(args.image_dir, args.manifest_csv, args.max_samples)
     if not items:
@@ -151,13 +154,13 @@ def main() -> int:
 
     device = torch.device(args.device)
     model = DenseUNet(pretrained=False).to(device)
-    ckpt = torch.load(args.checkpoint, map_location=device)
+    ckpt = torch.load(args.checkpoint, map_location=device, weights_only=True)
     state = ckpt.get("model_state_dict", ckpt) if isinstance(ckpt, dict) else ckpt
     model.load_state_dict(state, strict=True)
     model.eval()
 
-    mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
-    std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+    transform = get_val_transforms(img_size=512)
+    preprocessor = FrozenAnatomicalGatePreprocessor(model)
     records: list[dict[str, Any]] = []
 
     with torch.no_grad():
@@ -165,15 +168,14 @@ def main() -> int:
             raw = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
             if raw is None:
                 continue
-            resized = cv2.resize(raw, (256, 256), interpolation=cv2.INTER_AREA)
-            rgb = np.stack([resized, resized, resized], axis=-1).astype(np.float32) / 255.0
-            norm = ((rgb - mean) / std).transpose(2, 0, 1)[None, ...]
-            tensor = torch.from_numpy(norm).to(device)
-            prob = torch.sigmoid(model(tensor))[0, 0].cpu().numpy() if model(tensor).min() < 0 else model(tensor)[0, 0].cpu().numpy()
-            mask = (prob >= 0.5).astype(np.uint8)
+            rgb = np.stack([raw, raw, raw], axis=-1)
+            tensor = transform(image=rgb)["image"].unsqueeze(0).to(device)
+            mask = preprocessor.predict_masks(tensor)[0, 0].cpu().numpy()
             metrics = evaluate_mask_gate_health(mask)
             records.append({"image": str(img_path), "pathology": pathology, **metrics})
 
+    if not records:
+        raise ValueError("No readable images")
     summary = summarize_gate_audit(records)
     out_json = Path(args.output_json)
     out_json.parent.mkdir(parents=True, exist_ok=True)

@@ -369,7 +369,7 @@ test("Findings count uses backend calibrated thresholds and zeros on REJECT", ()
     head_a_prediction: { Cardiomegaly: 0.39, Effusion: 0.60, Hernia: 0.05 },
     head_a_thresholds: { Cardiomegaly: 0.1856, Effusion: 0.4424, Hernia: 0.003 },
     head_b_tb_screening: { is_positive: true },
-    head_c_covidx: { is_positive: false },
+    head_c_covidx: { is_positive: true }, // hidden research output must not increment the PACS count
   };
   assert.equal(resolveDiseaseThreshold(prediction, "Cardiomegaly", fallback), 0.1856);
   assert.equal(countDetectedFindings(prediction, fallback), 4);
@@ -558,4 +558,20 @@ test("Pathology Monograph installs all 16 valid AI WebP plates, removes SVG cart
   assert.ok(atlasHtml.includes("prefers-reduced-motion: reduce"), "Atlas must respect reduced-motion preferences");
   assert.ok(headerSrc.includes('href="/pipeline-atlas.html"'), "Atlas button must link to /pipeline-atlas.html");
   assert.ok(!headerSrc.includes('href="/anatomy"'), "Obsolete /anatomy header route must be removed");
+});
+
+test("Legacy research findings cannot reappear in report, RAG or restored maps", () => {
+  const { pacsHistoryItem } = require("../app/lib/pacsUtils.ts");
+  const report = { impression: "COVID-19 suspect", active_findings: ["COVID-19", "Effusion"],
+    recommendations: ["COVID review", "Review effusion"], is_blocked: true };
+  const item = { prediction: { report }, customImpression: report.impression, selectedHead: "head_c",
+    selectedDiseaseName: "COVID-19", summaryLabel: "COVID Alert", heatmapUrl: "legacy",
+    signedOffAt: "yesterday", signedRevision: 2, auditPass: true };
+  const current = pacsHistoryItem(item);
+  assert.equal(current.signedOffAt, null);
+  assert.equal(current.heatmapUrl, null);
+  assert.equal(current.prediction.report.is_blocked, true);
+  assert.deepEqual(current.prediction.report.active_findings, ["Effusion"]);
+  assert.doesNotMatch(JSON.stringify(current), /covid|head_c/i);
+  assert.equal(item.heatmapUrl, "legacy");
 });

@@ -7,6 +7,7 @@ import importlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -22,6 +23,19 @@ sys.path.insert(0, str(ROOT / "kaggle"))
 NB11 = ROOT / "notebooks/11_train_convnext_tiny_kaggle.ipynb"
 NB09 = ROOT / "notebooks/09_finetune_ag_mtcnet_backbones.ipynb"
 NB12 = ROOT / "notebooks/12_train_ag_convnext_tiny_kaggle.ipynb"
+
+
+def check_fixture_disk_guard(cells, work_root, monkeypatch):
+    """Exercise the real preflight boundary independently of the host disk."""
+    tree = ast.parse("".join(cells[2]["source"]))
+    guard = next(node for node in tree.body if isinstance(node, ast.If)
+                 and "shutil.disk_usage" in ast.unparse(node.test))
+    code = compile(ast.Module(body=[guard], type_ignores=[]), "disk-preflight", "exec")
+    free = 2 * 1024**3 - 1
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: SimpleNamespace(free=free))
+    with pytest.raises(RuntimeError, match="Insufficient checkpoint disk space"):
+        exec(code, {"shutil": shutil, "WORK_ROOT": work_root})
+    free += 1  # full control-flow fixture runs exactly at the accepted boundary
 
 
 def notebook(path):
@@ -173,6 +187,7 @@ def test_all_nb11_cells_survive_empty_quota_and_resume_without_pretrained(tmp_pa
     monkeypatch.setattr(subprocess, "run", lambda *a, **kw: pytest.fail("no implicit pip/git calls"))
     namespace = {}
     cells = notebook(NB11)["cells"]
+    check_fixture_disk_guard(cells, tmp_path, monkeypatch)
     for index in range(1, len(cells)):
         exec(compile("".join(cells[index]["source"]), f"nb11-cell{index}", "exec"), namespace)
     assert len(launched) == len(warmed) == 1
@@ -432,6 +447,7 @@ def test_nb12_all_cells_lock_both_checkpoint_hashes_resume_and_preserve_baseline
     baseline = tmp_path / "checkpoints/convnext_tiny/best_convnext_tiny.pth"
     baseline.parent.mkdir(parents=True); baseline.write_bytes(b"baseline must survive")
     cells = notebook(NB12)["cells"]
+    check_fixture_disk_guard(cells, tmp_path, monkeypatch)
     namespace = {}
     for index in (1, 2):
         exec(compile("".join(cells[index]["source"]), f"nb12-cell{index}", "exec"), namespace)

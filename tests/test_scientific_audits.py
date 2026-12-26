@@ -112,3 +112,24 @@ def test_counterfactual_shortcut_audit_flags_corner_dependent_predictor():
     assert clean["shortcut_risk_flag"] is False
     assert clean["mean_abs_delta_corners"] == 0.0
     assert clean["mean_abs_delta_bg"] == 0.0
+
+
+def test_unmapped_rsna_does_not_certify_independence():
+    nih = [{"image_id": "a", "patient_id": "1", "split": "train"}]
+    result = compute_rsna_nih_overlap(nih, [{"rsna_id": "unknown"}])
+    assert result["train_leakage_detected"] is None
+    assert result["unresolved_ids"] == 1
+
+
+def test_multilabel_bypass_counts_images_once():
+    record = evaluate_mask_gate_health(np.zeros((8, 8)))
+    result = summarize_gate_audit([{**record, "pathologies": ["Effusion", "Cardiomegaly"]}])
+    assert result["total_samples"] == 1
+    assert result["per_pathology"]["Cardiomegaly"]["bypassed"] == 1
+    assert result["per_pathology"]["Effusion"]["bypassed"] == 1
+
+
+def test_counterfactual_rejects_nonfinite_predictions():
+    import pytest
+    with pytest.raises(ValueError, match="probability"):
+        evaluate_counterfactual_sensitivity(lambda _: np.nan, [np.ones((8, 8, 3))], [np.ones((8, 8))])

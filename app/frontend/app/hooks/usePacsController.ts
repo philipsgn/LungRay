@@ -4,7 +4,7 @@ import { NIH_THRESHOLDS } from "../components/DiagnosisDashboard";
 import { ViewMode, WL_PRESETS, WindowPreset } from "../components/ViewportControlDock";
 import { ScanHistoryItem } from "../components/ScanHistoryDrawer";
 import { checkBackendHealth, explainImage, predictImage, getModels } from "../lib/api";
-import { availableModelIds, countDetectedFindings, resolveDiseaseThreshold } from "../lib/pacsUtils";
+import { pacsPrediction, pacsHistoryItem, availableModelIds, countDetectedFindings, resolveDiseaseThreshold } from "../lib/pacsUtils";
 import { clearHistoryDb, deleteHistoryItemFromDb, loadHistoryFromDb, saveHistoryItemToDb, releaseHistoryPreviews, createScanPreview, patchScanHistory } from "../lib/scanHistoryDb";
 import { AuditResponse, PredictionResponse } from "../types";
 import { useLocale } from "../lib/locale";
@@ -124,7 +124,7 @@ export function usePacsController() {
     const revision = historyRevision.current;
     void loadHistoryFromDb().then(items => {
       if (!active || historyRevision.current !== revision) releaseHistoryPreviews(items);
-      else replaceHistory(items);
+      else replaceHistory(items.map(pacsHistoryItem));
     });
     return () => { active = false; };
   }, [replaceHistory]);
@@ -397,7 +397,7 @@ export function usePacsController() {
 
     if (request.signal.aborted || currentCase !== caseVersion.current) return;
     try {
-      const predResult = await predictImage(selectedFile, selectedModel, failsafeEnabled, ttaEnabled, request.signal);
+      const predResult = pacsPrediction(await predictImage(selectedFile, selectedModel, failsafeEnabled, ttaEnabled, request.signal));
       if (request.signal.aborted || currentCase !== caseVersion.current) return;
       const sanitizedImpression = (predResult.report?.impression ?? "").replace(/<[^>]*>/g, "");
       setPrediction(predResult);

@@ -80,6 +80,8 @@ def evaluate_counterfactual_sensitivity(
         p_bg = float(predict_fn(mask_extrathoracic_background(img, mask, fill_value=fill_value)))
         p_corner = float(predict_fn(mask_corner_markers(img, corner_frac=corner_frac, fill_value=fill_value)))
 
+        if not all(0 <= p <= 1 for p in (p_orig, p_bg, p_corner)):
+            raise ValueError("Invalid classifier probability")
         orig_probs.append(p_orig)
         bg_deltas.append(abs(p_orig - p_bg))
         corner_deltas.append(abs(p_orig - p_corner))
@@ -120,6 +122,7 @@ def evaluate_counterfactual_sensitivity(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run counterfactual shortcut sensitivity audit.")
     parser.add_argument("--checkpoint", required=True, help="Classifier checkpoint (.pth).")
+    parser.add_argument("--trusted-checkpoint", action="store_true", help="Allow pickle metadata only for a trusted checkpoint")
     parser.add_argument("--backbone", default="convnext_tiny", help="Backbone name.")
     parser.add_argument("--image-dir", required=True, help="Directory of CXR images to audit.")
     parser.add_argument("--mask-dir", default=None, help="Optional directory of matching binary lung masks.")
@@ -133,13 +136,15 @@ def main() -> int:
     parser.add_argument("--output-json", required=True)
     args = parser.parse_args()
 
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     import cv2
     import torch
     from src.models.multi_task_net import MultiTaskChestXrayNet
 
     device = torch.device(args.device)
-    model = MultiTaskChestXrayNet(backbone=args.backbone, pretrained=False).to(device)
-    ckpt = torch.load(args.checkpoint, map_location=device)
+    model = MultiTaskChestXrayNet(backbone_name=args.backbone, pretrained=False).to(device)
+    ckpt = torch.load(args.checkpoint, map_location=device, weights_only=not args.trusted_checkpoint)
     state = ckpt.get("model_state_dict", ckpt) if isinstance(ckpt, dict) else ckpt
     model.load_state_dict(state, strict=True)
     model.eval()
@@ -182,6 +187,8 @@ def main() -> int:
             probs = torch.sigmoid(logits)
             return float(probs[0, args.class_index].item())
 
+    if not images:
+        raise ValueError("No readable images")
     report = evaluate_counterfactual_sensitivity(
         predict_fn=predict_fn,
         images=images,
@@ -189,6 +196,8 @@ def main() -> int:
         threshold=args.threshold,
         corner_frac=args.corner_frac,
     )
+    report["pipeline"] = "raw_classifier"
+    report["mask_source"] = "provided_or_ellipse" if args.mask_dir else "ellipse_proxy"
     out_path = Path(args.output_json)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
