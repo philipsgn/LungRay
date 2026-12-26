@@ -10,12 +10,14 @@ import numpy as np
 import torch
 
 from src.models.unified_multidataset import (
+    CHEXPERT_TO_UNIFIED,
     CLINICAL_TIERS,
     UNIFIED_15_CLASSES,
     PartialLabelAsymmetricLoss,
     UnifiedChestXrayNet,
     compute_calibration_and_pr_metrics,
     compute_layercam,
+    encode_chexpert_row,
     fit_precision_constrained_thresholds,
     fit_validation_ensemble_weights,
 )
@@ -54,6 +56,9 @@ def test_unified_net_shapes_and_linear_probe_freezing():
         assert not model.encoder.training and model.head.training
         assert all(not p.requires_grad for p in model.encoder.parameters())
         assert all(p.requires_grad for p in model.head.parameters())
+        if backbone == "convnext_tiny":
+            for stage in (2, 3):
+                assert isinstance(model.encoder.stages[stage].blocks[-1], torch.nn.Module)
         out = model(x)
         assert out.shape == (2, 15)
 
@@ -144,3 +149,161 @@ def test_ensemble_rejects_broadcast_and_undefined_objective():
         fit_validation_ensemble_weights([np.ones((3, 1))], np.ones((3, 2)))
     with pytest.raises(ValueError):
         fit_validation_ensemble_weights([np.ones(3)], np.zeros(3))
+
+
+def test_chexpert_u_ignore_encoding_masks_uncertain_and_missing():
+    assert len(CHEXPERT_TO_UNIFIED) == 8
+    tgt, mask = encode_chexpert_row(
+        {
+            "Atelectasis": 1.0,
+            "Cardiomegaly": 0.0,
+            "Pleural Effusion": -1.0,
+            "Lung Lesion": float("nan"),
+            "Pneumonia": "",
+            "Pneumothorax": None,
+            "Consolidation": "1.0",
+            "Edema": "0.0",
+        }
+    )
+    assert tgt.shape == (15,) and mask.shape == (15,)
+    assert tgt[0] == 1.0 and mask[0] == 1.0  # Atelectasis positive
+    assert tgt[1] == 0.0 and mask[1] == 1.0  # Cardiomegaly negative
+    assert tgt[2] == 0.0 and mask[2] == 0.0  # Pleural Effusion uncertain -> U-Ignore
+    assert tgt[5] == 0.0 and mask[5] == 0.0  # Lung Lesion NaN -> U-Ignore
+    assert tgt[6] == 0.0 and mask[6] == 0.0  # Pneumonia blank -> U-Ignore
+    assert tgt[7] == 0.0 and mask[7] == 0.0  # Pneumothorax None -> U-Ignore
+    assert tgt[8] == 1.0 and mask[8] == 1.0  # Consolidation string positive
+    assert tgt[9] == 0.0 and mask[9] == 1.0  # Edema string negative
+    assert float(mask[14]) == 0.0  # TB unobserved in CheXpert
+
+
+def test_nb13_unified_v2_contracts_and_zero_leakage():
+    nb_path = Path("kaggle/13_unified_multidataset_vindr_eval.ipynb")
+    data = json.loads(nb_path.read_text(encoding="utf-8"))
+    code_cells = [c for c in data["cells"] if c["cell_type"] == "code"]
+    assert len(code_cells) == 6
+    assert all(not c.get("outputs") for c in code_cells)
+    source = "\n".join("".join(c["source"]) for c in code_cells)
+    assert "encode_chexpert_row" in source
+    assert "atomic_save_checkpoint" in source
+    assert "DEADLINE_TS" in source
+    assert "target_majority" in source and '"union"' in source and '"majority"' in source
+    assert "norm_boxes[0]" not in source
+    tree = ast.parse(source, filename="nb13")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id == "fit_validation_ensemble_weights":
+                assert all(k.arg != "mask" for k in node.keywords)
+                args_src = " ".join(ast.unparse(a) for a in node.args)
+                assert "p_val" in args_src and "y_val" in args_src
+                assert "hold" not in args_src.lower()
+            if node.func.id == "fit_all_val_thresholds":
+                args_src = " ".join(ast.unparse(a) for a in node.args)
+                assert "p_val" in args_src and "y_val" in args_src
+                assert "hold" not in args_src.lower()
+            if node.func.id == "fit_precision_constrained_thresholds":
+                args_src = " ".join(ast.unparse(a) for a in node.args)
+                assert "hold" not in args_src.lower()
+
+
+def _nb13_functions(tmp_path):
+    import os
+    import re
+    import pandas as pd
+    from src.models.unified_multidataset import NIH_TO_UNIFIED, VINDR_TO_UNIFIED
+
+    env = dict(globals(), **locals(), SEED=42, EPOCH_SAMPLES=20000, OUT_DIR=tmp_path)
+    nb = json.loads(next(Path("kaggle").glob("13_*.ipynb")).read_bytes())
+    for cell in nb["cells"]:
+        if cell["cell_type"] == "code":
+            for node in ast.parse("".join(cell["source"])).body:
+                if isinstance(node, ast.FunctionDef):
+                    exec(compile(ast.Module([node], []), "nb13", "exec"), env)
+    return env
+
+
+def test_nb13_nih_split_schema_and_pairwise_leakage(tmp_path):
+    import pytest
+
+    build = _nb13_functions(tmp_path)["build_nih_train_records"]
+    images = tmp_path / "nih_512" / "images"
+    images.mkdir(parents=True)
+    meta = tmp_path / "nih.csv"
+    meta.write_text("Image Index,Patient ID,Finding Labels\na.png,1,Mass|Edema\nb.png,2,No Finding\n")
+    for name in ("a.png", "b.png"):
+        (images / name).touch()
+    splits = tmp_path / "patient_splits.csv"
+    splits.write_text("Patient ID,split\n1,train\n2,val\n3,test\n")
+    rows, count = build(meta, splits)
+    assert count == len(rows) == 1 and rows[0]["image_id"] == "a.png"
+    assert np.flatnonzero(rows[0]["target"]).tolist() == [4, 9]
+    assert rows[0]["label_mask"].tolist() == [1] * 14 + [0]
+    for pair in ("train,val", "train,test", "val,test"):
+        a, b = pair.split(",")
+        splits.write_text(f"Patient_ID,subset\n1,train\n2,{a}\n2,{b}\n")
+        with pytest.raises(ValueError, match="leakage"):
+            build(meta, splits)
+    for bad in ("Patient ID,split\n1,test\n", "unknown,split\n1,train\n"):
+        splits.write_text(bad)
+        with pytest.raises(ValueError):
+            build(meta, splits)
+
+
+def test_nb13_frontal_paths_and_sampler(tmp_path):
+    import pytest
+
+    env = _nb13_functions(tmp_path)
+    csv = tmp_path / "train.csv"
+    lines = ["Path,Frontal/Lateral,Pleural Effusion"]
+    for i in range(10):
+        for view in ("Frontal", "Lateral"):
+            path = f"train/patient{i:05d}/study1/{view}.jpg"
+            (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / path).touch()
+            lines.append(f"CheXpert-v1.0-small/{path},{view},1")
+    csv.write_text("\n".join(lines))
+    rows, patients, missing = env["build_chexpert_train_records"](csv)
+    assert len(rows) == patients == 8 and not missing
+    assert all(r["path"].endswith("Frontal.jpg") and r["target"][2] == 1 for r in rows)
+    sample = env["sample_balanced_epoch"]
+    epoch = sample(["nih"], ["cxp"] * 10000, ["vin"] * 3, 10)
+    assert [epoch.count(k) for k in ("nih", "cxp", "vin")] == [4, 3, 3]
+    with pytest.raises(ValueError):
+        sample([], rows, rows, 10)
+    csv.write_text(lines[0] + "\ntrain/unknown/a.jpg,Frontal,1")
+    with pytest.raises(ValueError, match="patient"):
+        env["build_chexpert_train_records"](csv)
+
+
+def test_nb13_rare_threshold_and_half_precision_mask():
+    y = np.zeros(1000)
+    y[-1] = 1
+    scores = np.full(1000, 0.5000001)
+    scores[-1] = 0.5000002
+    result = fit_precision_constrained_thresholds(y, scores, min_precision=0.9)
+    assert result["constraint_met"] and np.array_equal(scores >= result["threshold"], y)
+    logits = torch.tensor([[-100., 0.]], dtype=torch.float16, requires_grad=True)
+    loss = PartialLabelAsymmetricLoss()(logits, torch.ones(1, 2), torch.tensor([[0., 1.]]))
+    loss.backward()
+    assert torch.isfinite(loss) and logits.grad[0, 0] == 0
+
+
+def test_nb13_consensus_and_holdout(tmp_path, monkeypatch):
+    env = _nb13_functions(tmp_path)
+    ids = [f"img{i:05d}" for i in range(15000)]
+    df = env["pd"].DataFrame({
+        "image_id": np.repeat(ids, 3),
+        "class_name": ["Atelectasis", "Cardiomegaly", "Cardiomegaly"] * len(ids),
+        "rad_id": ["a", "b", "c"] * len(ids),
+    })
+    monkeypatch.setattr(env["pd"], "read_csv", lambda _: df)
+    from types import SimpleNamespace
+    env["os"] = SimpleNamespace(path=SimpleNamespace(exists=lambda _: True))
+    train, val, hold, observed = env["build_vindr_splits"](None, tmp_path)
+    assert [len(train), len(val), len(hold)] == [10500, 1500, 3000]
+    assert len({r["image_id"] for r in train + val + hold}) == 15000
+    assert [r["image_id"] for r in hold] == [ids[i] for i in np.random.default_rng(42).permutation(15000)[:3000]]
+    assert observed == [0, 1] and hold[0]["target"][:2].tolist() == [1, 1]
+    assert hold[0]["target_majority"][:2].tolist() == [0, 1]
+    df = df.drop(columns="rad_id")
+    assert np.isnan(env["build_vindr_splits"](None, tmp_path)[2][0]["target_majority"]).all()

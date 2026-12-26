@@ -55,6 +55,16 @@ CLINICAL_TIERS: dict[str, str] = {
 
 NIH_TO_UNIFIED: dict[str, int] = {name: i for i, name in enumerate(UNIFIED_15_CLASSES[:14])}
 TB_TO_UNIFIED: dict[str, int] = {"Tuberculosis": 14}
+CHEXPERT_TO_UNIFIED: dict[str, int] = {
+    "Atelectasis": 0,
+    "Cardiomegaly": 1,
+    "Pleural Effusion": 2,
+    "Lung Lesion": 5,
+    "Pneumonia": 6,
+    "Pneumothorax": 7,
+    "Consolidation": 8,
+    "Edema": 9,
+}
 VINDR_TO_UNIFIED: dict[str, int] = {
     "Atelectasis": 0,
     "Cardiomegaly": 1,
@@ -74,6 +84,37 @@ VINDR_TO_UNIFIED: dict[str, int] = {
     "Pleural_Thickening": 12,
     "Tuberculosis": 14,
 }
+
+
+def encode_chexpert_row(row: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
+    """Encode a CheXpert CSV row using strict U-Ignore masking.
+
+    - ``1.0`` -> ``(target=1.0, mask=1.0)``
+    - ``0.0`` -> ``(target=0.0, mask=1.0)``
+    - ``-1.0`` (uncertain), ``NaN``, blank, or invalid -> ``(target=0.0, mask=0.0)``
+    - Unmapped classes remain ``(target=0.0, mask=0.0)``.
+    """
+    target = np.zeros(len(UNIFIED_15_CLASSES), dtype=np.float32)
+    label_mask = np.zeros(len(UNIFIED_15_CLASSES), dtype=np.float32)
+    for col, cls_idx in CHEXPERT_TO_UNIFIED.items():
+        raw = row.get(col)
+        if raw is None or isinstance(raw, (bool, np.bool_)):
+            continue
+        if isinstance(raw, str) and not raw.strip():
+            continue
+        try:
+            val = float(raw)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if not np.isfinite(val):
+            continue
+        if val == 1.0:
+            target[cls_idx] = 1.0
+            label_mask[cls_idx] = 1.0
+        elif val == 0.0:
+            target[cls_idx] = 0.0
+            label_mask[cls_idx] = 1.0
+    return target, label_mask
 
 
 class PartialLabelAsymmetricLoss(nn.Module):
@@ -97,6 +138,9 @@ class PartialLabelAsymmetricLoss(nn.Module):
             raise ValueError(
                 f"Shape mismatch: logits={tuple(logits.shape)}, targets={tuple(targets.shape)}, mask={tuple(label_mask.shape)}"
             )
+        # eps=1e-8 underflows in fp16, so even a masked log(0) can poison the batch.
+        if logits.dtype in (torch.float16, torch.bfloat16):
+            logits = logits.float()
         mask = (label_mask > 0).to(logits.dtype)
         denom = mask.sum().clamp(min=1.0)
 
@@ -263,42 +307,23 @@ def fit_precision_constrained_thresholds(
     if int(yt.sum()) == 0:
         return {"threshold": 0.5, "precision": 0.0, "recall": 0.0, "f1": 0.0, "constraint_met": 0.0}
 
-    candidates = np.unique(np.concatenate(([0.0], np.quantile(yp, np.linspace(0.01, 0.99, 99)), [1.0])))
-    best_constrained: tuple[float, float, float, float] | None = None
-    best_f1: tuple[float, float, float, float] = (-1.0, 0.5, 0.0, 0.0)
+    from sklearn.metrics import precision_recall_curve
 
-    for thr in candidates:
-        pred = yp >= thr
-        tp = float(np.sum(pred & (yt == 1)))
-        fp = float(np.sum(pred & (yt == 0)))
-        fn = float(np.sum((~pred) & (yt == 1)))
-        prec = tp / (tp + fp) if (tp + fp) > 0 else 0.0
-        rec = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-        f1 = (2.0 * prec * rec / (prec + rec)) if (prec + rec) > 0 else 0.0
-
-        if f1 > best_f1[0]:
-            best_f1 = (f1, float(thr), prec, rec)
-        if prec >= min_precision:
-            cand = (rec, f1, float(thr), prec)
-            if best_constrained is None or cand[:2] > best_constrained[:2]:
-                best_constrained = cand
-
-    if best_constrained is not None:
-        rec, f1, thr, prec = best_constrained
-        return {
-            "threshold": round(thr, 6),
-            "precision": round(prec, 6),
-            "recall": round(rec, 6),
-            "f1": round(f1, 6),
-            "constraint_met": 1.0,
-        }
-    f1, thr, prec, rec = best_f1
+    # Include rare positives above the 99th percentile and preserve exact cutoffs.
+    precision, recall, thresholds = precision_recall_curve(yt, yp)
+    precision, recall = precision[:-1], recall[:-1]
+    f1_scores = 2 * precision * recall / np.maximum(precision + recall, 1e-15)
+    eligible = np.flatnonzero(precision >= min_precision)
+    if eligible.size:
+        idx = max(eligible, key=lambda i: (recall[i], f1_scores[i]))
+    else:
+        idx = int(np.argmax(f1_scores))
     return {
-        "threshold": round(thr, 6),
-        "precision": round(prec, 6),
-        "recall": round(rec, 6),
-        "f1": round(f1, 6),
-        "constraint_met": 0.0,
+        "threshold": float(thresholds[idx]),
+        "precision": round(float(precision[idx]), 6),
+        "recall": round(float(recall[idx]), 6),
+        "f1": round(float(f1_scores[idx]), 6),
+        "constraint_met": float(eligible.size > 0),
     }
 
 
