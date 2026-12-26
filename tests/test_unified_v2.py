@@ -345,3 +345,12 @@ def test_nb13_metadata_pruning_and_nih_disambiguation(tmp_path):
         predicate=lambda p: any((p.parent / d).is_dir() for d in ("images", "images_001")),
     )
     assert resolved_nih == nih_csv
+
+    # Verify colocated patient_splits.csv next to nih_csv wins over notebook copy
+    colocated_splits = nih_img_dir.parent / "patient_splits.csv"
+    colocated_splits.write_text("Patient ID,split\n1,train\n", encoding="utf-8")
+    candidates = [p for p in env["discover_metadata"]([tmp_path]) if p.name.lower() == "patient_splits.csv"]
+    assert colocated_splits in candidates and splits_csv in candidates
+    colocated = [p for p in candidates if resolved_nih is not None and p.parent == resolved_nih.parent]
+    resolved_splits = colocated[0] if len(colocated) == 1 else env["unique_file"](candidates, "NIH splits")
+    assert resolved_splits == colocated_splits
