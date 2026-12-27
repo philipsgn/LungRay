@@ -419,6 +419,103 @@ def test_dual_operating_points_and_alert_burden():
     assert abs(ab["negative_image_alert_rate"] - (1.0 / 3.0)) < 1e-6
 
 
+def test_nb15_phase_a4_b1_contracts_and_zero_leakage():
+    nb_path = Path("kaggle/15_phase_a4_cross_source_and_b1_b3.ipynb")
+    data = json.loads(nb_path.read_text(encoding="utf-8"))
+    assert data["nbformat"] == 4
+    code_cells = [c for c in data["cells"] if c["cell_type"] == "code"]
+    assert len(code_cells) == 6
+    assert all(not c.get("outputs") for c in code_cells)
+    source = "\n".join("".join(c["source"]) for c in code_cells)
+    for token in (
+        "f2198424dc364981515dc044b00f1a194d5776cf2a7f31016b95269c511e3d3a",
+        "binary_cross_entropy_with_logits",
+        "fit_per_class_platt_calibration",
+        "fit_dual_operating_points",
+        "compute_alert_burden",
+        "atomic_save_checkpoint",
+        "DEADLINE_TS",
+        "TRAIN_DEADLINE_TS",
+    ):
+        assert token in source, f"Missing token {token}"
+    assert "norm_boxes[0]" not in source
+    tree = ast.parse(source, filename="nb15")
+    for idx, cell in enumerate(code_cells):
+        ast.parse("".join(cell["source"]), filename=f"nb15-cell-{idx}")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id in ("fit_per_class_platt_calibration", "fit_dual_operating_points", "fit_validation_ensemble_weights"):
+                names = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+                assert "yv_ref" in names
+                assert names <= {node.func.id, "z_val_cx3", "zv_rd", "va_ok", "yv_ref", "m_val_v",
+                                 "pv_cx", "pv_rd", "obs_core", "pv_ens", "c"}
+
+
+@pytest.fixture
+def nb15():
+    import os
+    from src.models.unified_multidataset import _binary_nll
+
+    env = dict(globals(), os=os, _binary_nll=_binary_nll, SEED=42, EPOCH_SAMPLES=20000)
+    data = json.loads(next(Path("kaggle").glob("15_*.ipynb")).read_bytes())
+    for cell in data["cells"]:
+        if cell["cell_type"] == "code":
+            for node in ast.parse("".join(cell["source"])).body:
+                if isinstance(node, ast.FunctionDef):
+                    exec(compile(ast.Module([node], []), "nb15", "exec"), env)
+    return env
+
+
+def test_nb15_discovery_and_sampling(nb15, tmp_path):
+    root = tmp_path / "notebooks/phanphat/lungray-step-2-unified-v2-training/unified_v2"
+    root.mkdir(parents=True)
+    wanted = [root / "best_unified_convnext_v2.pth", root / "raddino_embeddings_v2.npz", root / "a/b/x.csv"]
+    for path in wanted:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    for sub in ("images", "train", "valid", "test", "patient1", "study1", "images_001", "a/b/c"):
+        (root / sub).mkdir()
+        (root / sub / "unexpected.csv").touch()
+    assert nb15["discover_artifacts"]([tmp_path]) == sorted(wanted)
+    epoch = nb15["sample_rebalanced_epoch"]([0], [1], [2])
+    assert np.bincount(epoch).tolist() == [9000, 7000, 4000]
+
+
+def test_nb15_missing_readers_and_masked_metrics(nb15, tmp_path):
+    z = np.zeros((6, 15))
+    y = np.full_like(z, np.nan)
+    m = np.ones_like(z)
+    report = nb15["summarize_masked_source"]
+    empty = report(z, y, m)
+    assert empty["macro_auroc"] is None
+    y[:, 0] = [1, 0, 1, 0, np.nan, 0]
+    z[:, 0] = [-1, 1, np.inf, np.nan, 0, -2]
+    m[-1, 0] = 0
+    result = report(z, y, m)
+    assert result["macro_auroc"] == 0.0
+    assert result["per_class"][UNIFIED_15_CLASSES[0]]["n"] == 2
+    nb15["write_strict_json"](tmp_path / "report.json", [empty, result])
+    p = np.linspace(0, 1, 1001)
+    logits = np.log(np.clip(p, 1e-7, 1 - 1e-7) / np.clip(1 - p, 1e-7, 1 - 1e-7))
+    np.testing.assert_allclose(nb15["sigmoid_np"](logits), p, atol=1.01e-7)
+
+
+def test_nb15_embedding_order_and_masked_bce(nb15):
+    rows = [dict(image_id=i, target=[1], label_mask=[1]) for i in ("a", "b")]
+    emb = {f"{prefix}_{key}": np.ones((2, 1)) for key in ("tr", "va", "ho") for prefix in "fym"}
+    emb.update(train_ids=["a", "b"], val_ids=["a", "b"], hold_ids=["a", "b"])
+    validate = nb15["validate_embeddings"]
+    validate(emb, rows, rows, rows)
+    for key in ("y_tr", "m_va", "y_ho", "hold_ids"):
+        with pytest.raises(ValueError, match="mismatch"):
+            validate({**emb, key: ["b", "a"] if key == "hold_ids" else np.zeros((2, 1))}, rows, rows, rows)
+    z = torch.tensor([[0., 10.]], requires_grad=True)
+    loss = nb15["masked_bce_loss"](z, torch.zeros_like(z), torch.tensor([[1., 0.]]))
+    loss.backward()
+    assert loss.item() == pytest.approx(np.log(2))
+    assert z.grad.tolist() == [[0.5, 0.0]]
+
+
 def test_exact_confirm_threshold_survives_json_replay():
     from src.models.unified_multidataset import fit_dual_operating_points
 
