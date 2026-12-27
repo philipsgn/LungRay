@@ -393,3 +393,299 @@ def fit_validation_ensemble_weights(
                         improved = True
     w = w / w.sum()
     return {"weights": [round(float(x), 6) for x in w], "val_macro_auroc": round(best_s, 6)}
+
+
+def _sigmoid_clip(logits: np.ndarray, clip: float = 30.0) -> np.ndarray:
+    arr = np.asarray(logits, dtype=np.float64)
+    return 1.0 / (1.0 + np.exp(-np.clip(arr, -clip, clip)))
+
+
+def _binary_nll(y_true: np.ndarray, y_prob: np.ndarray, eps: float = 1e-7) -> float:
+    yt = np.asarray(y_true, dtype=np.float64)
+    yp = np.clip(np.asarray(y_prob, dtype=np.float64), eps, 1.0 - eps)
+    return float(-np.mean(yt * np.log(yp) + (1.0 - yt) * np.log(1.0 - yp)))
+
+
+def fit_per_class_platt_calibration(
+    val_logits: np.ndarray,
+    val_targets: np.ndarray,
+    val_mask: np.ndarray,
+    l2_reg: float = 0.05,
+    class_names: tuple[str, ...] = UNIFIED_15_CLASSES,
+) -> dict[str, dict[str, Any]]:
+    """Fit L2-regularized per-class logistic (Platt) calibration strictly on validation data.
+
+    Models ``p = sigmoid(a * z + b)`` per class minimizing
+    ``NLL(a, b) + l2_reg * ((a - 1.0)^2 + b^2)`` over observed entries (``val_mask > 0``).
+    Unobserved or single-class columns fall back to identity ``(a=1.0, b=0.0, fitted=False)``.
+    """
+    from scipy.optimize import minimize
+
+    z_all = np.asarray(val_logits, dtype=np.float64)
+    y_all = np.asarray(val_targets, dtype=np.float64)
+    m_all = np.asarray(val_mask, dtype=np.float64)
+    if z_all.shape != y_all.shape or z_all.shape != m_all.shape or z_all.ndim != 2:
+        raise ValueError("val_logits, val_targets, and val_mask must be 2D arrays of identical shape")
+    if z_all.shape[1] != len(class_names):
+        raise ValueError(f"Expected {len(class_names)} columns, got {z_all.shape[1]}")
+    if not np.isfinite(l2_reg) or l2_reg < 0.0:
+        raise ValueError("l2_reg must be finite and non-negative")
+    if not np.isfinite(m_all).all():
+        raise ValueError("Non-finite validation mask")
+
+    params: dict[str, dict[str, Any]] = {}
+    for c, name in enumerate(class_names):
+        valid = m_all[:, c] > 0
+        zc = z_all[valid, c]
+        yc = y_all[valid, c]
+        if not np.isfinite(zc).all() or not np.isin(yc, [0, 1]).all():
+            raise ValueError(f"Invalid observed logits or binary targets for {name}")
+        if zc.size == 0:
+            params[name] = {
+                "a": 1.0,
+                "b": 0.0,
+                "val_n": int(zc.size),
+                "val_positives": 0,
+                "val_nll_before": None,
+                "val_nll_after": None,
+                "fitted": False,
+            }
+            continue
+        pos = int(np.sum(yc >= 0.5))
+        nll_before = _binary_nll(yc, _sigmoid_clip(zc))
+        if len(np.unique(yc)) < 2:
+            params[name] = {
+                "a": 1.0,
+                "b": 0.0,
+                "val_n": int(zc.size),
+                "val_positives": pos,
+                "val_nll_before": round(nll_before, 6),
+                "val_nll_after": round(nll_before, 6),
+                "fitted": False,
+            }
+            continue
+
+        def objective(ab: np.ndarray, _zc: np.ndarray = zc, _yc: np.ndarray = yc) -> float:
+            a, b = float(ab[0]), float(ab[1])
+            p = _sigmoid_clip(a * _zc + b)
+            reg = l2_reg * ((a - 1.0) ** 2 + b ** 2)
+            return _binary_nll(_yc, p) + reg
+
+        res = minimize(
+            objective,
+            x0=np.array([1.0, 0.0], dtype=np.float64),
+            method="L-BFGS-B",
+            bounds=[(0.05, 10.0), (-10.0, 10.0)],
+        )
+        if not res.success or not np.isfinite(res.x).all() or not np.isfinite(res.fun):
+            raise RuntimeError(f"Platt fit failed for {name}: {res.message}")
+        a_opt, b_opt = float(res.x[0]), float(res.x[1])
+        nll_after = _binary_nll(yc, _sigmoid_clip(a_opt * zc + b_opt))
+        params[name] = {
+            "a": round(a_opt, 6),
+            "b": round(b_opt, 6),
+            "val_n": int(zc.size),
+            "val_positives": pos,
+            "val_nll_before": round(nll_before, 6),
+            "val_nll_after": round(nll_after, 6),
+            "fitted": True,
+        }
+    return params
+
+
+def apply_per_class_platt(
+    logits: np.ndarray,
+    params: dict[str, dict[str, Any]],
+    class_names: tuple[str, ...] = UNIFIED_15_CLASSES,
+) -> np.ndarray:
+    """Apply per-class logistic calibration parameters ``sigmoid(a * z + b)``."""
+    z_all = np.asarray(logits, dtype=np.float64)
+    if z_all.ndim != 2 or z_all.shape[1] != len(class_names):
+        raise ValueError(f"Expected 2D logits with {len(class_names)} columns, got {z_all.shape}")
+    out = np.empty_like(z_all, dtype=np.float64)
+    for c, name in enumerate(class_names):
+        entry = params.get(name, {})
+        a = float(entry.get("a", 1.0))
+        b = float(entry.get("b", 0.0))
+        if not np.isfinite([a, b]).all() or not np.isfinite(z_all[:, c]).all():
+            raise ValueError(f"Non-finite Platt inputs for {name}")
+        out[:, c] = _sigmoid_clip(a * z_all[:, c] + b)
+    return out
+
+
+def _confusion_metrics(yt: np.ndarray, yp: np.ndarray, thr: float) -> dict[str, Any]:
+    pred = yp >= thr
+    tp = int(np.sum(pred & (yt == 1)))
+    fp = int(np.sum(pred & (yt == 0)))
+    fn = int(np.sum((~pred) & (yt == 1)))
+    tn = int(np.sum((~pred) & (yt == 0)))
+    prec = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+    rec = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+    spec = tn / (tn + fp) if (tn + fp) > 0 else 0.0
+    f1 = (2.0 * prec * rec / (prec + rec)) if (prec + rec) > 0 else 0.0
+    return {
+        "threshold": float(thr),
+        "tp": tp,
+        "fp": fp,
+        "fn": fn,
+        "tn": tn,
+        "precision": round(float(prec), 6),
+        "recall": round(float(rec), 6),
+        "specificity": round(float(spec), 6),
+        "f1": round(float(f1), 6),
+    }
+
+
+def fit_dual_operating_points(
+    y_true: np.ndarray,
+    y_prob: np.ndarray,
+    triage_min_recall: float = 0.90,
+    confirm_min_ppv: float = 0.70,
+    confirm_min_spec: float = 0.98,
+    min_val_positives: int = 20,
+) -> dict[str, Any]:
+    """Fit high-sensitivity triage and high-specificity confirmation thresholds on validation data."""
+    yt = np.asarray(y_true).ravel()
+    yp = np.asarray(y_prob, dtype=np.float64).ravel()
+    if yt.shape != yp.shape or yt.size == 0:
+        raise ValueError("y_true and y_prob must be non-empty arrays of identical shape")
+    if not np.isin(yt, [0, 1]).all() or not ((yp >= 0) & (yp <= 1)).all():
+        raise ValueError("Expected binary targets and finite probabilities in [0, 1]")
+    if min_val_positives < 1 or not all(0 <= x <= 1 for x in (triage_min_recall, confirm_min_ppv, confirm_min_spec)):
+        raise ValueError("Invalid operating-point constraints")
+
+    pos = int(np.sum(yt == 1))
+    if pos == 0 or int(np.sum(yt == 0)) == 0:
+        return {
+            "val_positives": pos,
+            "triage": {"eligible": False, "constraint_met": False, **_confusion_metrics(yt, yp, 0.5)},
+            "confirm": {"eligible": False, "constraint_met": False, **_confusion_metrics(yt, yp, 0.5)},
+        }
+
+    # A quantile grid can skip the only feasible cutoff for a sparse class.
+    candidates = np.unique(np.r_[0.0, yp, 1.0])
+
+    best_triage: tuple[tuple[float, float, float], dict[str, Any]] | None = None
+    best_triage_fallback: tuple[tuple[float, float], dict[str, Any]] | None = None
+    best_confirm: tuple[tuple[float, float, float], dict[str, Any]] | None = None
+    best_confirm_fallback: tuple[tuple[float, float], dict[str, Any]] | None = None
+
+    for thr in candidates:
+        m = _confusion_metrics(yt, yp, float(thr))
+        recall = m["tp"] / pos
+        precision = m["tp"] / max(1, m["tp"] + m["fp"])
+        specificity = m["tn"] / (yt.size - pos)
+        if recall >= triage_min_recall:
+            key = (specificity, precision, float(thr))
+            if best_triage is None or key > best_triage[0]:
+                best_triage = (key, m)
+        fb_t = (m["f1"], m["specificity"])
+        if best_triage_fallback is None or fb_t > best_triage_fallback[0]:
+            best_triage_fallback = (fb_t, m)
+
+        if pos >= min_val_positives:
+            if m["tp"] > 0 and precision >= confirm_min_ppv and specificity >= confirm_min_spec:
+                key_c = (recall, precision, float(thr))
+                if best_confirm is None or key_c > best_confirm[0]:
+                    best_confirm = (key_c, m)
+            if specificity >= confirm_min_spec:
+                fb_c = (m["precision"], m["recall"])
+                if best_confirm_fallback is None or fb_c > best_confirm_fallback[0]:
+                    best_confirm_fallback = (fb_c, m)
+
+    triage_out = (
+        {"eligible": True, "constraint_met": True, **best_triage[1]}
+        if best_triage is not None
+        else {"eligible": True, "constraint_met": False, **best_triage_fallback[1]}
+    )
+
+    if pos < min_val_positives:
+        confirm_out = {
+            "eligible": False,
+            "constraint_met": False,
+            "reason": f"val_positives={pos} < min_val_positives={min_val_positives}",
+            **_confusion_metrics(yt, yp, 1.0),
+        }
+    elif best_confirm is not None:
+        confirm_out = {"eligible": True, "constraint_met": True, **best_confirm[1]}
+    elif best_confirm_fallback is not None:
+        confirm_out = {"eligible": False, "constraint_met": False, "reason": "ppv_target_unmet_at_spec", **best_confirm_fallback[1]}
+    else:
+        confirm_out = {"eligible": False, "constraint_met": False, "reason": "no_threshold_met_spec", **_confusion_metrics(yt, yp, 1.0)}
+
+    return {
+        "val_positives": pos,
+        "triage": triage_out,
+        "confirm": confirm_out,
+    }
+
+
+def compute_alert_burden(
+    y_true: np.ndarray,
+    y_prob: np.ndarray,
+    thresholds: dict[str, float | None],
+    mask: np.ndarray,
+    class_names: tuple[str, ...] = UNIFIED_15_CLASSES,
+) -> dict[str, Any]:
+    """Measure image-level false-alert burden across observed classes (threshold=None disables alerts)."""
+    yt_all = np.asarray(y_true)
+    yp_all = np.asarray(y_prob, dtype=np.float64)
+    m_all = np.asarray(mask, dtype=np.float64)
+    if yt_all.shape != yp_all.shape or yt_all.shape != m_all.shape or yt_all.ndim != 2:
+        raise ValueError("y_true, y_prob, and mask must be 2D arrays of identical shape")
+    if yt_all.shape[1] != len(class_names):
+        raise ValueError(f"Expected {len(class_names)} columns, got {yt_all.shape[1]}")
+
+    n_imgs = int(yt_all.shape[0])
+    if not n_imgs or not np.isfinite(m_all).all():
+        raise ValueError("Expected non-empty inputs and a finite mask")
+    obs_cols = [c for c in range(len(class_names)) if bool(np.all(m_all[:, c] > 0))]
+    if not np.isin(yt_all[:, obs_cols], [0, 1]).all():
+        raise ValueError("Expected binary observed targets")
+    if not obs_cols:
+        raise ValueError("No globally observed classes available for alert-burden calculation")
+
+    pred_matrix = np.zeros_like(yt_all, dtype=bool)
+    per_class: dict[str, dict[str, Any]] = {}
+    total_tp = 0
+    total_fp = 0
+    total_preds = 0
+    active_classes = 0
+
+    for c in obs_cols:
+        name = class_names[c]
+        thr_raw = thresholds.get(name)
+        if thr_raw is None:
+            per_class[name] = {"active": False, "threshold": None, "tp": 0, "fp": 0, "fn": int(np.sum(yt_all[:, c] == 1)), "tn": int(np.sum(yt_all[:, c] == 0))}
+            continue
+        thr = float(thr_raw)
+        if not 0 <= thr <= 1 or not ((yp_all[:, c] >= 0) & (yp_all[:, c] <= 1)).all():
+            raise ValueError(f"Invalid threshold or probabilities for {name}")
+        active_classes += 1
+        cm = _confusion_metrics(yt_all[:, c], yp_all[:, c], thr)
+        pred_matrix[:, c] = yp_all[:, c] >= thr
+        total_tp += cm["tp"]
+        total_fp += cm["fp"]
+        total_preds += cm["tp"] + cm["fp"]
+        per_class[name] = {"active": True, **cm}
+
+    obs_yt = yt_all[:, obs_cols]
+    obs_pred = pred_matrix[:, obs_cols]
+    neg_img_mask = np.sum(obs_yt == 1, axis=1) == 0
+    n_neg = int(np.sum(neg_img_mask))
+    neg_alert = int(np.sum(np.any(obs_pred[neg_img_mask], axis=1))) if n_neg > 0 else 0
+    any_fp = int(np.sum(np.any(obs_pred & (obs_yt == 0), axis=1)))
+
+    return {
+        "total_images": n_imgs,
+        "observed_classes": len(obs_cols),
+        "active_classes": active_classes,
+        "total_positive_preds": total_preds,
+        "total_tp": total_tp,
+        "total_fp": total_fp,
+        "images_with_any_fp": any_fp,
+        "negative_images": n_neg,
+        "negative_images_with_alert": neg_alert,
+        "negative_image_alert_rate": round(float(neg_alert / n_neg), 6) if n_neg > 0 else None,
+        "per_class": per_class,
+    }

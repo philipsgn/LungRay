@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 
 from src.models.unified_multidataset import (
@@ -212,7 +213,9 @@ def _nb13_functions(tmp_path):
     import pandas as pd
     from src.models.unified_multidataset import NIH_TO_UNIFIED, VINDR_TO_UNIFIED
 
-    env = dict(globals(), **locals(), SEED=42, EPOCH_SAMPLES=20000, OUT_DIR=tmp_path)
+    env = dict(globals(), os=os, re=re, pd=pd, NIH_TO_UNIFIED=NIH_TO_UNIFIED,
+               VINDR_TO_UNIFIED=VINDR_TO_UNIFIED, tmp_path=tmp_path,
+               SEED=42, EPOCH_SAMPLES=20000, OUT_DIR=tmp_path)
     nb = json.loads(next(Path("kaggle").glob("13_*.ipynb")).read_bytes())
     for cell in nb["cells"]:
         if cell["cell_type"] == "code":
@@ -354,3 +357,98 @@ def test_nb13_metadata_pruning_and_nih_disambiguation(tmp_path):
     colocated = [p for p in candidates if resolved_nih is not None and p.parent == resolved_nih.parent]
     resolved_splits = colocated[0] if len(colocated) == 1 else env["unique_file"](candidates, "NIH splits")
     assert resolved_splits == colocated_splits
+
+
+def test_platt_calibration_improves_miscalibrated_logits_and_ignores_unobserved():
+    from src.models.unified_multidataset import (
+        apply_per_class_platt,
+        fit_per_class_platt_calibration,
+    )
+
+    rng = np.random.default_rng(123)
+    n = 600
+    y = np.zeros((n, 15), dtype=np.float32)
+    m = np.zeros((n, 15), dtype=np.float32)
+    z = rng.normal(0.0, 0.4, size=(n, 15)).astype(np.float32)
+    # Class 0: rare positive (3%) with compressed/shifted logits mimicking ASL bias
+    y[:, 0] = (rng.uniform(size=n) < 0.03).astype(np.float32)
+    z[:, 0] = np.where(y[:, 0] == 1, rng.normal(0.6, 0.2, size=n), rng.normal(-0.2, 0.2, size=n))
+    m[:, 0] = 1.0
+    # Class 14 (TB): completely unobserved
+    params = fit_per_class_platt_calibration(z, y, m, l2_reg=0.001)
+    assert params["Atelectasis"]["fitted"] is True
+    assert params["Atelectasis"]["val_nll_after"] < params["Atelectasis"]["val_nll_before"]
+    assert params["Tuberculosis"]["fitted"] is False
+    assert params["Tuberculosis"]["a"] == 1.0 and params["Tuberculosis"]["b"] == 0.0
+    probs = apply_per_class_platt(z, params)
+    assert probs.shape == (n, 15) and np.all((probs > 0.0) & (probs < 1.0))
+    assert abs(float(probs[:, 0].mean()) - float(y[:, 0].mean())) < 0.02
+
+
+def test_dual_operating_points_and_alert_burden():
+    from src.models.unified_multidataset import (
+        compute_alert_burden,
+        fit_dual_operating_points,
+    )
+
+    rng = np.random.default_rng(9)
+    y = np.array([0] * 180 + [1] * 20, dtype=np.int32)
+    p = np.clip(y * 0.65 + rng.normal(0.15, 0.10, size=200), 0.001, 0.999)
+    dual = fit_dual_operating_points(y, p, triage_min_recall=0.90, confirm_min_ppv=0.70, confirm_min_spec=0.98, min_val_positives=20)
+    assert dual["triage"]["constraint_met"] is True and dual["triage"]["recall"] >= 0.90
+    assert dual["confirm"]["eligible"] is True and dual["confirm"]["precision"] >= 0.70 and dual["confirm"]["specificity"] >= 0.98
+
+    # Rare class below min_val_positives must be ineligible for confirm tier
+    y_rare = np.array([0] * 195 + [1] * 5, dtype=np.int32)
+    rare_dual = fit_dual_operating_points(y_rare, p, min_val_positives=20)
+    assert rare_dual["confirm"]["eligible"] is False
+
+    # Alert burden exact counts across 2 observed classes
+    yt = np.zeros((4, 15), dtype=np.int32)
+    yp = np.zeros((4, 15), dtype=np.float64)
+    mask = np.zeros((4, 15), dtype=np.float64)
+    mask[:, [0, 1]] = 1.0
+    yt[0, 0] = 1
+    yp[0, 0] = 0.9  # TP
+    yp[1, 1] = 0.8  # FP on negative image
+    yp[2, 0] = 0.2  # TN on negative image
+    yp[3, 1] = 0.1  # TN on negative image
+    ab = compute_alert_burden(yt, yp, {"Atelectasis": 0.5, "Cardiomegaly": 0.5}, mask)
+    assert ab["total_tp"] == 1 and ab["total_fp"] == 1
+    assert ab["negative_images"] == 3 and ab["negative_images_with_alert"] == 1
+    assert abs(ab["negative_image_alert_rate"] - (1.0 / 3.0)) < 1e-6
+
+
+def test_exact_confirm_threshold_survives_json_replay():
+    from src.models.unified_multidataset import fit_dual_operating_points
+
+    scores = np.linspace(0, 0.7, 1500)
+    scores[-2:] = [0.7155625475, 0.8]
+    labels = np.zeros(1500)
+    labels[:18] = labels[-2:] = 1
+    result = json.loads(json.dumps(fit_dual_operating_points(labels, scores)))
+    confirm = result["confirm"]
+    assert confirm["eligible"] and confirm["tp"] == 2 and confirm["fp"] == 0
+    assert (scores >= confirm["threshold"]).sum() == 2
+
+
+def test_calibration_rejects_invalid_observations_and_optimizer_failure(monkeypatch):
+    from types import SimpleNamespace
+
+    from src.models.unified_multidataset import (
+        compute_alert_burden,
+        fit_dual_operating_points,
+        fit_per_class_platt_calibration,
+    )
+
+    y = np.array([[0.0], [1.0]])
+    mask = np.ones_like(y)
+    with pytest.raises(ValueError):
+        fit_dual_operating_points(y / 2, y)
+    with pytest.raises(ValueError):
+        compute_alert_burden(y, y, {"x": np.nan}, mask, ("x",))
+    with pytest.raises(ValueError):
+        fit_per_class_platt_calibration(y, y, mask, np.nan, ("x",))
+    monkeypatch.setattr("scipy.optimize.minimize", lambda *a, **kw: SimpleNamespace(success=False, message="failed"))
+    with pytest.raises(RuntimeError, match="Platt fit failed for x"):
+        fit_per_class_platt_calibration(y, y, mask, class_names=("x",))
