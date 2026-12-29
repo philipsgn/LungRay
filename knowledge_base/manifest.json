@@ -1,0 +1,185 @@
+{
+  "schema_version": "2.1.0",
+  "kb_version": "2.2.0",
+  "language": "en",
+  "effective_date": "2026-12-29",
+  "description": "Editorial thoracic reference summaries, not verbatim guideline excerpts or clinically validated advice. Sixteen reference topics, three facets each.",
+  "provenance_note": "Fleischner supports terminology, not every differential or follow-up recommendation. ICD citations describe reference categories. Follow-up summaries require clinical review; no claim-level specialist validation has been performed.",
+  "coding_note_default": "Candidate ICD-10 reference category only; requires physician confirmation. A16.2 applies to bacteriologically unconfirmed pulmonary TB; U07.1 requires viral confirmation; Hernia requires anatomical subtype confirmation.",
+  "guidelines": {
+    "ICD": "WHO ICD-10 classification (reference categories): https://icd.who.int/browse10/2019/en",
+    "FLEISCHNER": "Fleischner Society Glossary of Terms for Thoracic Imaging (2024), terminology: https://doi.org/10.1148/radiol.232558",
+    "TB_WHO": "WHO operational handbook on tuberculosis, Module 3: diagnosis (2025): https://www.who.int/publications/i/item/9789240110991",
+    "COVID_WHO": "WHO guidelines on the use of chest imaging in COVID-19 (2022): https://www.who.int/publications/i/item/9789240055704",
+    "BTS_PLEURAL": "British Thoracic Society Guideline for Pleural Disease (2023): https://doi.org/10.1136/thorax-2022-219784",
+    "CTR_STUDY": "Diagnostic performance of chest radiography measurements for assessment of cardiac chamber enlargement (2021), conventional CTR has low specificity: https://pmc.ncbi.nlm.nih.gov/articles/PMC8584372/"
+  },
+  "documents": [
+    {
+      "disease": "Atelectasis",
+      "slug": "atelectasis",
+      "path": "guidelines/atelectasis.md",
+      "icd10": "J98.1",
+      "citations": [
+        "ICD",
+        "FLEISCHNER"
+      ]
+    },
+    {
+      "disease": "Cardiomegaly",
+      "slug": "cardiomegaly",
+      "path": "guidelines/cardiomegaly.md",
+      "icd10": "I51.7",
+      "citations": [
+        "ICD",
+        "FLEISCHNER",
+        "CTR_STUDY"
+      ]
+    },
+    {
+      "disease": "Effusion",
+      "slug": "effusion",
+      "path": "guidelines/effusion.md",
+      "icd10": "J90",
+      "citations": [
+        "ICD",
+        "FLEISCHNER",
+        "BTS_PLEURAL"
+      ]
+    },
+    {
+      "disease": "Infiltration",
+      "slug": "infiltration",
+      "path": "guidelines/infiltration.md",
+      "icd10": "R91",
+      "citations": [
+        "ICD",
+        "FLEISCHNER"
+      ]
+    },
+    {
+      "disease": "Mass",
+      "slug": "mass",
+      "path": "guidelines/mass.md",
+      "icd10": "R91",
+      "citations": [
+        "ICD",
+        "FLEISCHNER"
+      ]
+    },
+    {
+      "disease": "Nodule",
+      "slug": "nodule",
+      "path": "guidelines/nodule.md",
+      "icd10": "R91",
+      "citations": [
+        "ICD",
+        "FLEISCHNER"
+      ]
+    },
+    {
+      "disease": "Pneumonia",
+      "slug": "pneumonia",
+      "path": "guidelines/pneumonia.md",
+      "icd10": "J18.9",
+      "citations": [
+        "ICD",
+        "FLEISCHNER"
+      ]
+    },
+    {
+      "disease": "Pneumothorax",
+      "slug": "pneumothorax",
+      "path": "guidelines/pneumothorax.md",
+      "icd10": "J93.9",
+      "citations": [
+        "ICD",
+        "FLEISCHNER",
+        "BTS_PLEURAL"
+      ]
+    },
+    {
+      "disease": "Consolidation",
+      "slug": "consolidation",
+      "path": "guidelines/consolidation.md",
+      "icd10": "R91",
+      "citations": [
+        "ICD",
+        "FLEISCHNER"
+      ]
+    },
+    {
+      "disease": "Edema",
+      "slug": "edema",
+      "path": "guidelines/edema.md",
+      "icd10": "J81",
+      "citations": [
+        "ICD",
+        "FLEISCHNER"
+      ]
+    },
+    {
+      "disease": "Emphysema",
+      "slug": "emphysema",
+      "path": "guidelines/emphysema.md",
+      "icd10": "J43.9",
+      "citations": [
+        "ICD",
+        "FLEISCHNER"
+      ]
+    },
+    {
+      "disease": "Fibrosis",
+      "slug": "fibrosis",
+      "path": "guidelines/fibrosis.md",
+      "icd10": "J84.1",
+      "citations": [
+        "ICD",
+        "FLEISCHNER"
+      ]
+    },
+    {
+      "disease": "Pleural_Thickening",
+      "slug": "pleural_thickening",
+      "path": "guidelines/pleural_thickening.md",
+      "icd10": "J94.1",
+      "citations": [
+        "ICD",
+        "FLEISCHNER",
+        "BTS_PLEURAL"
+      ]
+    },
+    {
+      "disease": "Hernia",
+      "slug": "hernia",
+      "path": "guidelines/hernia.md",
+      "icd10": "K44.9",
+      "citations": [
+        "ICD",
+        "FLEISCHNER"
+      ]
+    },
+    {
+      "disease": "Tuberculosis",
+      "slug": "tuberculosis",
+      "path": "guidelines/tuberculosis.md",
+      "icd10": "A16.2",
+      "citations": [
+        "ICD",
+        "FLEISCHNER",
+        "TB_WHO"
+      ]
+    },
+    {
+      "disease": "COVID-19",
+      "slug": "covid_19",
+      "path": "guidelines/covid_19.md",
+      "icd10": "U07.1",
+      "citations": [
+        "ICD",
+        "FLEISCHNER",
+        "COVID_WHO"
+      ]
+    }
+  ]
+}

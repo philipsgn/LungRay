@@ -40,9 +40,19 @@ class ModelInfo(BaseModel):
     role: str = Field(..., description="Clinical specialization and primary domain")
     checkpoint: str = Field(..., description="Underlying PyTorch weights checkpoint")
     metrics: dict[str, Any] = Field(default_factory=dict, description="Summary performance metrics")
+    operating_thresholds: dict[str, dict[str, Any]] = Field(
+        default_factory=dict,
+        description="Per-pathology dual operating thresholds ({triage, confirm, provenance}); null when unavailable",
+    )
 
 
 class PredictionResponse(BaseModel):
+    study_id: Optional[str] = Field(default=None, description="Persisted study UUID in the clinical audit DB")
+    calibration_version: Optional[str] = Field(default=None, description="Calibration manifest bound to this exact model checkpoint")
+    operating_thresholds: dict[str, dict[str, Any]] = Field(
+        default_factory=dict,
+        description="Per-pathology operating thresholds ({triage, confirm, provenance}); null when unavailable",
+    )
     active_model: str = Field(default="standard", description="Model variant used for inference")
     model_display_name: str = Field(default="Standard CADx (SOTA AUC 0.91)", description="Model variant display title")
     head_a_prediction: dict[str, float] = Field(
@@ -129,6 +139,7 @@ class RagQueryRequest(BaseModel):
     anatomical_locations: list[str] = Field(default_factory=list, max_length=16)
     is_safe: bool = True
     in_lung_ratio: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    study_id: Optional[str] = Field(default=None, max_length=64)
 
 
 class RagEvidenceChunk(BaseModel):
@@ -157,3 +168,110 @@ class RagQueryResponse(BaseModel):
     faithfulness_verified: bool = Field(default=False)
     hallucination_guard_triggered: bool = Field(default=False)
     latency_ms: Optional[float] = Field(default=None)
+
+
+class StudyPredictionItem(BaseModel):
+    head: str
+    pathology: str
+    raw_prob: float
+    calibrated_prob: Optional[float] = None
+    triage_threshold: Optional[float] = None
+    confirm_threshold: Optional[float] = None
+    threshold_provenance: str = "model_native_threshold"
+    operating_tier: str
+
+
+class ClinicianReviewRequest(BaseModel):
+    status: str = Field(default="SIGNED", description="DRAFT | SIGNED | OVERRIDDEN")
+    agreement: str = Field(default="AGREE", description="AGREE | PARTIAL | DISAGREE | FALSE_POSITIVE")
+    impression: str = Field(default="", max_length=4000)
+    overrides: dict[str, Any] = Field(default_factory=dict)
+
+
+class ClinicianReviewResponse(BaseModel):
+    id: str
+    study_id: str
+    revision_no: int
+    reviewer_id: str
+    reviewer_role: str
+    status: str
+    agreement: str
+    impression: str
+    overrides: dict[str, Any] = Field(default_factory=dict)
+    hash_version: str = "v2"
+    prev_hash: str
+    record_hash: str
+    created_at: str
+
+
+class StudySummary(BaseModel):
+    id: str
+    request_id: str
+    image_sha256: str
+    filename: str
+    model_id: str
+    model_version: str
+    calibration_version: str
+    ood_decision: str
+    is_safe: bool
+    inference_ms: float
+    report_status: str
+    report_is_blocked: bool
+    confirm_count: int
+    triage_count: int
+    review_status: str
+    review_agreement: Optional[str] = None
+    revision_count: int
+    created_at: str
+
+
+class StudyListResponse(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    items: list[StudySummary]
+
+
+class StudyDetailResponse(BaseModel):
+    id: str
+    request_id: str
+    image_sha256: str
+    filename: str
+    model_id: str
+    model_version: str
+    calibration_version: str
+    ood_decision: str
+    is_safe: bool
+    energy_score: Optional[float] = None
+    entropy_score: Optional[float] = None
+    inference_ms: float
+    in_lung_energy_ratio: Optional[float] = None
+    report_status: str
+    report_is_blocked: bool
+    created_at: str
+    predictions: list[StudyPredictionItem] = Field(default_factory=list)
+    reviews: list[ClinicianReviewResponse] = Field(default_factory=list)
+    chain_verified: bool = True
+    rag_audit_count: int = 0
+
+
+class MetricsSummaryResponse(BaseModel):
+    total_studies: int
+    safe_studies: int
+    ood_rejected_studies: int
+    ood_rejection_rate: float
+    p50_inference_ms: float
+    p95_inference_ms: float
+    total_reviews: int
+    reviewed_studies: int
+    tampered_studies_excluded: int = 0
+    clinician_agreement_rate: Optional[float] = None
+    tier_counts: dict[str, int] = Field(default_factory=dict)
+    rag_queries_total: int
+    rag_blocked_ood_total: int
+    rag_hallucination_guard_total: int
+
+
+class HitlExportResponse(BaseModel):
+    count: int
+    records: list[dict[str, Any]] = Field(default_factory=list)

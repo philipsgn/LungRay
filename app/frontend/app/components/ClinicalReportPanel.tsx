@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { ArrowRight, CheckCircle2, ClipboardCheck, FileText, Lock, Printer, ShieldAlert } from "lucide-react";
+import { submitStudyReview } from "../lib/api";
 import { useLocale } from "../lib/locale";
 import { resolveDiseaseThreshold } from "../lib/pacsUtils";
 import { PredictionResponse } from "../types";
@@ -36,8 +38,68 @@ const sourceText = (value: string | undefined) => value?.replace(/<[^>]*>/g, "")
 /** The shared case controller owns safety/action policy; this panel only presents it. */
 export default function ClinicalReportPanel({ prediction, filename, selectedModel, previewUrl, heatmapUrl, targetDiseaseName, inLungRatio, maskWarning, isExplaining, customImpression, onImpressionChange, signedOffAt, canSignOff, canExport, withheldReason, onSignOff, onOpenRag, onReopenReview, reportRevision, alpha = 45, heatmapHasAlpha = true }: ClinicalReportPanelProps) {
   const { tr } = useLocale();
+  const [hitlAgreement, setHitlAgreement] = useState<"AGREE" | "FALSE_POSITIVE">("AGREE");
+  const [syncMessage, setSyncMessage] = useState<string>("");
+  const [syncError, setSyncError] = useState<string>("");
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const submitGenRef = useRef(0);
+  const studyKey = prediction?.study_id ?? `${filename}:${prediction?.inference_time_ms ?? 0}`;
+
+  useEffect(() => {
+    submitGenRef.current += 1;
+    setHitlAgreement("AGREE");
+    setSyncMessage("");
+    setSyncError("");
+    setSubmitting(false);
+  }, [studyKey]);
+
   const print = () => { if (canExport) window.print(); };
-  const approve = () => { if (canSignOff) onSignOff(); };
+  const canSubmitReview = canSignOff && !submitting && !signedOffAt;
+  const approve = async () => {
+    if (!canSubmitReview) return;
+    setSyncError("");
+    setSyncMessage("");
+    if (prediction?.study_id && prediction.safety?.is_safe === true && !prediction.report?.is_blocked) {
+      const gen = ++submitGenRef.current;
+      setSubmitting(true);
+      try {
+        const result = await submitStudyReview(prediction.study_id, {
+          status: hitlAgreement === "FALSE_POSITIVE" ? "OVERRIDDEN" : "SIGNED",
+          agreement: hitlAgreement,
+          impression: customImpression,
+        });
+        if (gen !== submitGenRef.current) return;
+        if (result.ok && result.data) {
+          onSignOff();
+          setSyncMessage(
+            tr(
+              `Đã lưu kiểm toán (rev #${result.data.revision_no})`,
+              `Persisted to audit log (rev #${result.data.revision_no})`
+            )
+          );
+        } else if (result.networkError) {
+          onSignOff();
+          setSyncMessage(
+            tr(
+              "Mất kết nối máy chủ — đã lưu cục bộ trên trình duyệt (chưa đồng bộ).",
+              "Server unreachable — saved locally in this browser only (unsynced)."
+            )
+          );
+        } else {
+          setSyncError(
+            tr(
+              `Máy chủ từ chối xác nhận (HTTP ${result.status ?? "?"}). Chưa ghi nhận duyệt.`,
+              `Server rejected review (HTTP ${result.status ?? "?"}). Sign-off was not recorded.`
+            )
+          );
+        }
+      } finally {
+        if (gen === submitGenRef.current) setSubmitting(false);
+      }
+      return;
+    }
+    onSignOff();
+  };
   const finiteRatio = inLungRatio !== null && Number.isFinite(inLungRatio) && inLungRatio >= 0 && inLungRatio <= 1;
 
   if (!prediction) {
@@ -73,7 +135,7 @@ export default function ClinicalReportPanel({ prediction, filename, selectedMode
 
         {prediction.report?.recommendations?.length ? <section className="rounded-xl border border-[var(--line)] bg-[var(--panel-card)] p-4 sm:p-5 print:border-black print:bg-white"><h3 className="mb-3 text-sm font-semibold">{tr("Khuyến nghị tham khảo từ nguồn", "Source reference recommendations")}</h3><ul className="list-disc space-y-2 pl-4 text-sm leading-relaxed">{prediction.report.recommendations.map((recommendation,index) => <li key={index}>{sourceText(recommendation)}</li>)}</ul></section> : null}
 
-        <section className="rounded-xl border border-[var(--line)] p-4 sm:p-5 print:border-black" aria-labelledby="demo-review-title"><div className="mb-3 flex flex-wrap items-center justify-between gap-3"><h3 id="demo-review-title" className="flex items-center gap-2 text-sm font-semibold"><ClipboardCheck aria-hidden="true" className="h-4 w-4 text-[var(--accent)] print:text-black" />{tr("Ghi chú và duyệt bản demo", "Demo notes and review")}</h3>{signedOffAt && <span data-testid="report-signature" className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-3 py-1.5 text-xs font-medium text-[var(--accent)] print:border-black print:bg-white print:text-black"><CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />{tr("Đã duyệt demo", "Demo reviewed")} · {signedOffAt}</span>}</div><p className="mb-4 text-xs leading-relaxed text-[var(--muted)] print:text-black">{tr("Xác nhận chỉ lưu trên trình duyệt này, gắn với phiên bản báo cáo hiện tại. Đây không phải chữ ký lâm sàng được xác thực.", "Review is stored only in this browser and bound to the current report revision. It is not an authenticated clinical signature.")}</p><label className="block print:hidden"><span className="sr-only">{tr("Ghi chú bản demo", "Demo review notes")}</span><textarea rows={4} value={customImpression} onChange={event => onImpressionChange(event.target.value)} disabled={Boolean(signedOffAt)} placeholder={tr("Ghi nhận xét cho bản demo; không nhập thông tin định danh bệnh nhân…", "Add demo review notes; do not enter patient-identifying information…")} className="w-full rounded-xl border border-[var(--line)] bg-[var(--bg)] p-3 text-sm leading-relaxed text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-60" /></label>{canExport && customImpression && <p className="hidden whitespace-pre-wrap text-sm print:block">{customImpression}</p>}{signedOffAt && onReopenReview && <button type="button" data-testid="report-reopen" onClick={onReopenReview} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--line)] px-4 py-2 text-sm font-medium text-[var(--accent)] hover:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] print:hidden">{tr("Chỉnh sửa thành bản mới", "Reopen as new revision")}</button>}<div className="mt-4 flex flex-wrap items-center justify-between gap-3 print:hidden"><p className="max-w-lg text-xs leading-relaxed text-[var(--muted)]">{withheldReason ? tr("Chưa thể duyệt hoặc xuất khi kết luận tự động đang bị giữ lại.", "Review and export are locked while the automated impression is withheld.") : tr("Kiểm tra dữ liệu và bản đồ kích hoạt trước khi xác nhận.", "Review the source data and activation map before confirming.")}</p><button type="button" data-testid="report-signoff" disabled={!canSignOff} onClick={approve} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-ink)] transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-35"><CheckCircle2 aria-hidden="true" className="h-4 w-4" />{tr("Xác nhận bản demo", "Review demo report")}</button></div></section>
+        <section className="rounded-xl border border-[var(--line)] p-4 sm:p-5 print:border-black" aria-labelledby="demo-review-title"><div className="mb-3 flex flex-wrap items-center justify-between gap-3"><h3 id="demo-review-title" className="flex items-center gap-2 text-sm font-semibold"><ClipboardCheck aria-hidden="true" className="h-4 w-4 text-[var(--accent)] print:text-black" />{tr("Ghi chú và duyệt bản demo", "Demo notes and review")}</h3>{signedOffAt && <span data-testid="report-signature" className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-3 py-1.5 text-xs font-medium text-[var(--accent)] print:border-black print:bg-white print:text-black"><CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />{tr("Đã duyệt demo", "Demo reviewed")} · {signedOffAt}</span>}</div><p className="mb-4 text-xs leading-relaxed text-[var(--muted)] print:text-black">{prediction.study_id ? tr("Khi xác nhận, ghi chú và phản hồi sẽ được gửi lên máy chủ kiểm toán nếu được cấp quyền; nếu mất mạng sẽ chỉ lưu tạm trên trình duyệt. Đây không phải chữ ký lâm sàng được xác thực.", "When confirmed, notes and feedback are submitted to the audit backend if authorized; otherwise stored locally in this browser only. This is not an authenticated clinical signature.") : tr("Xác nhận chỉ lưu trên trình duyệt này, gắn với phiên bản báo cáo hiện tại. Đây không phải chữ ký lâm sàng được xác thực.", "Review is stored only in this browser and bound to the current report revision. It is not an authenticated clinical signature.")}</p><label className="block print:hidden"><span className="sr-only">{tr("Ghi chú bản demo", "Demo review notes")}</span><textarea rows={4} value={customImpression} onChange={event => onImpressionChange(event.target.value)} disabled={Boolean(signedOffAt) || submitting} placeholder={tr("Ghi nhận xét cho bản demo; không nhập thông tin định danh bệnh nhân…", "Add demo review notes; do not enter patient-identifying information…")} className="w-full rounded-xl border border-[var(--line)] bg-[var(--bg)] p-3 text-sm leading-relaxed text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-60" /></label>{canExport && customImpression && <p className="hidden whitespace-pre-wrap text-sm print:block">{customImpression}</p>}{signedOffAt && onReopenReview && <button type="button" data-testid="report-reopen" onClick={onReopenReview} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--line)] px-4 py-2 text-sm font-medium text-[var(--accent)] hover:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] print:hidden">{tr("Chỉnh sửa thành bản mới", "Reopen as new revision")}</button>}<div className="mt-4 flex flex-wrap items-center justify-between gap-3 print:hidden"><div className="space-y-2"><div role="group" aria-label={tr("Phản hồi HITL", "Clinician HITL feedback")} className="inline-flex rounded-xl border border-[var(--line)] bg-[var(--bg)] p-0.5">{([["AGREE", tr("Đồng ý AI", "Agree")], ["FALSE_POSITIVE", tr("Báo dương tính giả", "Flag False Positive")]] as const).map(([val, label]) => <button key={val} type="button" disabled={!canSubmitReview} aria-pressed={hitlAgreement === val} onClick={() => setHitlAgreement(val)} className={`min-h-8 rounded-lg px-3 py-1 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${hitlAgreement === val ? "bg-[var(--accent)]/20 text-[var(--accent)]" : "text-[var(--muted)] hover:text-[var(--ink)]"}`}>{label}</button>)}</div>{syncError ? <p role="alert" className="max-w-lg text-xs font-medium leading-relaxed text-rose-300">{syncError}</p> : <p role="status" aria-live="polite" className="max-w-lg text-xs leading-relaxed text-[var(--muted)]">{withheldReason ? tr("Chưa thể duyệt hoặc xuất khi kết luận tự động đang bị giữ lại.", "Review and export are locked while the automated impression is withheld.") : syncMessage || tr("Kiểm tra dữ liệu và bản đồ kích hoạt trước khi xác nhận.", "Review the source data and activation map before confirming.")}</p>}</div><button type="button" data-testid="report-signoff" disabled={!canSubmitReview} onClick={approve} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-ink)] transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-35"><CheckCircle2 aria-hidden="true" className="h-4 w-4" />{submitting ? tr("Đang lưu…", "Saving…") : tr("Xác nhận bản demo", "Review demo report")}</button></div></section>
 
         <footer className="space-y-4 border-t border-[var(--line)] pt-5 print:border-black"><p className="text-xs leading-relaxed text-[var(--muted)] print:text-black">{sourceText(prediction.report?.disclaimer) || tr("Chỉ dùng cho nghiên cứu và trình diễn. Không sử dụng cho quyết định lâm sàng.", "For research and demonstration only. Do not use for clinical decisions.")}</p><div className="flex flex-wrap items-center justify-between gap-3 print:hidden"><div className="flex flex-wrap gap-2"><button type="button" data-testid="report-print" disabled={!canExport} onClick={print} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--panel-card)] px-4 py-2 text-sm font-medium hover:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-35"><Printer aria-hidden="true" className="h-4 w-4" />{tr("In bản tham khảo", "Print report")}</button><button type="button" data-testid="report-pdf" disabled={!canExport} onClick={print} className="min-h-11 rounded-xl border border-[var(--line)] px-4 py-2 text-sm font-medium hover:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-35">{tr("Lưu PDF", "Save as PDF")}</button></div><button type="button" onClick={onOpenRag} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">{tr("Xem tài liệu tham khảo", "Consult reference sources")}<ArrowRight aria-hidden="true" className="h-4 w-4" /></button></div></footer>
       </div>

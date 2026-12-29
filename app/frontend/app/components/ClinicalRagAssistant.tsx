@@ -70,6 +70,7 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
         anatomical_locations: prediction.report?.anatomical_locations ?? [],
         is_safe: safe,
         in_lung_ratio: ratio,
+        study_id: prediction.study_id ?? undefined,
       }, controller.signal);
       if (current === generation.current) setResult(response);
     } catch {

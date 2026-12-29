@@ -2,7 +2,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { History, Search, X, Clock, CheckCircle2, ShieldAlert, ArrowRight, Trash2 } from "lucide-react";
-import { PredictionResponse } from "../types";
+import { getMetricsSummary } from "../lib/api";
+import { MetricsSummary, PredictionResponse } from "../types";
 import { useLocale } from "../lib/locale";
 import { hasCurrentReview } from "../lib/casePolicy";
 
@@ -94,6 +95,25 @@ export default function ScanHistoryDrawer({ isOpen, onClose, items, activeId, on
     return () => { document.removeEventListener("keydown", keydown); if (previous?.isConnected) previous.focus(); };
   }, [isOpen]);
 
+  const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
+  const [metricsError, setMetricsError] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const ctrl = new AbortController();
+    getMetricsSummary(ctrl.signal).then(res => {
+      if (ctrl.signal.aborted) return;
+      if (res.ok && res.data) {
+        setMetrics(res.data);
+        setMetricsError(false);
+      } else {
+        setMetrics(null);
+        setMetricsError(true);
+      }
+    });
+    return () => ctrl.abort();
+  }, [isOpen]);
+
   const filtered = useMemo(() => {
     const value = query.trim().toLocaleLowerCase();
     return value ? items.filter(item => [item.filename, item.summaryLabel, getHistoryModelLabel(item)].some(text => text.toLocaleLowerCase().includes(value))) : items;
@@ -124,6 +144,20 @@ export default function ScanHistoryDrawer({ isOpen, onClose, items, activeId, on
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        {metrics && metrics.total_studies > 0 && (
+          <div data-testid="telemetry-strip" className="grid grid-cols-2 gap-2 border-b border-[#26384B] bg-[#0B131E] px-5 py-3 text-[11px] sm:grid-cols-4 sm:px-6">
+            <div><p className="text-[#8C9DB0]">{tr("Ca đã lưu", "DB Studies")}</p><p className="font-mono font-semibold text-[#E6EDF4]">{metrics.total_studies}</p></div>
+            <div><p className="text-[#8C9DB0]">{tr("Chặn OOD", "OOD Blocks")}</p><p className="font-mono font-semibold text-purple-300">{metrics.ood_rejected_studies}</p></div>
+            <div><p className="text-[#8C9DB0]">p95</p><p className="font-mono font-semibold text-[#3FD0C4]">{metrics.p95_inference_ms.toFixed(0)} ms</p></div>
+            <div><p className="text-[#8C9DB0]">{tr("Đồng thuận", "HITL Agree")}</p><p className="font-mono font-semibold text-emerald-300">{metrics.clinician_agreement_rate === null ? "—" : `${(metrics.clinician_agreement_rate * 100).toFixed(0)}%`}</p></div>
+          </div>
+        )}
+        {metricsError && (
+          <p role="status" className="border-b border-[#26384B] bg-[#0B131E] px-5 py-2 text-[11px] text-[#8C9DB0] sm:px-6">
+            {tr("Không thể tải telemetry từ máy chủ — hiển thị lịch sử cục bộ.", "Telemetry unavailable — showing local history.")}
+          </p>
+        )}
 
         {items.length > 0 && <div className="space-y-3 border-b border-[#26384B] px-5 py-4 sm:px-6">
           <label className="relative block">
@@ -161,6 +195,7 @@ export default function ScanHistoryDrawer({ isOpen, onClose, items, activeId, on
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#AABBCB]">
                     <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" />{item.analyzedAt}</span>
+                    <span className={`rounded border px-1.5 py-0.5 text-[10px] font-mono ${item.prediction?.study_id ? "border-[#3FD0C4]/30 text-[#3FD0C4]" : "border-[#31475C] text-[#8C9DB0]"}`}>{item.prediction?.study_id ? "Persisted" : "Local Cache"}</span>
                     {signedCurrent && <span className="inline-flex items-center gap-1 text-emerald-300"><CheckCircle2 className="h-3 w-3" />{tr("Đã duyệt bản demo", "Demo reviewed")}</span>}
                   </div>
                 </div>

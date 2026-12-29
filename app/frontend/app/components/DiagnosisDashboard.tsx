@@ -2,9 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { Activity, AlertTriangle, ArrowRight, ChevronDown, ChevronUp, Lock, Search } from "lucide-react";
-import { countDetectedFindings, resolveDiseaseThreshold } from "../lib/pacsUtils";
+import { classifyOperatingTier, countOperatingFindings, resolveOperatingThreshold } from "../lib/pacsUtils";
 import { useLocale } from "../lib/locale";
-import { PredictionResponse } from "../types";
+import { OperatingMode, PredictionResponse } from "../types";
 
 export type ClinicalTier = "core" | "airspace" | "research";
 
@@ -90,21 +90,22 @@ export default function DiagnosisDashboard({ prediction, selectedHead, selectedC
   const { tr } = useLocale();
   const [localQuery, setLocalQuery] = useState("");
   const [tierFilter, setTierFilter] = useState<"all" | ClinicalTier>("all");
+  const [operatingMode, setOperatingMode] = useState<OperatingMode>("confirm");
   const [expanded, setExpanded] = useState(true);
   const searchQuery = query ?? localQuery;
-  const blocked = Boolean(prediction && (prediction.safety?.is_safe !== true || prediction.safety?.decision === "REJECT" || prediction.inference_source === "unavailable"));
-  const positiveCount = blocked ? 0 : countDetectedFindings(prediction, NIH_THRESHOLDS);
+  const blocked = Boolean(prediction && (prediction.safety?.is_safe !== true || prediction.safety?.decision !== "ACCEPT" || prediction.inference_source === "unavailable"));
+  const positiveCount = blocked ? 0 : countOperatingFindings(prediction, operatingMode, NIH_THRESHOLDS);
   const diseases = useMemo(() => {
     const term = searchQuery.trim().toLowerCase();
     return NIH_14_DISEASES.filter(d => (tierFilter === "all" || d.tier === tierFilter) && (!term || [d.name, d.id, d.icd10, d.category, d.tier].some(v => v.toLowerCase().includes(term)))).sort((a, b) => {
       if (!prediction || blocked) return 0;
       const aScore = prediction.head_a_prediction[a.id] ?? 0;
       const bScore = prediction.head_a_prediction[b.id] ?? 0;
-      const aPositive = aScore >= resolveDiseaseThreshold(prediction, a.id, NIH_THRESHOLDS);
-      const bPositive = bScore >= resolveDiseaseThreshold(prediction, b.id, NIH_THRESHOLDS);
+      const aPositive = aScore >= resolveOperatingThreshold(a.id, operatingMode, prediction, NIH_THRESHOLDS);
+      const bPositive = bScore >= resolveOperatingThreshold(b.id, operatingMode, prediction, NIH_THRESHOLDS);
       return Number(bPositive) - Number(aPositive) || bScore - aScore;
     });
-  }, [searchQuery, tierFilter, prediction, blocked]);
+  }, [searchQuery, tierFilter, operatingMode, prediction, blocked]);
   const inspect = (head: string, index: number, name: string) => {
     if (!prediction || blocked || isExplaining) return;
     onSelectPathology(head, index, name);
@@ -131,7 +132,7 @@ export default function DiagnosisDashboard({ prediction, selectedHead, selectedC
   return (
     <div className="space-y-5" data-testid="findings-panel">
       <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-5 sm:p-6">
-        <div className="flex items-center gap-4"><span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[var(--accent)]/20 bg-[var(--accent)]/10 text-[var(--accent)]"><Activity aria-hidden="true" className="h-5 w-5" /></span><div><p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">{tr("Kết quả mô hình", "Model findings")}</p><h2 className="mt-1 text-lg font-semibold tracking-tight text-[var(--ink)]">{tr("Đọc kết quả theo ngưỡng đã hiệu chuẩn", "Review calibrated model outputs")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{tr("14 nhãn NIH phân tầng · Sàng lọc Lao phổi", "14 tiered NIH labels · TB screening")}</p></div></div>
+        <div className="flex items-center gap-4"><span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[var(--accent)]/20 bg-[var(--accent)]/10 text-[var(--accent)]"><Activity aria-hidden="true" className="h-5 w-5" /></span><div><p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">{tr("Kết quả mô hình", "Model findings")}</p><h2 className="mt-1 text-lg font-semibold tracking-tight text-[var(--ink)]">{prediction?.calibration_version === "phase_a_platt_l2_v2" ? tr("Đọc kết quả theo ngưỡng đã hiệu chuẩn", "Review calibrated model outputs") : tr("Đọc kết quả theo ngưỡng gốc của mô hình", "Review model-native threshold outputs")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{tr("14 nhãn NIH phân tầng · Sàng lọc Lao phổi", "14 tiered NIH labels · TB screening")}</p></div></div>
         <span aria-live="polite" className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-sm font-medium ${blocked ? "border-rose-500/30 bg-rose-500/10 text-rose-300" : "border-[var(--line)] bg-[var(--panel-card)] text-[var(--accent)]"}`}>{blocked ? <Lock aria-hidden="true" className="h-4 w-4" /> : null}{!prediction ? tr("Chờ phân tích", "Awaiting analysis") : blocked ? tr("Đã khóa · 0 phát hiện", "Blocked · 0 findings") : `${positiveCount} ${tr("nhãn vượt ngưỡng", "threshold-positive findings")}`}</span>
       </header>
       {blocked && <section role="alert" className="flex gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-5 text-sm text-rose-100"><AlertTriangle aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0" /><div><h3 className="font-semibold">{tr("Không phát hành kết luận tự động", "Automated conclusions withheld")}</h3><p className="mt-1 text-rose-200/90">{tr("Dữ liệu bị từ chối hoặc chưa có kết quả an toàn đã xác nhận.", "Input was rejected or a verified safety decision is unavailable.")}</p>{prediction?.safety?.rejection_reasons?.length ? <ul className="mt-3 list-disc space-y-1 pl-4 text-xs leading-relaxed">{prediction.safety.rejection_reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul> : null}</div></section>}
@@ -140,21 +141,39 @@ export default function DiagnosisDashboard({ prediction, selectedHead, selectedC
         {expanded && <div className="border-t border-[var(--line)] p-4 sm:p-6">
           <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <label className="relative block flex-1"><span className="sr-only">{tr("Lọc kết quả", "Filter findings")}</span><Search aria-hidden="true" className="absolute left-3.5 top-3.5 h-4 w-4 text-[var(--muted)]" /><input type="search" value={searchQuery} onChange={event => { setLocalQuery(event.target.value); onQueryChange?.(event.target.value); }} placeholder={tr("Tìm tên nhãn, ICD-10 hoặc vùng giải phẫu…", "Search finding, ICD-10 or region…")} className="min-h-11 w-full rounded-xl border border-[var(--line)] bg-[var(--bg)] py-3 pl-10 pr-4 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none" /></label>
-            <div role="group" aria-label={tr("Phân tầng nhãn lâm sàng", "Clinical tier filter")} className="flex flex-wrap gap-1.5">
-              {([["all", tr("Tất cả (14)", "All (14)")], ["core", tr("Cốt lõi (6)", "Core (6)")], ["airspace", tr("Nhu mô J18.9 (3)", "Airspace (3)")], ["research", tr("Nghiên cứu (5)", "Research-Only (5)")]] as const).map(([key, label]) => (
-                <button key={key} type="button" onClick={() => setTierFilter(key)} aria-pressed={tierFilter === key} className={`min-h-9 rounded-full border px-3 py-1.5 text-xs font-medium transition ${tierFilter === key ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]" : "border-[var(--line)] bg-[var(--panel-card)] text-[var(--muted)] hover:text-[var(--ink)]"}`}>{label}</button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <div role="group" aria-label={tr("Chế độ ngưỡng vận hành", "Operating mode")} data-testid="operating-mode-toggle" className="inline-flex rounded-full border border-[var(--line)] bg-[var(--bg)] p-0.5">
+                {([["triage", tr("Sàng lọc (Triage)", "Triage")], ["confirm", tr("Xác nhận (Confirm)", "Confirm")]] as const).map(([mode, label]) => (
+                  <button key={mode} type="button" onClick={() => setOperatingMode(mode)} aria-pressed={operatingMode === mode} className={`min-h-8 rounded-full px-3 py-1 text-xs font-medium transition ${operatingMode === mode ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "text-[var(--muted)] hover:text-[var(--ink)]"}`}>{label}</button>
+                ))}
+              </div>
+              <div role="group" aria-label={tr("Phân tầng nhãn lâm sàng", "Clinical tier filter")} className="flex flex-wrap gap-1.5">
+                {([["all", tr("Tất cả (14)", "All (14)")], ["core", tr("Cốt lõi (6)", "Core (6)")], ["airspace", tr("Nhu mô J18.9 (3)", "Airspace (3)")], ["research", tr("Nghiên cứu (5)", "Research-Only (5)")]] as const).map(([key, label]) => (
+                  <button key={key} type="button" onClick={() => setTierFilter(key)} aria-pressed={tierFilter === key} className={`min-h-9 rounded-full border px-3 py-1.5 text-xs font-medium transition ${tierFilter === key ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]" : "border-[var(--line)] bg-[var(--panel-card)] text-[var(--muted)] hover:text-[var(--ink)]"}`}>{label}</button>
+                ))}
+              </div>
             </div>
+          </div>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted)]">
+            <span>{prediction?.calibration_version === "model_native_uncalibrated" ? tr("Đang dùng ngưỡng gốc của mô hình (chưa hiệu chuẩn Platt-L2 cho checkpoint này).", "Using model-native cutoffs (Platt-L2 not bound to this checkpoint).") : operatingMode === "triage" ? tr("Chế độ Sàng lọc: ưu tiên độ nhạy cao (Recall ≥ 90%), chấp nhận nhiều cảnh báo hơn.", "Triage mode: sensitivity-first cutoff (fewer missed cases).") : tr("Chế độ Xác nhận: ưu tiên giảm báo động giả (Platt-L2 Confirm).", "Confirm mode: low false-alert cutoff (Platt-L2 calibrated).")}</span>
+            {prediction?.calibration_version && <span className="font-mono text-[10px] text-[var(--accent)]">{prediction.calibration_version}</span>}
           </div>
           <div id="nih-findings-grid" className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">{diseases.map(d => {
             const index = NIH_14_DISEASES.findIndex(item => item.id === d.id);
             const score = prediction && !blocked ? prediction.head_a_prediction[d.id] : undefined;
-            const threshold = resolveDiseaseThreshold(prediction, d.id, NIH_THRESHOLDS);
+            const threshold = resolveOperatingThreshold(d.id, operatingMode, prediction, NIH_THRESHOLDS);
+            const opTier = blocked ? "NORMAL" : classifyOperatingTier(score, d.id, prediction, NIH_THRESHOLDS);
             const positive = typeof score === "number" && score >= threshold;
             const selected = selectedHead === "head_a" && selectedClass === index;
             const tierLabel = d.tier === "core" ? tr("Cốt lõi", "Core") : d.tier === "airspace" ? tr("Nhu mô J18.9", "Airspace") : tr("Nghiên cứu", "Research-only");
+            const opBadgeClass = opTier === "CONFIRM"
+              ? "border-rose-500/35 bg-rose-500/10 text-rose-300"
+              : opTier === "TRIAGE"
+              ? "border-amber-500/35 bg-amber-500/10 text-amber-200"
+              : "border-[var(--line)] text-[var(--muted)]";
+            const opBadgeText = blocked ? tr("Đã khóa", "Blocked") : score === undefined ? "—" : opTier === "CONFIRM" ? "CONFIRM" : opTier === "TRIAGE" ? "TRIAGE" : tr("Dưới ngưỡng", "NORMAL");
             return <article key={d.id} className={`min-w-0 rounded-xl border p-4 ${selected ? "border-[var(--accent)] bg-[var(--accent)]/5" : "border-[var(--line)] bg-[var(--panel-card)]"}`}>
-              <div className="mb-4 flex items-start justify-between gap-2"><div><h4 className="text-sm font-semibold text-[var(--ink)]">{d.name}</h4><p className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[var(--muted)]"><span>{d.icd10} · {d.category}</span><span className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${TIER_BADGE_STYLE[d.tier]}`}>{tierLabel}</span></p></div><span className={`shrink-0 rounded-md border px-2 py-1 text-[10px] font-semibold uppercase tracking-wide ${positive ? "border-[var(--accent)]/30 text-[var(--accent)]" : "border-[var(--line)] text-[var(--muted)]"}`}>{blocked ? tr("Đã khóa", "Blocked") : score === undefined ? "—" : positive ? tr("Vượt ngưỡng", "Above cutoff") : tr("Dưới ngưỡng", "Below cutoff")}</span></div>
+              <div className="mb-4 flex items-start justify-between gap-2"><div><h4 className="text-sm font-semibold text-[var(--ink)]">{d.name}</h4><p className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[var(--muted)]"><span>{d.icd10} · {d.category}</span><span className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${TIER_BADGE_STYLE[d.tier]}`}>{tierLabel}</span></p></div><span data-testid={`op-tier-${d.id}`} className={`shrink-0 rounded-md border px-2 py-1 text-[10px] font-semibold uppercase tracking-wide ${opBadgeClass}`}>{opBadgeText}</span></div>
               <ScoreMeter score={score ?? null} threshold={threshold} label={tr("Điểm", "Score")} active={positive} />
               <button type="button" onClick={() => inspect("head_a",index,d.id)} disabled={!prediction || blocked || isExplaining} aria-pressed={selected} className="mt-4 flex min-h-10 w-full items-center justify-between gap-2 border-t border-[var(--line)] pt-3 text-xs font-medium text-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-40"><span>{selected ? tr("Đang xem trên ảnh", "Active in viewport") : tr("Xem bản đồ kích hoạt", "View heatmap")}</span><ArrowRight aria-hidden="true" className="h-3.5 w-3.5" /></button>
             </article>;

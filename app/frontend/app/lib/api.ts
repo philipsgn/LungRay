@@ -2,12 +2,17 @@
 
 import {
   AuditResponse,
+  ClinicianReviewRequest,
+  ClinicianReviewResponse,
   ExplainResponse,
   HealthResponse,
+  MetricsSummary,
   ModelInfo,
   PredictionResponse,
   RagQueryRequest,
   RagQueryResponse,
+  ReviewSubmitResult,
+  StudyListResponse,
 } from "../types";
 import {
   edgeExplainImage,
@@ -104,7 +109,8 @@ export async function explainImage(
   clinicalGrounding: boolean = true,
   targetDiseaseName: string = "",
   model: string = "standard",
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  studyId?: string | null
 ): Promise<ExplainResponse> {
   try {
     const formData = new FormData();
@@ -115,6 +121,9 @@ export async function explainImage(
     formData.append("model", model);
     if (targetDiseaseName) {
       formData.append("target_disease_name", targetDiseaseName);
+    }
+    if (studyId) {
+      formData.append("study_id", studyId);
     }
     const response = await fetchWithTimeout<ExplainResponse>(`${API_BASE}/api/v1/explain`, {
       method: "POST",
@@ -152,5 +161,87 @@ export async function queryClinicalRag(payload: RagQueryRequest, signal?: AbortS
     if (signal?.aborted) throw new DOMException("Request canceled", "AbortError");
     if (!shouldUseEdgeFallback(error)) throw error;
     return edgeQueryClinicalRag(payload);
+  }
+}
+
+function buildAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra ?? {}) };
+  if (typeof window !== "undefined") {
+    try {
+      const apiKey = window.sessionStorage?.getItem("lungray_api_key")?.trim();
+      if (apiKey) headers["X-API-Key"] = apiKey;
+    } catch {
+      // Ignore storage access errors in restricted/private contexts.
+    }
+  }
+  return headers;
+}
+
+export async function listStudies(
+  params?: { limit?: number; offset?: number; model_id?: string; is_safe?: boolean },
+  signal?: AbortSignal
+): Promise<StudyListResponse | null> {
+  try {
+    const qs = new URLSearchParams();
+    if (params?.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params?.offset !== undefined) qs.set("offset", String(params.offset));
+    if (params?.model_id) qs.set("model_id", params.model_id);
+    if (params?.is_safe !== undefined) qs.set("is_safe", String(params.is_safe));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return await fetchWithTimeout<StudyListResponse>(
+      `${API_BASE}/api/v1/studies${suffix}`,
+      { method: "GET", headers: buildAuthHeaders(), cache: "no-store", signal },
+      10000
+    );
+  } catch {
+    return null;
+  }
+}
+
+export async function getMetricsSummary(signal?: AbortSignal): Promise<{ ok: boolean; data: MetricsSummary | null }> {
+  try {
+    const data = await fetchWithTimeout<MetricsSummary>(
+      `${API_BASE}/api/v1/metrics/summary`,
+      { method: "GET", cache: "no-store", signal },
+      10000
+    );
+    return { ok: true, data };
+  } catch {
+    return { ok: false, data: null };
+  }
+}
+
+export async function submitStudyReview(
+  studyId: string,
+  payload: ClinicianReviewRequest,
+  signal?: AbortSignal
+): Promise<ReviewSubmitResult> {
+  try {
+    const data = await fetchWithTimeout<ClinicianReviewResponse>(
+      `${API_BASE}/api/v1/studies/${encodeURIComponent(studyId)}/review`,
+      {
+        method: "POST",
+        headers: buildAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify(payload),
+        signal,
+      },
+      15000
+    );
+    return { ok: true, data, status: 201 };
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return {
+        ok: false,
+        status: error.status,
+        error: error.message,
+        // Never downgrade HTTP server errors (e.g., 500) to local approval fallback.
+        networkError: false,
+      };
+    }
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Network error",
+      networkError: true,
+    };
   }
 }

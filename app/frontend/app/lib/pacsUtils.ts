@@ -58,6 +58,7 @@ export function pacsHistoryItem(item: import("../components/ScanHistoryDrawer").
 export interface ThresholdAwarePrediction {
   head_a_prediction?: Record<string, number>;
   head_a_thresholds?: Record<string, number>;
+  operating_thresholds?: Record<string, { triage: number | null; confirm: number | null; provenance?: string }>;
   head_b_tb_screening?: { is_positive?: boolean };
   head_c_covidx?: { is_positive?: boolean };
   safety?: { decision?: string; is_safe?: boolean };
@@ -70,6 +71,63 @@ export function resolveDiseaseThreshold(
   fallbackThresholds: Record<string, number>
 ): number {
   return prediction?.head_a_thresholds?.[diseaseId] ?? fallbackThresholds[diseaseId] ?? 0.35;
+}
+
+export function resolveOperatingThreshold(
+  diseaseId: string,
+  mode: "triage" | "confirm",
+  prediction: ThresholdAwarePrediction | null | undefined,
+  fallbackThresholds: Record<string, number>
+): number {
+  const pair = prediction?.operating_thresholds?.[diseaseId];
+  if (pair) {
+    const val = mode === "triage" ? pair.triage : pair.confirm;
+    if (typeof val === "number" && Number.isFinite(val)) return val;
+    // Never fabricate a heuristic 0.8× cutoff when the requested tier is null;
+    // fall back honestly to the paired confirm/model-native threshold.
+    if (mode === "triage" && typeof pair.confirm === "number" && Number.isFinite(pair.confirm)) {
+      return pair.confirm;
+    }
+  }
+  return resolveDiseaseThreshold(prediction, diseaseId, fallbackThresholds);
+}
+
+export function classifyOperatingTier(
+  probability: number | undefined,
+  diseaseId: string,
+  prediction: ThresholdAwarePrediction | null | undefined,
+  fallbackThresholds: Record<string, number>
+): "NORMAL" | "TRIAGE" | "CONFIRM" {
+  if (typeof probability !== "number" || !Number.isFinite(probability)) return "NORMAL";
+  const pair = prediction?.operating_thresholds?.[diseaseId];
+  if (pair) {
+    const triage = typeof pair.triage === "number" && Number.isFinite(pair.triage) ? pair.triage : null;
+    const confirm = typeof pair.confirm === "number" && Number.isFinite(pair.confirm) ? pair.confirm : null;
+    const orderedConfirm = triage !== null && confirm !== null ? Math.max(triage, confirm) : confirm;
+    if (orderedConfirm !== null && probability >= orderedConfirm) return "CONFIRM";
+    if (triage !== null && probability >= triage) return "TRIAGE";
+    if (orderedConfirm !== null || triage !== null) return "NORMAL";
+  }
+  const fallback = resolveDiseaseThreshold(prediction, diseaseId, fallbackThresholds);
+  return probability >= fallback ? "CONFIRM" : "NORMAL";
+}
+
+export function countOperatingFindings(
+  prediction: ThresholdAwarePrediction | null | undefined,
+  mode: "triage" | "confirm",
+  fallbackThresholds: Record<string, number>
+): number {
+  if (!prediction || prediction.safety?.decision !== "ACCEPT" || prediction.safety.is_safe !== true || prediction.inference_source === "unavailable") return 0;
+  let count = 0;
+  if (prediction.head_b_tb_screening?.is_positive) count += 1;
+  if (prediction.head_a_prediction) {
+    for (const [diseaseId, prob] of Object.entries(prediction.head_a_prediction)) {
+      if (typeof prob === "number" && Number.isFinite(prob) && prob >= resolveOperatingThreshold(diseaseId, mode, prediction, fallbackThresholds)) {
+        count += 1;
+      }
+    }
+  }
+  return count;
 }
 
 export function countDetectedFindings(

@@ -98,3 +98,8 @@ results/fintune/
 ~$*.docx
 ~*.tmp
 results/fine-tune-v2/
+
+# Local SQLite runtime database
+data/*.db
+data/*.db-wal
+data/*.db-shm

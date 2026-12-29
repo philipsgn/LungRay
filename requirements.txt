@@ -40,6 +40,11 @@ requests>=2.30.0
 httpx>=0.25.0
 langgraph>=0.2.0,<1.0.0
 
+# Persistence, Migrations & PostgreSQL Support
+sqlalchemy>=1.4.0,<3.0.0
+alembic>=1.13.0
+psycopg2-binary>=2.9.0
+
 # Testing, QA & Linting
 pytest>=7.3.0
 pytest-cov>=4.1.0

@@ -206,7 +206,8 @@ export function usePacsController() {
     classIdx: number,
     diseaseName: string,
     grounding: boolean,
-    modelName: string = selectedModel
+    modelName: string = selectedModel,
+    studyIdOverride?: string | null
   ) => {
     if (!availableModels.includes(modelName)) {
       setError("This model is unavailable on the connected server. Choose an available model in Analysis Settings before requesting a new explanation.");
@@ -236,7 +237,8 @@ export function usePacsController() {
         grounding,
         diseaseName,
         modelName,
-        request.signal
+        request.signal,
+        studyIdOverride ?? prediction?.study_id ?? undefined
       );
       if (request.signal.aborted || currentCase !== caseVersion.current || currentExplanation !== explanationVersion.current) return;
       setHeatmapHasAlpha(Boolean(explainResult.heatmap_rgba_base64));
@@ -486,7 +488,15 @@ export function usePacsController() {
       persistHistory(newEntry);
 
       if (predResult.safety?.decision === "ACCEPT" && predResult.safety.is_safe === true) {
-        await fetchExplanation(selectedFile, bestHead, bestClass, bestName, clinicalGrounding);
+        await fetchExplanation(
+          selectedFile,
+          bestHead,
+          bestClass,
+          bestName,
+          clinicalGrounding,
+          selectedModel,
+          predResult.study_id ?? null
+        );
       }
     } catch (err) {
       if (request.signal.aborted || currentCase !== caseVersion.current) return;

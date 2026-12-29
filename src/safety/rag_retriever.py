@@ -20,6 +20,7 @@ import numpy as np
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CORPUS_PATH = PROJECT_ROOT / "configs" / "clinical_rag_corpus.json"
+DEFAULT_KB_DIR = PROJECT_ROOT / "knowledge_base"
 
 FACET_KEYWORDS: dict[str, tuple[str, ...]] = {
     "imaging_hallmarks": (
@@ -172,11 +173,25 @@ class ScoredChunk:
 
 
 class HybridClinicalRetriever:
-    """In-memory Hybrid BM25 + TF-IDF Cosine + RRF retriever over 48 curated chunks."""
+    """In-memory Hybrid BM25 + TF-IDF Cosine + RRF retriever over versioned guideline chunks."""
 
-    def __init__(self, corpus_path: Path | str = DEFAULT_CORPUS_PATH) -> None:
-        self.corpus_path = Path(corpus_path)
-        raw = json.loads(self.corpus_path.read_text(encoding="utf-8"))
+    def __init__(
+        self,
+        corpus_path: Path | str | None = None,
+        kb_dir: Path | str | None = None,
+    ) -> None:
+        resolved_kb_dir = Path(kb_dir) if kb_dir is not None else DEFAULT_KB_DIR
+        if corpus_path is None and (resolved_kb_dir / "manifest.json").is_file():
+            from src.safety.kb_loader import load_knowledge_base_dir
+
+            raw = load_knowledge_base_dir(resolved_kb_dir)
+            self.corpus_path = resolved_kb_dir / "manifest.json"
+            self.kb_source = "markdown_kb"
+        else:
+            self.corpus_path = Path(corpus_path) if corpus_path is not None else DEFAULT_CORPUS_PATH
+            raw = json.loads(self.corpus_path.read_text(encoding="utf-8"))
+            self.kb_source = "json_corpus"
+        self.kb_version: str = str(raw.get("kb_version") or raw.get("schema_version") or "2.1.0")
         self.guidelines: dict[str, str] = dict(raw["guidelines"])
         self.coding_note_default: str = raw["coding_note_default"]
 
@@ -234,7 +249,7 @@ class HybridClinicalRetriever:
             for disease, card in self.knowledge_base.items()
         }
 
-        # Build BM25 & TF-IDF indices
+        # Build BM25 & TF-IDF indices (dense 384D embeddings live in SQL ingestion pipeline)
         self._build_bm25_index()
         self._build_tfidf_index()
         # Facet-routing terms are not sufficient evidence of a thoracic topic.

@@ -5,6 +5,15 @@ export interface HealthResponse {
   ood_failsafe_enabled?: boolean;
 }
 
+export type OperatingMode = "triage" | "confirm";
+export type OperatingTier = "NORMAL" | "TRIAGE" | "CONFIRM";
+
+export interface OperatingThresholdPair {
+  triage: number | null;
+  confirm: number | null;
+  provenance?: string;
+}
+
 export interface ModelInfo {
   id: string;
   name: string;
@@ -13,6 +22,7 @@ export interface ModelInfo {
   description?: string;
   best_for?: string;
   checkpoint: string;
+  operating_thresholds?: Record<string, OperatingThresholdPair>;
 }
 
 export interface SafetyDecision {
@@ -55,6 +65,9 @@ export interface HeadCScreening {
 }
 
 export interface PredictionResponse {
+  study_id?: string | null;
+  calibration_version?: string | null;
+  operating_thresholds?: Record<string, OperatingThresholdPair>;
   inference_source?: "backend" | "unavailable";
   head_a_prediction: Record<string, number>;
   head_a_thresholds?: Record<string, number>;
@@ -138,6 +151,7 @@ export interface RagQueryRequest {
   anatomical_locations: string[];
   is_safe: boolean;
   in_lung_ratio?: number | null;
+  study_id?: string | null;
 }
 export interface RagEvidenceChunk {
   chunk_id: string;
@@ -164,4 +178,79 @@ export interface RagQueryResponse {
   faithfulness_verified?: boolean;
   hallucination_guard_triggered?: boolean;
   latency_ms?: number | null;
+}
+
+export interface StudySummary {
+  id: string;
+  request_id: string;
+  image_sha256: string;
+  filename: string;
+  model_id: string;
+  model_version: string;
+  calibration_version: string;
+  ood_decision: string;
+  is_safe: boolean;
+  inference_ms: number;
+  report_status: string;
+  report_is_blocked: boolean;
+  confirm_count: number;
+  triage_count: number;
+  review_status: string;
+  review_agreement?: string | null;
+  revision_count: number;
+  created_at: string;
+}
+
+export interface StudyListResponse {
+  total: number;
+  limit: number;
+  offset: number;
+  items: StudySummary[];
+}
+
+export interface ClinicianReviewRequest {
+  status: "DRAFT" | "SIGNED" | "OVERRIDDEN";
+  agreement: "AGREE" | "PARTIAL" | "DISAGREE" | "FALSE_POSITIVE";
+  impression?: string;
+  overrides?: Record<string, unknown>;
+}
+
+export interface ClinicianReviewResponse {
+  id: string;
+  study_id: string;
+  revision_no: number;
+  reviewer_id: string;
+  reviewer_role: string;
+  status: string;
+  agreement: string;
+  impression: string;
+  overrides: Record<string, unknown>;
+  hash_version?: string;
+  prev_hash: string;
+  record_hash: string;
+  created_at: string;
+}
+
+export interface ReviewSubmitResult {
+  ok: boolean;
+  data?: ClinicianReviewResponse;
+  status?: number;
+  error?: string;
+  networkError?: boolean;
+}
+
+export interface MetricsSummary {
+  total_studies: number;
+  safe_studies: number;
+  ood_rejected_studies: number;
+  ood_rejection_rate: number;
+  p50_inference_ms: number;
+  p95_inference_ms: number;
+  total_reviews: number;
+  reviewed_studies: number;
+  clinician_agreement_rate: number | null;
+  tier_counts: Record<string, number>;
+  rag_queries_total: number;
+  rag_blocked_ood_total: number;
+  rag_hallucination_guard_total: number;
 }
