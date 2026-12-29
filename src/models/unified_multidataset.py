@@ -689,3 +689,147 @@ def compute_alert_burden(
         "negative_image_alert_rate": round(float(neg_alert / n_neg), 6) if n_neg > 0 else None,
         "per_class": per_class,
     }
+
+
+class SpatialLesionHead(nn.Module):
+    """Lightweight multi-scale 32x32 spatial lesion decoder for box-guided localization."""
+
+    def __init__(self, c32: int = 384, c16: int = 768, num_classes: int = len(UNIFIED_15_CLASSES)) -> None:
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Conv2d(int(c32) + int(c16), 128, kernel_size=1, bias=False),
+            nn.GroupNorm(8, 128),
+            nn.GELU(),
+            nn.Conv2d(128, 128, kernel_size=3, padding=1, bias=False),
+            nn.GroupNorm(8, 128),
+            nn.GELU(),
+            nn.Conv2d(128, int(num_classes), kernel_size=1),
+        )
+
+    def forward(self, f32: torch.Tensor, f16: torch.Tensor) -> torch.Tensor:
+        up16 = nn.functional.interpolate(f16, size=f32.shape[-2:], mode="bilinear", align_corners=False)
+        return self.net(torch.cat([f32, up16], dim=1))
+
+
+class UnifiedLocalizationNet(nn.Module):
+    """ConvNeXt-Tiny classifier paired with a 32x32 semi-supervised SpatialLesionHead."""
+
+    def __init__(
+        self,
+        num_classes: int = len(UNIFIED_15_CLASSES),
+        pretrained: bool = False,
+        dropout: float = 0.2,
+    ) -> None:
+        super().__init__()
+        self.num_classes = int(num_classes)
+        self.classifier = UnifiedChestXrayNet(
+            backbone="convnext_tiny",
+            num_classes=self.num_classes,
+            pretrained=pretrained,
+            dropout=dropout,
+            linear_probe=False,
+        )
+        fi = getattr(self.classifier.encoder, "feature_info", None)
+        if hasattr(fi, "channels"):
+            c32 = int(fi.channels()[2])
+        elif isinstance(fi, list) and len(fi) > 2 and isinstance(fi[2], dict) and "num_chs" in fi[2]:
+            c32 = int(fi[2]["num_chs"])
+        else:
+            c32 = 384
+        c16 = int(self.classifier.encoder.num_features)
+        self.spatial_head = SpatialLesionHead(c32=c32, c16=c16, num_classes=self.num_classes)
+
+    def load_classifier_state_dict(self, state_dict: dict[str, Any], strict: bool = True) -> Any:
+        return self.classifier.load_state_dict(state_dict, strict=strict)
+
+    def forward_multiscale(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        enc = self.classifier.encoder
+        h = enc.stem(x)
+        h = enc.stages[0](h)
+        h = enc.stages[1](h)
+        f32 = enc.stages[2](h)
+        f16 = enc.stages[3](f32)
+        if hasattr(enc, "norm_pre") and enc.norm_pre is not None:
+            f16 = enc.norm_pre(f16)
+        return f32, f16
+
+    def forward(self, x: torch.Tensor, return_spatial: bool = False) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+        f32, f16 = self.forward_multiscale(x)
+        pooled = self.classifier.pool(f16).flatten(1)
+        normed = self.classifier.norm(pooled)
+        cls_logits = self.classifier.head(self.classifier.drop(normed))
+        if not return_spatial:
+            return cls_logits
+        return cls_logits, self.spatial_head(f32, f16)
+
+
+def rasterize_boxes_to_grid(
+    norm_boxes: list[tuple[float, float, float, float, int]],
+    num_classes: int = len(UNIFIED_15_CLASSES),
+    grid_size: int = 32,
+) -> np.ndarray:
+    """Rasterize normalized [0, 1] (x1, y1, x2, y2, cls_idx) boxes onto a binary [C, G, G] mask."""
+    mask = np.zeros((int(num_classes), int(grid_size), int(grid_size)), dtype=np.float32)
+    g = int(grid_size)
+    for x1, y1, x2, y2, cls_idx in norm_boxes:
+        if not np.isfinite((x1, y1, x2, y2, cls_idx)).all():
+            continue
+        c = int(cls_idx)
+        if not (0 <= c < num_classes):
+            continue
+        bx1, bx2 = float(np.clip(x1, 0.0, 1.0)), float(np.clip(x2, 0.0, 1.0))
+        by1, by2 = float(np.clip(y1, 0.0, 1.0)), float(np.clip(y2, 0.0, 1.0))
+        if bx2 <= bx1 or by2 <= by1:
+            continue
+        ix1 = int(np.clip(np.floor(bx1 * g), 0, g - 1))
+        ix2 = int(np.clip(np.ceil(bx2 * g), ix1 + 1, g))
+        iy1 = int(np.clip(np.floor(by1 * g), 0, g - 1))
+        iy2 = int(np.clip(np.ceil(by2 * g), iy1 + 1, g))
+        mask[c, iy1:iy2, ix1:ix2] = 1.0
+    return mask
+
+
+class MaskedBoxDiceFocalLoss(nn.Module):
+    """Box-guided spatial Focal BCE + positive-class Soft Dice loss masked per image/class."""
+
+    def __init__(self, gamma: float = 2.0, dice_weight: float = 0.5, eps: float = 1e-6) -> None:
+        super().__init__()
+        self.gamma = float(gamma)
+        self.dice_weight = float(dice_weight)
+        self.eps = float(eps)
+
+    def forward(
+        self,
+        spatial_logits: torch.Tensor,
+        box_targets: torch.Tensor,
+        box_mask: torch.Tensor,
+    ) -> torch.Tensor:
+        if spatial_logits.shape != box_targets.shape:
+            raise ValueError(f"Shape mismatch: logits={tuple(spatial_logits.shape)}, targets={tuple(box_targets.shape)}")
+        if box_mask.ndim != 2 or box_mask.shape != spatial_logits.shape[:2]:
+            raise ValueError(f"box_mask must have shape {tuple(spatial_logits.shape[:2])}, got {tuple(box_mask.shape)}")
+
+        logits = spatial_logits.float()
+        targets = box_targets.float()
+        m = (box_mask > 0).float()
+        if float(m.sum().item()) == 0.0:
+            return logits.sum() * 0.0
+
+        # Spatial Focal BCE across all observed (image, class) entries (box-positive & box-negative)
+        bce = nn.functional.binary_cross_entropy_with_logits(logits, targets, reduction="none")
+        probs = torch.sigmoid(logits)
+        pt = probs * targets + (1.0 - probs) * (1.0 - targets)
+        focal = ((1.0 - pt).clamp(min=0.0) ** self.gamma) * bce
+        m_spatial = m[:, :, None, None]
+        spatial_denom = (m_spatial.sum() * logits.shape[-2] * logits.shape[-1]).clamp(min=1.0)
+        focal_loss = (focal * m_spatial).sum() / spatial_denom
+
+        # Soft Dice strictly over observed positive-box entries
+        has_box = (targets.sum(dim=(2, 3)) > 0).float() * m
+        if float(has_box.sum().item()) == 0.0:
+            return focal_loss
+        inter = (probs * targets).sum(dim=(2, 3))
+        union = probs.sum(dim=(2, 3)) + targets.sum(dim=(2, 3))
+        dice_per = 1.0 - (2.0 * inter + self.eps) / (union + self.eps)
+        dice_loss = (dice_per * has_box).sum() / has_box.sum().clamp(min=1.0)
+        return focal_loss + self.dice_weight * dice_loss

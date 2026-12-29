@@ -553,3 +553,95 @@ def test_calibration_rejects_invalid_observations_and_optimizer_failure(monkeypa
     monkeypatch.setattr("scipy.optimize.minimize", lambda *a, **kw: SimpleNamespace(success=False, message="failed"))
     with pytest.raises(RuntimeError, match="Platt fit failed for x"):
         fit_per_class_platt_calibration(y, y, mask, class_names=("x",))
+
+
+def test_unified_localization_net_parity_and_spatial_shape():
+    from src.models.unified_multidataset import UnifiedLocalizationNet
+
+    torch.manual_seed(0)
+    ref = UnifiedChestXrayNet(backbone="convnext_tiny", pretrained=False).eval()
+    loc = UnifiedLocalizationNet(pretrained=False).eval()
+    loc.load_classifier_state_dict(ref.state_dict(), strict=True)
+    x = torch.randn(1, 3, 512, 512)
+    with torch.no_grad():
+        _, f16 = loc.forward_multiscale(x)
+        assert torch.allclose(f16, ref.forward_features(x), atol=1e-5, rtol=0)
+        ref_out = ref(x)
+        cls_only = loc(x, return_spatial=False)
+        cls_out, sp_out = loc(x, return_spatial=True)
+    assert torch.allclose(ref_out, cls_only, atol=1e-5, rtol=0)
+    assert torch.allclose(ref_out, cls_out, atol=1e-5, rtol=0)
+    assert sp_out.shape == (1, 15, 32, 32)
+    assert sum(p.numel() for p in loc.spatial_head.parameters()) == 297359
+    assert torch.isfinite(sp_out).all()
+
+
+def test_rasterize_boxes_and_masked_box_dice_focal_loss():
+    from src.models.unified_multidataset import MaskedBoxDiceFocalLoss, rasterize_boxes_to_grid
+
+    grid = rasterize_boxes_to_grid([(0.25, 0.25, 0.50, 0.50, 1), (0.0, 0.0, 0.001, 0.001, 5)], num_classes=15, grid_size=32)
+    assert grid.shape == (15, 32, 32)
+    assert float(grid[1, 8:16, 8:16].sum()) == 64.0
+    assert float(grid[5].sum()) >= 1.0  # tiny valid box lights >= 1 cell
+    assert float(grid[0].sum()) == 0.0
+    clipped = rasterize_boxes_to_grid([(-1, 0.999, 2, 2, 0), (np.nan, 0, 1, 1, 1), (1, 1, 2, 2, 2)])
+    assert clipped.sum() == clipped[0, -1].sum() == 32
+
+    loss_fn = MaskedBoxDiceFocalLoss(gamma=2.0, dice_weight=0.5)
+    # All box_mask = 0 (NIH / CheXpert) -> exact zero loss and zero gradient
+    sp_logits = torch.randn(2, 15, 32, 32, requires_grad=True)
+    targets = torch.zeros(2, 15, 32, 32)
+    zero_mask = torch.zeros(2, 15)
+    zero_loss = loss_fn(sp_logits, targets, zero_mask)
+    assert float(zero_loss.item()) == 0.0
+    zero_loss.backward()
+    assert sp_logits.grad is not None and float(sp_logits.grad.abs().sum().item()) == 0.0
+
+    # Mixed mask: only class 1 on sample 0 observed
+    sp_logits2 = torch.randn(2, 15, 32, 32, requires_grad=True)
+    targets2 = torch.zeros(2, 15, 32, 32)
+    targets2[0, 1, 8:16, 8:16] = 1.0
+    mask2 = torch.zeros(2, 15)
+    mask2[0, 1] = 1.0
+    loss2 = loss_fn(sp_logits2, targets2, mask2)
+    assert torch.isfinite(loss2) and float(loss2.item()) > 0.0
+    loss2.backward()
+    assert float(sp_logits2.grad[0, 1].abs().sum().item()) > 0.0
+    assert float(sp_logits2.grad[1].abs().sum().item()) == 0.0
+    assert float(sp_logits2.grad[0, 0].abs().sum().item()) == 0.0
+
+
+def test_negative_box_focal_only_fp16():
+    from src.models.unified_multidataset import MaskedBoxDiceFocalLoss
+
+    logits = torch.tensor([[[[100.0, -100.0]]]], dtype=torch.float16, requires_grad=True)
+    loss = MaskedBoxDiceFocalLoss()(logits, torch.zeros_like(logits), torch.ones(1, 1))
+    assert loss.dtype == torch.float32 and loss.item() == 50.0
+    loss.backward()
+    assert torch.isfinite(logits.grad).all() and logits.grad[0, 0, 0, 0] > 0
+
+
+def test_nb16_box_guided_contracts_and_zero_leakage():
+    nb_path = Path("kaggle/16_phase_b4_box_guided_localization.ipynb")
+    data = json.loads(nb_path.read_text(encoding="utf-8"))
+    assert data["nbformat"] == 4
+    code_cells = [c for c in data["cells"] if c["cell_type"] == "code"]
+    assert len(code_cells) == 6
+    assert all(not c.get("outputs") for c in code_cells)
+    source = "\n".join("".join(c["source"]) for c in code_cells)
+    for token in (
+        "7818e8f302d8d19e762cbd49bf2bebcdb0585f414cf056555c3d1bf041e8a765",
+        "UnifiedLocalizationNet",
+        "MaskedBoxDiceFocalLoss",
+        "rasterize_boxes_to_grid",
+        "phase_b4_loc_pairs_250.json",
+        "phase_b4_spatial_maps_250.npz",
+        "atomic_save_checkpoint",
+        "DEADLINE_TS",
+        "TRAIN_DEADLINE_TS",
+    ):
+        assert token in source, f"Missing token {token}"
+    assert "REPO_HINT" not in source
+    assert "norm_boxes[0]" not in source
+    for idx, cell in enumerate(code_cells):
+        ast.parse("".join(cell["source"]), filename=f"nb16-cell-{idx}")
