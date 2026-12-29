@@ -789,14 +789,168 @@ def rasterize_boxes_to_grid(
     return mask
 
 
+class MultiscaleFPNSpatialHead(nn.Module):
+    """Top-down 64x64 multiscale FPN lesion decoder (128+64+32+16 -> 64x64).
+
+    Provides 4x the spatial cell density of the 32x32 NB16 head (8px/cell vs 16px/cell
+    at 512x512 input) to sharpen localization of small nodules and thin pleural plaques
+    while retaining global thoracic context from stage 3.
+    """
+
+    def __init__(
+        self,
+        c128: int = 96,
+        c64: int = 192,
+        c32: int = 384,
+        c16: int = 768,
+        num_classes: int = len(UNIFIED_15_CLASSES),
+        fpn_dim: int = 128,
+    ) -> None:
+        super().__init__()
+        d = int(fpn_dim)
+        self.lat16 = nn.Conv2d(int(c16), d, kernel_size=1, bias=False)
+        self.lat32 = nn.Conv2d(int(c32), d, kernel_size=1, bias=False)
+        self.lat64 = nn.Conv2d(int(c64), d, kernel_size=1, bias=False)
+        self.lat128 = nn.Sequential(
+            nn.Conv2d(int(c128), d, kernel_size=3, stride=2, padding=1, bias=False),
+            nn.GroupNorm(8, d),
+            nn.GELU(),
+        )
+        self.fuse32 = nn.Sequential(
+            nn.Conv2d(d, d, kernel_size=3, padding=1, bias=False),
+            nn.GroupNorm(8, d),
+            nn.GELU(),
+        )
+        self.fuse64 = nn.Sequential(
+            nn.Conv2d(d * 2, d, kernel_size=1, bias=False),
+            nn.GroupNorm(8, d),
+            nn.GELU(),
+            # Depthwise-separable spatial refinement block for sharp small-lesion boundaries
+            nn.Conv2d(d, d, kernel_size=3, padding=1, groups=d, bias=False),
+            nn.Conv2d(d, d, kernel_size=1, bias=False),
+            nn.GroupNorm(8, d),
+            nn.GELU(),
+        )
+        self.out_conv = nn.Conv2d(d, int(num_classes), kernel_size=1)
+
+    def forward(
+        self,
+        f128: torch.Tensor,
+        f64: torch.Tensor,
+        f32: torch.Tensor,
+        f16: torch.Tensor,
+    ) -> torch.Tensor:
+        p16_up = nn.functional.interpolate(
+            self.lat16(f16), size=f32.shape[-2:], mode="bilinear", align_corners=False
+        )
+        p32 = self.fuse32(self.lat32(f32) + p16_up)
+        p32_up = nn.functional.interpolate(
+            p32, size=f64.shape[-2:], mode="bilinear", align_corners=False
+        )
+        p64_base = self.lat64(f64) + p32_up
+        p128_down = self.lat128(f128)
+        if p128_down.shape[-2:] != f64.shape[-2:]:
+            p128_down = nn.functional.interpolate(
+                p128_down, size=f64.shape[-2:], mode="bilinear", align_corners=False
+            )
+        fused = self.fuse64(torch.cat([p64_base, p128_down], dim=1))
+        return self.out_conv(fused)
+
+
+class UnifiedFPNLocalizationNet(nn.Module):
+    """ConvNeXt-Tiny classifier paired with a 64x64 MultiscaleFPNSpatialHead."""
+
+    def __init__(
+        self,
+        num_classes: int = len(UNIFIED_15_CLASSES),
+        pretrained: bool = False,
+        dropout: float = 0.2,
+        fpn_dim: int = 128,
+    ) -> None:
+        super().__init__()
+        self.num_classes = int(num_classes)
+        self.classifier = UnifiedChestXrayNet(
+            backbone="convnext_tiny",
+            num_classes=self.num_classes,
+            pretrained=pretrained,
+            dropout=dropout,
+            linear_probe=False,
+        )
+        fi = getattr(self.classifier.encoder, "feature_info", None)
+
+        def _stage_ch(idx: int, fallback: int) -> int:
+            if hasattr(fi, "channels"):
+                return int(fi.channels()[idx])
+            if isinstance(fi, list) and len(fi) > idx and isinstance(fi[idx], dict) and "num_chs" in fi[idx]:
+                return int(fi[idx]["num_chs"])
+            return fallback
+
+        c128 = _stage_ch(0, 96)
+        c64 = _stage_ch(1, 192)
+        c32 = _stage_ch(2, 384)
+        c16 = int(self.classifier.encoder.num_features)
+        self.spatial_head = MultiscaleFPNSpatialHead(
+            c128=c128, c64=c64, c32=c32, c16=c16, num_classes=self.num_classes, fpn_dim=fpn_dim
+        )
+
+    def load_classifier_from_state_dict(self, state_dict: dict[str, Any]) -> None:
+        """Warm-start classifier strictly from either UnifiedChestXrayNet or NB16 UnifiedLocalizationNet."""
+        if any(k.startswith("classifier.") for k in state_dict):
+            cls_state = {
+                k[len("classifier.") :]: v
+                for k, v in state_dict.items()
+                if k.startswith("classifier.")
+            }
+        else:
+            cls_state = dict(state_dict)
+        self.classifier.load_state_dict(cls_state, strict=True)
+
+    def forward_pyramid(
+        self, x: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        enc = self.classifier.encoder
+        h = enc.stem(x)
+        f128 = enc.stages[0](h)
+        f64 = enc.stages[1](f128)
+        f32 = enc.stages[2](f64)
+        f16 = enc.stages[3](f32)
+        if hasattr(enc, "norm_pre") and enc.norm_pre is not None:
+            f16 = enc.norm_pre(f16)
+        return f128, f64, f32, f16
+
+    def forward(
+        self, x: torch.Tensor, return_spatial: bool = False
+    ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+        f128, f64, f32, f16 = self.forward_pyramid(x)
+        pooled = self.classifier.pool(f16).flatten(1)
+        normed = self.classifier.norm(pooled)
+        cls_logits = self.classifier.head(self.classifier.drop(normed))
+        if not return_spatial:
+            return cls_logits
+        return cls_logits, self.spatial_head(f128, f64, f32, f16)
+
+
 class MaskedBoxDiceFocalLoss(nn.Module):
     """Box-guided spatial Focal BCE + positive-class Soft Dice loss masked per image/class."""
 
-    def __init__(self, gamma: float = 2.0, dice_weight: float = 0.5, eps: float = 1e-6) -> None:
+    def __init__(
+        self,
+        gamma: float = 2.0,
+        dice_weight: float = 0.5,
+        eps: float = 1e-6,
+        class_weights: list[float] | tuple[float, ...] | torch.Tensor | None = None,
+    ) -> None:
         super().__init__()
         self.gamma = float(gamma)
         self.dice_weight = float(dice_weight)
         self.eps = float(eps)
+        if class_weights is not None:
+            cw = torch.as_tensor(class_weights, dtype=torch.float32)
+            if cw.ndim != 1 or not torch.isfinite(cw).all() or (cw <= 0).any():
+                raise ValueError("class_weights must be a finite positive 1D tensor/sequence.")
+            self.register_buffer("class_weights", cw)
+        else:
+            self.register_buffer("class_weights", None)
 
     def forward(
         self,
@@ -812,6 +966,13 @@ class MaskedBoxDiceFocalLoss(nn.Module):
         logits = spatial_logits.float()
         targets = box_targets.float()
         m = (box_mask > 0).float()
+        if self.class_weights is not None:
+            if self.class_weights.numel() != logits.shape[1]:
+                raise ValueError(
+                    f"class_weights length {self.class_weights.numel()} != num_classes {logits.shape[1]}"
+                )
+            cw = self.class_weights.to(device=logits.device, dtype=torch.float32)[None, :]
+            m = m * cw
         if float(m.sum().item()) == 0.0:
             return logits.sum() * 0.0
 

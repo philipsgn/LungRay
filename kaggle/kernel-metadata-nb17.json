@@ -1,0 +1,24 @@
+{
+  "id": "phanphat/lungray-phase-b5-fpn64-localization",
+  "title": "LungRay Phase B5 FPN-64 Localization",
+  "code_file": "17_phase_b5_fpn64_localization.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "keywords": [
+    "gpu"
+  ],
+  "dataset_sources": [
+    "ashery/chexpert",
+    "phanphat/lungray-nih-512",
+    "awsaf49/vinbigdata-512-image-dataset"
+  ],
+  "kernel_sources": [
+    "phanphat/lungray-phase-b4-box-guided-localization"
+  ],
+  "competition_sources": [],
+  "model_sources": []
+}

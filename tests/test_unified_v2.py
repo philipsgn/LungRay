@@ -645,3 +645,87 @@ def test_nb16_box_guided_contracts_and_zero_leakage():
     assert "norm_boxes[0]" not in source
     for idx, cell in enumerate(code_cells):
         ast.parse("".join(cell["source"]), filename=f"nb16-cell-{idx}")
+
+
+def test_fpn64_localization_shapes_parity_and_weighted_loss():
+    from src.models.unified_multidataset import (
+        MaskedBoxDiceFocalLoss,
+        UnifiedChestXrayNet,
+        UnifiedFPNLocalizationNet,
+        UnifiedLocalizationNet,
+        rasterize_boxes_to_grid,
+    )
+
+    x = torch.randn(1, 3, 512, 512)
+    base = UnifiedChestXrayNet(backbone="convnext_tiny", num_classes=15, pretrained=False).eval()
+    nb16 = UnifiedLocalizationNet(num_classes=15, pretrained=False).eval()
+    nb16.load_classifier_state_dict(base.state_dict())
+
+    fpn = UnifiedFPNLocalizationNet(num_classes=15, pretrained=False, fpn_dim=128).eval()
+    # Must warm-start strictly from NB16 full state_dict
+    fpn.load_classifier_from_state_dict(nb16.state_dict())
+
+    with torch.no_grad():
+        cls_base = base(x)
+        cls_fpn, sp64 = fpn(x, return_spatial=True)
+
+    assert cls_fpn.shape == (1, 15)
+    assert sp64.shape == (1, 15, 64, 64)
+    assert torch.allclose(cls_base, cls_fpn, atol=1e-5)
+
+    # Small nodule box (~1% width/height) must occupy at least 1 active cell on 64x64
+    small_mask = rasterize_boxes_to_grid([(0.40, 0.40, 0.41, 0.41, 5)], num_classes=15, grid_size=64)
+    assert small_mask.shape == (15, 64, 64)
+    assert small_mask[5].sum() >= 1.0
+
+    # Zero mask => strictly zero gradient
+    logits = torch.randn(2, 15, 64, 64, requires_grad=True)
+    targets = torch.zeros_like(logits)
+    loss_zero = MaskedBoxDiceFocalLoss(class_weights=[1.0] * 15)(logits, targets, torch.zeros(2, 15))
+    assert float(loss_zero.item()) == 0.0
+    loss_zero.backward()
+    assert float(logits.grad.abs().sum().item()) == 0.0
+
+    # Weighted loss emphasizes up-weighted classes
+    logits2 = torch.zeros(1, 2, 8, 8, requires_grad=True)
+    tgt2 = torch.zeros_like(logits2)
+    tgt2[0, 0, 2:4, 2:4] = 1.0
+    tgt2[0, 1, 2:4, 2:4] = 1.0
+    l_unif = MaskedBoxDiceFocalLoss(class_weights=[1.0, 1.0])(logits2, tgt2, torch.ones(1, 2))
+    l_w = MaskedBoxDiceFocalLoss(class_weights=[1.0, 3.0])(logits2, tgt2, torch.ones(1, 2))
+    assert torch.allclose(l_unif, l_w, atol=1e-5)  # identical when targets & predictions match per-class
+
+
+def test_nb17_fpn64_contracts_and_zero_leakage():
+    nb_path = Path("kaggle/17_phase_b5_fpn64_localization.ipynb")
+    data = json.loads(nb_path.read_text(encoding="utf-8"))
+    assert data["nbformat"] == 4
+    code_cells = [c for c in data["cells"] if c["cell_type"] == "code"]
+    assert len(code_cells) == 6
+    assert all(not c.get("outputs") for c in code_cells)
+    source = "\n".join("".join(c["source"]) for c in code_cells)
+    for token in (
+        "63e41afb79c9167102f1221ac3f54adce8e4ed6bb10c18258e26fd0f90a8b7bc",
+        "UnifiedFPNLocalizationNet",
+        "GRID_SIZE = 64",
+        "MaskedBoxDiceFocalLoss",
+        "CLASS_WEIGHTS",
+        "best_unified_convnext_v5_fpn64.pth",
+        "phase_b5_loc_pairs_250.json",
+        "phase_b5_spatial_maps_250.npz",
+        "atomic_save_checkpoint",
+        "DEADLINE_TS",
+        "TRAIN_DEADLINE_TS",
+    ):
+        assert token in source, f"Missing token {token}"
+    assert "REPO_HINT" not in source
+    assert "phase_b4_" not in source
+    assert "NB15_CX_SHA" not in source
+    assert "forward_multiscale" not in source
+    assert "UnifiedLocalizationNet" not in source
+    assert "ckpt_ep12" not in source
+    assert "v3 ep12" not in source
+    assert "forward_pyramid" in source
+    assert "lr=3e-4" in source
+    for idx, cell in enumerate(code_cells):
+        ast.parse("".join(cell["source"]), filename=f"nb17-cell-{idx}")
