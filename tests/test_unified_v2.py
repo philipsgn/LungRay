@@ -439,6 +439,7 @@ def test_nb15_phase_a4_b1_contracts_and_zero_leakage():
     ):
         assert token in source, f"Missing token {token}"
     assert "norm_boxes[0]" not in source
+    assert "REPO_HINT" not in source
     tree = ast.parse(source, filename="nb15")
     for idx, cell in enumerate(code_cells):
         ast.parse("".join(cell["source"]), filename=f"nb15-cell-{idx}")
@@ -476,6 +477,9 @@ def test_nb15_discovery_and_sampling(nb15, tmp_path):
     for sub in ("images", "train", "valid", "test", "patient1", "study1", "images_001", "a/b/c"):
         (root / sub).mkdir()
         (root / sub / "unexpected.csv").touch()
+    stale_repo = tmp_path / "notebooks/phanphat/lungray-step-2-unified-v2-training/LungRay/src/models"
+    stale_repo.mkdir(parents=True)
+    (stale_repo / "unified_multidataset.py").touch()
     assert nb15["discover_artifacts"]([tmp_path]) == sorted(wanted)
     epoch = nb15["sample_rebalanced_epoch"]([0], [1], [2])
     assert np.bincount(epoch).tolist() == [9000, 7000, 4000]
