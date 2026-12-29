@@ -103,3 +103,7 @@ results/fine-tune-v2/
 data/*.db
 data/*.db-wal
 data/*.db-shm
+
+# Track versioned clinical RAG guidelines
+!/knowledge_base/**/*.md
+!/knowledge_base/*.md
