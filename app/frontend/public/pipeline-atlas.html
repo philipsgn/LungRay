@@ -6,7 +6,7 @@
 <link rel="icon" href="data:,">
 <title>LungRay · Biomedical Architecture &amp; Thoracic WSOL Atlas</title>
 <script>try{var t=localStorage.getItem("lungray-atlas-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;}catch(e){}</script>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400;1,9..144,700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&display=swap">
 <style>
 :root {
   --bg: #F7F9FC;
@@ -42,9 +42,9 @@
   --plate-frame-bg: #0A1219;
   --plate-frame-border: rgba(15, 23, 42, 0.18);
   --plate-frame-shadow: 0 22px 46px -22px rgba(15, 23, 42, 0.32);
-  --sans: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --serif: "Fraunces", "Times New Roman", serif;
-  --mono: "IBM Plex Mono", ui-monospace, monospace;
+  --sans: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --serif: "Newsreader", "Times New Roman", serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
   color-scheme: light;
 }
 [data-theme="dark"] {
@@ -188,6 +188,34 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; line-height: 1.25; }
 .cta-pacs:hover {
   background: var(--accent); color: var(--accent-on);
   transform: translateY(-1px); box-shadow: var(--shadow-sm);
+}
+.site-nav {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 3px; border: 1px solid var(--line-strong); border-radius: 10px;
+  background: var(--surface-subtle);
+}
+.site-nav a {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 30px; padding: 0 11px; border-radius: 7px;
+  font: 500 12px/1 var(--sans); color: var(--muted); white-space: nowrap;
+  transition: background-color .18s, color .18s;
+}
+.site-nav a:hover { color: var(--ink); }
+.site-nav a[aria-current="page"] {
+  background: var(--accent); color: var(--accent-on); font-weight: 600;
+}
+.atlas-lang-pill {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 3px; border: 1px solid var(--line-strong); border-radius: 999px;
+  background: var(--surface);
+}
+.atlas-lang-pill button {
+  min-height: 28px; min-width: 34px; padding: 0 8px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--muted); font: 600 11px/1 var(--mono);
+  cursor: pointer; transition: background-color .18s, color .18s;
+}
+.atlas-lang-pill button[aria-pressed="true"] {
+  background: var(--accent); color: var(--accent-on);
 }
 
 /* Cinematic Chapter Container */
@@ -739,25 +767,34 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
       <img class="brand-mark" src="/brand-icon.png" alt="LungRay" width="32" height="32">
       <div>
         <div class="brand-title"><span class="w1">Lung</span><span class="w2">Ray</span></div>
-        <div class="brand-sub">Biomedical CXR Monograph</div>
+        <div class="brand-sub" data-vi="CẨM NANG KIẾN TRÚC &amp; BỆNH LÝ" data-en="ARCHITECTURE &amp; PATHOLOGY ATLAS">Biomedical CXR Atlas</div>
       </div>
     </div>
 
+    <nav class="site-nav" aria-label="Primary navigation">
+      <a href="/">Demo</a>
+      <a href="/pipeline-atlas.html" aria-current="page">Atlas</a>
+      <a href="/report">Report</a>
+    </nav>
+
     <nav class="tabbar" role="tablist" aria-label="Atlas Chapters">
-      <button type="button" class="tabbtn" role="tab" data-tab="arch" aria-selected="true"><span class="ch">01</span>Architecture</button>
-      <button type="button" class="tabbtn" role="tab" data-tab="wsol" aria-selected="false"><span class="ch">02</span>3D Thoracic Stage</button>
-      <button type="button" class="tabbtn" role="tab" data-tab="atlas" aria-selected="false"><span class="ch">03</span>Pathology Monograph</button>
-      <button type="button" class="tabbtn" role="tab" data-tab="metrics" aria-selected="false"><span class="ch">04</span>Benchmark</button>
-      <button type="button" class="tabbtn" role="tab" data-tab="safety" aria-selected="false"><span class="ch">05</span>Clinical Safety</button>
+      <button type="button" class="tabbtn" role="tab" data-tab="arch" aria-selected="true"><span class="ch">01</span><span data-vi="Kiến trúc" data-en="Architecture">Architecture</span></button>
+      <button type="button" class="tabbtn" role="tab" data-tab="wsol" aria-selected="false"><span class="ch">02</span><span data-vi="Mô hình 3D" data-en="3D Thoracic Stage">3D Thoracic Stage</span></button>
+      <button type="button" class="tabbtn" role="tab" data-tab="atlas" aria-selected="false"><span class="ch">03</span><span data-vi="Bệnh lý" data-en="Pathology Guide">Pathology Guide</span></button>
+      <button type="button" class="tabbtn" role="tab" data-tab="metrics" aria-selected="false"><span class="ch">04</span><span data-vi="Đối chiếu" data-en="Benchmark">Benchmark</span></button>
+      <button type="button" class="tabbtn" role="tab" data-tab="safety" aria-selected="false"><span class="ch">05</span><span data-vi="An toàn" data-en="Clinical Safety">Clinical Safety</span></button>
     </nav>
 
     <div class="topbar-actions">
+      <div class="atlas-lang-pill" id="atlas-lang-toggle" role="group" aria-label="Interface language">
+        <button type="button" data-atlas-lang="vi" aria-pressed="true">VN</button>
+        <button type="button" data-atlas-lang="en" aria-pressed="false">EN</button>
+      </div>
       <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Switch color theme" aria-pressed="false">
         <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         <span id="theme-toggle-txt">Dark</span>
       </button>
-      <a href="/" class="cta-pacs">Live PACS Viewer ↗</a>
     </div>
   </div>
 </header>
@@ -768,9 +805,9 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
   <section id="screen-arch" class="screen active" role="tabpanel">
     <div class="chapter-head">
       <div>
-        <div class="chapter-kicker">Chapter 01 · Neural Architecture Monograph</div>
-        <h2>Shared-Encoder Multi-Task Topology</h2>
-        <p class="chapter-lead">Explore layer-wise tensor resolutions, normalization boundaries, and Grad-CAM++ gradient tap points across the deployed Production winner (ConvNeXt-Tiny 512), Standard CADx baseline (DenseNet-121), and Anatomical Segmentation Gate (Dense-UNet).</p>
+        <div class="chapter-kicker" data-vi="Chương 01 · Chuyên khảo Kiến trúc Mạng nơ-ron" data-en="Chapter 01 · Neural Architecture Monograph">Chapter 01 · Neural Architecture Monograph</div>
+        <h2 data-vi="Kiến trúc Đa nhiệm Dùng chung Bộ mã hóa" data-en="Shared-Encoder Multi-Task Topology">Shared-Encoder Multi-Task Topology</h2>
+        <p class="chapter-lead" data-vi="Khám phá độ phân giải tensor qua từng tầng, ranh giới chuẩn hóa và điểm trích xuất gradient Grad-CAM++ trên ConvNeXt-Tiny 512, DenseNet-121 và cổng phân đoạn giải phẫu Dense-UNet." data-en="Explore layer-wise tensor resolutions, normalization boundaries, and Grad-CAM++ gradient tap points across ConvNeXt-Tiny 512, DenseNet-121 baseline, and the Anatomical Segmentation Gate (Dense-UNet).">Explore layer-wise tensor resolutions, normalization boundaries, and Grad-CAM++ gradient tap points across ConvNeXt-Tiny 512, DenseNet-121 baseline, and the Anatomical Segmentation Gate (Dense-UNet).</p>
       </div>
       <div class="seg" id="arch-switcher" role="group" aria-label="Select verified architecture">
         <button type="button" data-model="convnext" aria-pressed="true">ConvNeXt-Tiny 512</button>
@@ -789,9 +826,9 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
   <section id="screen-wsol" class="screen" role="tabpanel">
     <div class="chapter-head">
       <div>
-        <div class="chapter-kicker">Chapter 02 · Spatial Weakly-Supervised Localization</div>
-        <h2>Interactive 3D Thoracic Stage &amp; 6-Layer WSOL Stack</h2>
-        <p class="chapter-lead">Synthetic teaching stack illustrating how coarse 16×16 spatial activations propagate through anatomical dilation, bilinear upsampling, adaptive α binarization, and largest-component bounding localization inside a procedural 3D ribcage frame. Production serving fuses Multi-Scale Grad-CAM++ (32×32 weight 0.40 + 16×16 weight 0.60).</p>
+        <div class="chapter-kicker" data-vi="Chương 02 · Định vị Tổn thương Không gian" data-en="Chapter 02 · Spatial Weakly-Supervised Localization">Chapter 02 · Spatial Weakly-Supervised Localization</div>
+        <h2 data-vi="Mô hình Lồng ngực 3D &amp; Chuỗi Định vị 6 Lớp" data-en="Interactive 3D Thoracic Stage &amp; 6-Layer WSOL Stack">Interactive 3D Thoracic Stage &amp; 6-Layer WSOL Stack</h2>
+        <p class="chapter-lead" data-vi="Minh họa cách bản đồ kích hoạt 16×16 lan truyền qua giãn mặt nạ phổi, nội suy song tuyến, ngưỡng thích nghi α và tách vùng tổn thương lớn nhất bên trong khung lồng ngực 3D. Phiên bản đa tỉ lệ kết hợp bản đồ 32×32 (0.40) và 16×16 (0.60)." data-en="Synthetic teaching stack illustrating how coarse 16×16 spatial activations propagate through anatomical dilation, bilinear upsampling, adaptive α binarization, and largest-component bounding localization inside a procedural 3D ribcage frame. Multi-scale fusion combines 32×32 (0.40) and 16×16 (0.60) maps.">Synthetic teaching stack illustrating how coarse 16×16 spatial activations propagate through anatomical dilation, bilinear upsampling, adaptive α binarization, and largest-component bounding localization inside a procedural 3D ribcage frame. Multi-scale fusion combines 32×32 (0.40) and 16×16 (0.60) maps.</p>
       </div>
     </div>
 
@@ -799,16 +836,16 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
       <div class="vcol">
         <div class="stage" id="stage">
           <div class="cam-bar" role="group" aria-label="Camera presets">
-            <button type="button" data-cam="flat">2D Flat</button>
-            <button type="button" data-cam="tilt" class="active">3D Tilt</button>
-            <button type="button" data-cam="side">Side Stack</button>
-            <button type="button" data-cam="reset">Reset</button>
+            <button type="button" data-cam="flat" data-vi="Phẳng 2D" data-en="2D Flat">2D Flat</button>
+            <button type="button" data-cam="tilt" class="active" data-vi="Nghiêng 3D" data-en="3D Tilt">3D Tilt</button>
+            <button type="button" data-cam="side" data-vi="Mặt cắt bên" data-en="Side Stack">Side Stack</button>
+            <button type="button" data-cam="reset" data-vi="Đặt lại" data-en="Reset">Reset</button>
           </div>
           <canvas id="gl" aria-label="3D thoracic stage of the six WSOL pipeline layers."></canvas>
           <div id="labels"></div>
-          <span class="badge">SYNTHETIC DEMO MAP</span>
-          <span class="hint">drag to orbit · presets top-left</span>
-          <div class="nogl" id="nogl">WebGL unavailable here. Switch to Chapter 03 for the 2D Monograph.</div>
+          <span class="badge" data-vi="BẢN ĐỒ MINH HỌA" data-en="SYNTHETIC DEMO MAP">SYNTHETIC DEMO MAP</span>
+          <span class="hint" data-vi="kéo để xoay · chọn góc nhìn phía trên" data-en="drag to orbit · presets top-left">drag to orbit · presets top-left</span>
+          <div class="nogl" id="nogl" data-vi="Trình duyệt không hỗ trợ WebGL. Vui lòng chuyển sang Chương 03." data-en="WebGL unavailable here. Switch to Chapter 03 for the 2D Guide.">WebGL unavailable here. Switch to Chapter 03 for the 2D Guide.</div>
         </div>
         <div class="steps" id="steps" role="group" aria-label="Pipeline step"></div>
         <div class="caption" id="cap" aria-live="polite"><h3></h3><code></code><p></p></div>
@@ -816,31 +853,31 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
 
       <div class="pcol">
         <div class="card">
-          <h3>Selected Pathology <small id="curhead"></small></h3>
+          <h3><span data-vi="Bệnh lý đang chọn" data-en="Selected Pathology">Selected Pathology</span> <small id="curhead"></small></h3>
           <div id="chips"></div>
         </div>
 
         <div class="card">
-          <h3>Localization Controls</h3>
-          <div class="ctl"><label for="s-exp">Z-Spacing</label><input id="s-exp" type="range" min="0" max="1" step="0.01" value="0.55"><output id="o-exp"></output></div>
-          <div class="ctl"><label for="s-alpha">Threshold α</label><input id="s-alpha" type="range" min="0.15" max="0.7" step="0.01" value="0.30"><output id="o-alpha"></output></div>
-          <div class="ctl"><label for="s-heat">Heat opacity</label><input id="s-heat" type="range" min="0.2" max="1" step="0.01" value="0.9"><output id="o-heat"></output></div>
+          <h3 data-vi="Điều khiển định vị" data-en="Localization Controls">Localization Controls</h3>
+          <div class="ctl"><label for="s-exp" data-vi="Khoảng cách tầng Z" data-en="Z-Spacing">Z-Spacing</label><input id="s-exp" type="range" min="0" max="1" step="0.01" value="0.55"><output id="o-exp"></output></div>
+          <div class="ctl"><label for="s-alpha" data-vi="Ngưỡng α" data-en="Threshold α">Threshold α</label><input id="s-alpha" type="range" min="0.15" max="0.7" step="0.01" value="0.30"><output id="o-alpha"></output></div>
+          <div class="ctl"><label for="s-heat" data-vi="Độ đậm bản đồ nhiệt" data-en="Heat opacity">Heat opacity</label><input id="s-heat" type="range" min="0.2" max="1" step="0.01" value="0.9"><output id="o-heat"></output></div>
           <div class="row2">
-            <label><input id="c-ground" type="checkbox" checked> Lung grounding</label>
-            <label><input id="c-shell" type="checkbox" checked> 3D Ribcage</label>
-            <label><input id="c-rot" type="checkbox"> Auto-orbit</label>
-            <label>Compare <select id="s-cmp"><option value="">none</option></select></label>
+            <label><input id="c-ground" type="checkbox" checked> <span data-vi="Khóa trong phổi" data-en="Lung grounding">Lung grounding</span></label>
+            <label><input id="c-shell" type="checkbox" checked> <span data-vi="Lồng ngực 3D" data-en="3D Ribcage">3D Ribcage</span></label>
+            <label><input id="c-rot" type="checkbox"> <span data-vi="Tự xoay" data-en="Auto-orbit">Auto-orbit</span></label>
+            <label><span data-vi="So sánh" data-en="Compare">Compare</span> <select id="s-cmp"><option value="" data-vi="không" data-en="none">none</option></select></label>
           </div>
           <p class="note" id="groundnote"></p>
         </div>
 
         <div class="card">
-          <h3>Pipeline Layers <small>hover to isolate</small></h3>
+          <h3><span data-vi="Các lớp xử lý" data-en="Pipeline Layers">Pipeline Layers</span> <small data-vi="di chuột để tách lớp" data-en="hover to isolate">hover to isolate</small></h3>
           <div class="layers" id="layers"></div>
         </div>
 
         <div class="card">
-          <h3>Synthetic Telemetry <small id="metsrc"></small></h3>
+          <h3><span data-vi="Thông số minh họa" data-en="Synthetic Telemetry">Synthetic Telemetry</span> <small id="metsrc"></small></h3>
           <dl class="m" id="met"></dl>
         </div>
 
@@ -848,11 +885,11 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
 
         <div class="card">
           <details>
-            <summary>Inspect custom radiograph + CAM overlay</summary>
+            <summary data-vi="Thử nghiệm ảnh X-quang + bản đồ CAM tùy chọn" data-en="Inspect custom radiograph + CAM overlay">Inspect custom radiograph + CAM overlay</summary>
             <div class="inner">
-              <label>Radiograph <input id="f-x" type="file" accept="image/*"></label>
-              <label>Heatmap PNG <input id="f-h" type="file" accept="image/*"></label>
-              <button type="button" class="btn" id="b-reset">Restore synthetic study</button>
+              <label><span data-vi="Ảnh X-quang" data-en="Radiograph">Radiograph</span> <input id="f-x" type="file" accept="image/*"></label>
+              <label><span data-vi="Bản đồ nhiệt PNG" data-en="Heatmap PNG">Heatmap PNG</span> <input id="f-h" type="file" accept="image/*"></label>
+              <button type="button" class="btn" id="b-reset" data-vi="Khôi phục ca minh họa" data-en="Restore synthetic study">Restore synthetic study</button>
             </div>
           </details>
         </div>
@@ -865,9 +902,9 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
     <div class="chapter-head">
       <div class="mono-head-bar">
         <div>
-          <div class="chapter-kicker" id="mono-kicker">Chương 03 · Phổ Biến 16 Bệnh Lý Lồng Ngực</div>
-          <h2 id="mono-heading">Cẩm Nang Minh Họa Bệnh Lý Phổi &amp; Trung Thất</h2>
-          <p class="chapter-lead" id="mono-lead">Trực quan hóa giải phẫu lồng ngực kèm tóm tắt 3 ý cốt lõi cho từng bệnh lý trong LungRay. Hình ảnh chỉ phục vụ giáo dục tham khảo, không thay thế chẩn đoán lâm sàng.</p>
+          <div class="chapter-kicker" id="mono-kicker" data-vi="Chương 03 · Phổ Biến 16 Bệnh Lý Lồng Ngực" data-en="Chapter 03 · 16 Thoracic Pathologies Guide">Chương 03 · Phổ Biến 16 Bệnh Lý Lồng Ngực</div>
+          <h2 id="mono-heading" data-vi="Cẩm Nang Minh Họa Bệnh Lý Phổi &amp; Trung Thất" data-en="Illustrated Thoracic &amp; Mediastinal Pathology Guide">Cẩm Nang Minh Họa Bệnh Lý Phổi &amp; Trung Thất</h2>
+          <p class="chapter-lead" id="mono-lead" data-vi="Trực quan hóa giải phẫu lồng ngực kèm tóm tắt 3 ý cốt lõi cho từng bệnh lý trong LungRay. Hình ảnh chỉ phục vụ giáo dục tham khảo, không thay thế chẩn đoán lâm sàng." data-en="Anatomical thoracic illustrations paired with concise 3-point clinical summaries for each LungRay condition. For educational reference only; not a substitute for clinical diagnosis.">Trực quan hóa giải phẫu lồng ngực kèm tóm tắt 3 ý cốt lõi cho từng bệnh lý trong LungRay. Hình ảnh chỉ phục vụ giáo dục tham khảo, không thay thế chẩn đoán lâm sàng.</p>
         </div>
         <div class="mono-lang-switch" id="mono-lang-toggle" role="group" aria-label="Language">
           <button type="button" data-lang="vi" aria-pressed="true">Tiếng Việt</button>
@@ -903,9 +940,9 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
   <section id="screen-metrics" class="screen" role="tabpanel">
     <div class="chapter-head">
       <div>
-        <div class="chapter-kicker">Chapter 04 · Independent Test Evidence</div>
-        <h2>Multi-Architecture Comparative Benchmark</h2>
-        <p class="chapter-lead">Head-to-head comparison between ConvNeXt-Tiny 512 (3 epochs, Epoch 3 checkpoint evaluated at 512×512 on held-out test sets) and DenseNet-121 Standard CADx (best Epoch 16 baseline at 256×256 from <code>training_history_20_11.csv</code> and <code>independent_test_metrics_20_11.csv</code>), plus Dense-UNet Stage 1 segmentation (<code>dense_unet_manifest.json</code>).</p>
+        <div class="chapter-kicker" data-vi="Chương 04 · Đối chiếu Thực nghiệm Độc lập" data-en="Chapter 04 · Independent Test Evidence">Chapter 04 · Independent Test Evidence</div>
+        <h2 data-vi="Phân tích So sánh Đa Kiến trúc" data-en="Multi-Architecture Comparative Benchmark">Multi-Architecture Comparative Benchmark</h2>
+        <p class="chapter-lead" data-vi="So sánh trực tiếp giữa ConvNeXt-Tiny 512 (đánh giá tại độ phân giải 512×512 trên tập kiểm tra độc lập), DenseNet-121 baseline (256×256), và tầng phân đoạn giải phẫu Dense-UNet." data-en="Head-to-head comparison between ConvNeXt-Tiny 512 (evaluated at 512×512 on held-out test sets), DenseNet-121 baseline (evaluated at 256×256), and Dense-UNet anatomical lung segmentation.">Head-to-head comparison between ConvNeXt-Tiny 512 (evaluated at 512×512 on held-out test sets), DenseNet-121 baseline (evaluated at 256×256), and Dense-UNet anatomical lung segmentation.</p>
       </div>
     </div>
 
@@ -935,19 +972,19 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
     <div class="metrics-grid">
       <div class="metric-col">
         <h3>AG-ConvNeXt-Tiny 512</h3>
-        <span class="sub">Dense-UNet Gate + 27.83M params · 106.24 MiB · 1-pass (T=1.0) · Epoch 3</span>
+        <span class="sub" data-vi="Cổng Dense-UNet + 27.83M tham số · 106.24 MiB · 1 lượt (T=1.0)" data-en="Dense-UNet Gate + 27.83M params · 106.24 MiB · 1-pass (T=1.0)">Dense-UNet Gate + 27.83M params · 106.24 MiB · 1-pass (T=1.0)</span>
         <div id="bars-convnext"></div>
       </div>
 
       <div class="metric-col">
         <h3>DenseNet-121 Tri-Head</h3>
-        <span class="sub">6,970,256 params · 27.14 MiB · Stored 256×256 Baseline</span>
+        <span class="sub" data-vi="6.970.256 tham số · 27.14 MiB · Mô hình nền 256×256" data-en="6,970,256 params · 27.14 MiB · 256×256 Baseline">6,970,256 params · 27.14 MiB · 256×256 Baseline</span>
         <div id="bars-densenet"></div>
       </div>
 
       <div class="metric-col">
-        <h3>Dense-UNet Anatomical Gate</h3>
-        <span class="sub">Stage 1 · 3,014 paired pool @ 256×256 · 6% kernel · 10% residual</span>
+        <h3 data-vi="Cổng Giải phẫu Dense-UNet" data-en="Dense-UNet Anatomical Gate">Dense-UNet Anatomical Gate</h3>
+        <span class="sub" data-vi="Tầng 1 · 3.014 cặp ảnh @ 256×256 · giãn 6% · giữ 10% nền" data-en="Stage 1 · 3,014 paired pool @ 256×256 · 6% dilation · 10% residual">Stage 1 · 3,014 paired pool @ 256×256 · 6% dilation · 10% residual</span>
         <div id="bars-denseunet"></div>
       </div>
     </div>
@@ -957,9 +994,9 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
   <section id="screen-safety" class="screen" role="tabpanel">
     <div class="chapter-head">
       <div>
-        <div class="chapter-kicker">Chapter 05 · Trustworthy Clinical Guardrails</div>
-        <h2>Fail-Safe OOD Rejection, Guardrails &amp; LangGraph CRAG</h2>
-        <p class="chapter-lead">Multi-tier defense ensuring out-of-distribution uploads, directional synthetic banding corruption, shortcut-driven COVID predictions, and ungrounded language outputs are intercepted before clinical reporting.</p>
+        <div class="chapter-kicker" data-vi="Chương 05 · Hàng rào An toàn Lâm sàng" data-en="Chapter 05 · Trustworthy Clinical Guardrails">Chapter 05 · Trustworthy Clinical Guardrails</div>
+        <h2 data-vi="Từ chối Ảnh Ngoại lai (OOD), Kiểm soát Lối tắt &amp; Tra cứu có Kiểm chứng" data-en="Fail-Safe OOD Rejection, Guardrails &amp; Evidence-Grounded Retrieval">Fail-Safe OOD Rejection, Guardrails &amp; Evidence-Grounded Retrieval</h2>
+        <p class="chapter-lead" data-vi="Cơ chế phòng vệ đa tầng giúp chặn ảnh ngoài phân phối, nhiễu sọc ngang, dự đoán dựa trên lối tắt và thông tin thiếu dẫn chứng trước khi xuất báo cáo tham khảo." data-en="Multi-tier defense ensuring out-of-distribution uploads, directional synthetic banding corruption, shortcut-driven predictions, and ungrounded language outputs are intercepted before reporting.">Multi-tier defense ensuring out-of-distribution uploads, directional synthetic banding corruption, shortcut-driven predictions, and ungrounded language outputs are intercepted before reporting.</p>
       </div>
     </div>
 
@@ -1724,17 +1761,40 @@ function build(){
       });
     });
   }
+  var applyAtlasLang=function(lang){
+    var next=lang==="en"?"en":"vi";
+    state.monoLang=next;
+    document.documentElement.lang=next;
+    try{localStorage.setItem("lungray-atlas-lang",next);}catch(e){}
+    Array.prototype.forEach.call(document.querySelectorAll("[data-vi][data-en]"),function(el){
+      el.textContent=next==="vi"?el.getAttribute("data-vi"):el.getAttribute("data-en");
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("#atlas-lang-toggle button"),function(x){
+      x.setAttribute("aria-pressed",x.getAttribute("data-atlas-lang")===next?"true":"false");
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("#mono-lang-toggle button"),function(x){
+      x.setAttribute("aria-pressed",x.getAttribute("data-lang")===next?"true":"false");
+    });
+    var searchEl=$("#mono-search");
+    if(searchEl) searchEl.placeholder=next==="vi"?"Tìm tên bệnh hoặc mã ICD-10...":"Search pathology or ICD-10 code...";
+    D.forEach(function(d){ if(tileCanvases[d.id]) tileCanvases[d.id].n.textContent=(next==="vi"&&MONO_VI[d.id])?MONO_VI[d.id].title:d.name; });
+    renderMonograph(state.monoId);
+  };
   var langWrap=$("#mono-lang-toggle");
   if(langWrap){
     Array.prototype.forEach.call(langWrap.querySelectorAll("button"),function(btn){
-      btn.addEventListener("click",function(){
-        state.monoLang=btn.dataset.lang==="en"?"en":"vi";
-        Array.prototype.forEach.call(langWrap.querySelectorAll("button"),function(x){x.setAttribute("aria-pressed",x===btn?"true":"false");});
-        D.forEach(function(d){ if(tileCanvases[d.id]) tileCanvases[d.id].n.textContent=(state.monoLang==="vi"&&MONO_VI[d.id])?MONO_VI[d.id].title:d.name; });
-        renderMonograph(state.monoId);
-      });
+      btn.addEventListener("click",function(){ applyAtlasLang(btn.dataset.lang); });
     });
   }
+  var topLangWrap=$("#atlas-lang-toggle");
+  if(topLangWrap){
+    Array.prototype.forEach.call(topLangWrap.querySelectorAll("button"),function(btn){
+      btn.addEventListener("click",function(){ applyAtlasLang(btn.getAttribute("data-atlas-lang")); });
+    });
+  }
+  var savedLang="vi";
+  try{var sl=localStorage.getItem("lungray-atlas-lang");if(sl==="en"||sl==="vi")savedLang=sl;}catch(e){}
+  applyAtlasLang(savedLang);
   var lb=$("#mono-lightbox"), lbCloseBtn=$("#mono-lb-close");
   if(lb && lbCloseBtn){
     var closeLb=function(){ lb.classList.remove("open"); };
@@ -1857,7 +1917,7 @@ var ARCHS = {
       {
         idx:"06", name:"3 Isolated Clinical Heads", sub:"Head A (14) · Head B (1) · Head C (1 · Exploratory)",
         shape:"[14] · [1] · [1]", act:"Logits → Raw Sigmoid (T=1.0)", actClass:"warn",
-        op:"Linear(768→14) | Linear(768→1) | Linear(768→1); calibrated Youden cutoffs from optimal_thresholds_convnext.json",
+        op:"Linear(768→14) | Linear(768→1) | Linear(768→1); validation-calibrated Youden cutoffs",
         formula:"p = σ(z_logit / 1.0)  [Validation-calibrated Youden τ]",
         desc:"Epoch 3 independent test results: NIH-14 Macro AUROC 0.8316, TB AUROC 1.0000 (F1 0.9964), COVIDx 0.6763 (kept EXPLORATORY due to 9.43% specificity)."
       }
@@ -1925,7 +1985,7 @@ var ARCHS = {
       {
         idx:"08", name:"3 Isolated Clinical Heads", sub:"Head A (14) · Head B (1) · Head C (1)",
         shape:"[14] · [1] · [1]", act:"Logits → Sigmoid (predict)", actClass:"warn",
-        op:"Linear(1024→14) | Linear(1024→1) | Linear(1024→1); calibrated thresholds in optimal_thresholds_20_11.json",
+        op:"Linear(1024→14) | Linear(1024→1) | Linear(1024→1); validation-calibrated thresholds",
         formula:"L = 1.0·L_A + 0.8·L_B + 0.8·L_C (masked per task)",
         desc:"MaskedMultiTaskLoss enforces task gradient isolation via Asymmetric Loss (γ−=4, γ+=1, clip=0.05) and 50× pos_weight clamp."
       }
@@ -2049,7 +2109,7 @@ var SAFETY = [
   {tag:"TIER 2 · ANATOMY", warn:false, name:"Anatomical Grounding", code:"6% kernel · 10% residual · hard <5% / soft <18%", desc:"Optional Dense-UNet has coverage/symmetry bypasses; Standard-only serving uses an approximate morphology mask and does not validate the in-lung ratio."},
   {tag:"TIER 3 · TTA & CALIBRATION", warn:false, name:"3-Pass Clinical TTA (Standard) · 1-Pass (ConvNeXt)", code:"Original + HFlip + CLAHE · T = 1.20 (Std) / T = 1.00 (ConvNeXt)", desc:"With TTA enabled: original, horizontal flip, LAB CLAHE (clipLimit=2.5, tileGridSize=8×8). Average probabilities first, then logit temperature scaling T=1.20. TTA disabled uses the original only; failed view preprocessing clones the original. No measured improvement is asserted."},
   {tag:"TIER 4 · GUARDRAIL", warn:true, name:"COVID Smart Guardrail", code:"In-Lung Energy ≥ 80% + Head A Parenchymal Check", desc:"For positive AG-MTCNet COVID predictions: down-flag when the audit is unavailable, in-lung energy <80%, or Infiltration/Consolidation/Pneumonia are all below their thresholds. Probabilities remain visible. Standard does not run this automatic guardrail."},
-  {tag:"TIER 5 · CRAG", warn:false, name:"LangGraph Corrective RAG", code:"Hybrid BM25 + TF-IDF RRF · BLOCKED_OOD Lockout", desc:"Deterministic reference cards with ICD-10/Fleischner/WHO citations; not validated diagnoses. Returns BLOCKED_OOD with zero retrieval cards whenever is_safe is false; clinician review remains mandatory."}
+  {tag:"TIER 5 · CRAG", warn:false, name:"Evidence-Grounded Retrieval", code:"Hybrid BM25 + TF-IDF RRF · BLOCKED_OOD Lockout", desc:"Deterministic reference cards with ICD-10/Fleischner/WHO citations; not validated diagnoses. Returns BLOCKED_OOD with zero retrieval cards whenever is_safe is false; clinician review remains mandatory."}
 ];
 $("#safety-strip").innerHTML=SAFETY.map(function(s){
   return '<div class="s-card"><span class="tag'+(s.warn?' warn':'')+'">'+s.tag+'</span><h4>'+s.name+'</h4><code>'+s.code+'</code><p>'+s.desc+'</p></div>';

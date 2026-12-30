@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import Image from "next/image";
 import { installPopoverDismissal } from "../lib/pacsUtils";
 import { useLocale } from "../lib/locale";
-import { ExternalLink, History, Settings, ShieldCheck, Sparkles } from "lucide-react";
+import { History, Settings, ShieldCheck, Sparkles } from "lucide-react";
 
 interface Props {
   selectedModel: string;
@@ -54,14 +55,23 @@ export default function PacsHeader({ selectedModel, availableModels = ["standard
             <h1 className="flex items-baseline text-xl font-semibold tracking-tight sm:text-2xl"><span className="text-[var(--ink)]">Lung</span><span className="text-[var(--accent)]">Ray</span></h1>
             <p className="mt-1.5 hidden text-[10px] font-medium tracking-[.13em] text-[var(--muted)] sm:block">{tr("TRẠM ĐỌC PHIM", "IMAGING WORKSTATION")}</p>
           </div>
-          <span className="ml-3 hidden rounded-full border border-[var(--line)] px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-[var(--muted)] lg:inline-flex">{tr("Demo nghiên cứu", "Research demo")}</span>
+          <nav aria-label={tr("Điều hướng chính", "Primary navigation")} className="ml-1 sm:ml-3 inline-flex items-center rounded-xl border border-[var(--line)] bg-[var(--bg)] p-1 text-xs font-medium">
+            <Link href="/" aria-current="page" className="rounded-lg bg-[var(--accent)] px-2.5 py-1.5 font-semibold text-[var(--accent-ink)] whitespace-nowrap">
+              {tr("Demo", "Demo")}
+            </Link>
+            <a href="/pipeline-atlas.html" className="rounded-lg px-2.5 py-1.5 text-[var(--muted)] transition-colors hover:text-[var(--ink)] whitespace-nowrap">
+              Atlas
+            </a>
+            <Link href="/report" className="rounded-lg px-2.5 py-1.5 text-[var(--muted)] transition-colors hover:text-[var(--ink)] whitespace-nowrap">
+              Report
+            </Link>
+          </nav>
         </div>
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
           <div role="group" aria-label={tr("Ngôn ngữ giao diện", "Interface language")} className="flex min-h-10 items-center rounded-xl border border-[var(--line)] bg-[var(--bg)] p-1">
             {(["vi", "en"] as const).map((language) => <button key={language} type="button" lang={language} aria-pressed={locale === language} aria-label={language === "vi" ? "Tiếng Việt" : "English"} onClick={() => setLocale(language)} className={`min-h-8 min-w-7 rounded-lg px-1.5 text-[10px] font-semibold transition-colors ${locale === language ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "text-[var(--muted)] hover:text-[var(--ink)]"}`}>{language === "vi" ? "VN" : "EN"}</button>)}
           </div>
           {onOpenHistory && <button type="button" onClick={onOpenHistory} className={buttonClass} aria-label={`${tr("Lịch sử", "History")} (${historyCount})`} title={tr("Mở các ca đã phân tích trên thiết bị", "Switch between scans analyzed on this device")}><History className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" /><span className="hidden sm:inline">{tr("Lịch sử", "History")}</span>{historyCount > 0 && <span className="hidden font-mono text-[10px] text-[var(--accent)] sm:inline">({historyCount})</span>}</button>}
-          <a href="/pipeline-atlas.html" target="_blank" rel="noopener noreferrer" className={`${buttonClass} hidden sm:inline-flex`} title={tr("Mở atlas bệnh lý & kiến trúc LungRay", "Open LungRay pipeline & pathology atlas")}><span>Atlas</span><ExternalLink className="h-3 w-3" aria-hidden="true" /></a>
           <div className="relative" ref={popoverRef}>
             <button type="button" onClick={() => setSettingsOpen(v => !v)} className={`${buttonClass} ${settingsOpen ? "border-[var(--accent)] text-[var(--accent)]" : ""}`} title={tr("Cài đặt phân tích", "Analysis Settings")} aria-label={tr("Cài đặt phân tích", "Analysis Settings")} aria-expanded={settingsOpen} aria-controls="analysis-settings"><Settings className="h-4 w-4" aria-hidden="true" /></button>
             {settingsOpen && <div id="analysis-settings" className="absolute right-0 z-50 mt-3 w-[min(22rem,calc(100vw-1.5rem))] space-y-5 rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-5 shadow-2xl shadow-black/50">

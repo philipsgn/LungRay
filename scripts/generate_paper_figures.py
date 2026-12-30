@@ -105,51 +105,51 @@ def fig1_learning_curves() -> Path:
     for boundary in (6.5, 12.5, 15.5):
         ax1.axvline(boundary, color=MUTED, linestyle=":", linewidth=1.1)
     bbox_kw = {"boxstyle": "round,pad=0.2", "facecolor": "white", "edgecolor": MUTED, "alpha": 0.9}
-    ax1.text(3.5, 0.872, "NB13\n(ep 1–6)", ha="center", va="center", fontsize=7.6, color=SLATE, bbox=bbox_kw)
-    ax1.text(9.5, 0.892, "NB15\n(ep 7–12)", ha="center", va="center", fontsize=7.6, color=SLATE, bbox=bbox_kw)
-    ax1.text(14.0, 0.916, "NB16 S2\n(32×32)", ha="center", va="center", fontsize=7.3, color=SLATE, bbox=bbox_kw)
-    ax1.text(17.0, 0.916, "NB17 S2\n(64×64)", ha="center", va="center", fontsize=7.3, color=SLATE, bbox=bbox_kw)
+    ax1.text(3.5, 0.872, "Stage 1\n(ep 1–6)", ha="center", va="center", fontsize=7.6, color=SLATE, bbox=bbox_kw)
+    ax1.text(9.5, 0.892, "Stage 2\n(ep 7–12)", ha="center", va="center", fontsize=7.6, color=SLATE, bbox=bbox_kw)
+    ax1.text(14.0, 0.916, "32×32\nSpatial", ha="center", va="center", fontsize=7.3, color=SLATE, bbox=bbox_kw)
+    ax1.text(17.0, 0.916, "64×64\nFPN", ha="center", va="center", fontsize=7.3, color=SLATE, bbox=bbox_kw)
     ax1.scatter([18], [h17_s2[-1]["nih_val_auc"]], s=72, zorder=5, color=CRIMSON, edgecolor="white")
     ax1.annotate(
-        f"v5 FPN-64\n(NIH {h17_s2[-1]['nih_val_auc']:.3f})",
+        f"FPN-64\n(NIH {h17_s2[-1]['nih_val_auc']:.3f})",
         xy=(18, h17_s2[-1]["nih_val_auc"]),
         xytext=(14.5, 0.865),
         fontsize=7.8,
         arrowprops={"arrowstyle": "->", "color": CRIMSON, "lw": 0.9},
         color=CRIMSON,
     )
-    ax1.set_title("(a) Cross-Hospital Validation AUROC (Cumulative Phases)")
-    ax1.set_xlabel("Cumulative Classification Epoch (240k Multi-Hospital Pool)")
+    ax1.set_title("(a) Cross-Hospital Validation AUROC Across Training Stages")
+    ax1.set_xlabel("Cumulative Classification Epoch (239,451 Multi-Hospital Pool)")
     ax1.set_ylabel("Macro AUROC")
     ax1.set_xticks(range(1, 19))
     ax1.set_ylim(0.76, 1.00)
     ax1.legend(loc="lower right", frameon=True)
 
-    # Panel B: NB16 (32x32) vs NB17 (64x64 FPN) Validation Box-IoU
+    # Panel B: 32x32 Spatial Head vs 64x64 FPN Validation Box-IoU
     n16_y = [r["val_best_iou"] for r in h16_s1] + [r["val_best_iou"] for r in h16_s2]
     n17_y = [r["val_best_iou"] for r in h17_s1] + [r["val_best_iou"] for r in h17_s2]
     n16_x = list(range(1, len(n16_y) + 1))
     n17_x = list(range(1, len(n17_y) + 1))
 
-    ax2.plot(n16_x, n16_y, marker="o", linewidth=2.0, color=SLATE, label="NB16 Spatial Head (32×32, α=0.55)")
-    ax2.plot(n17_x, n17_y, marker="s", linewidth=2.2, color=TEAL, label="NB17 Multiscale FPN (64×64, α=0.75)")
+    ax2.plot(n16_x, n16_y, marker="o", linewidth=2.0, color=SLATE, label="Spatial Head (32×32, α=0.55)")
+    ax2.plot(n17_x, n17_y, marker="s", linewidth=2.2, color=TEAL, label="Multiscale FPN (64×64, α=0.75)")
     ax2.axhline(0.35, color=CRIMSON, linestyle="--", linewidth=1.1, label="Target IoU = 0.350")
     ax2.axvline(3.5, color=MUTED, linestyle=":", linewidth=1.0)
-    ax2.text(2.0, 0.258, "NB16 S1→S2\n(3+3 ep)", ha="center", va="center", fontsize=7.5, color=SLATE)
-    ax2.text(5.8, 0.258, "NB17 S1→S2\n(4+3 ep)", ha="center", va="center", fontsize=7.5, color=TEAL)
+    ax2.text(2.0, 0.258, "32×32 S1→S2\n(3+3 ep)", ha="center", va="center", fontsize=7.5, color=SLATE)
+    ax2.text(5.8, 0.258, "64×64 S1→S2\n(4+3 ep)", ha="center", va="center", fontsize=7.5, color=TEAL)
     for x, y in zip(n16_x, n16_y):
         ax2.annotate(f"{y:.3f}", (x, y), textcoords="offset points", xytext=(0, -13), ha="center", fontsize=7.2, color=SLATE)
     for x, y in zip(n17_x, n17_y):
         ax2.annotate(f"{y:.3f}", (x, y), textcoords="offset points", xytext=(0, 8), ha="center", fontsize=7.3, color=TEAL, fontweight="bold")
-    ax2.set_title("(b) Validation Mean Box-IoU: NB16 (32×32) vs NB17 (64×64 FPN)")
-    ax2.set_xlabel("Localization Phase Epoch (Stage 1 Frozen → Stage 2 Joint)")
+    ax2.set_title("(b) Validation Mean Box-IoU: 32×32 Spatial vs. 64×64 FPN")
+    ax2.set_xlabel("Localization Stage Epoch (Stage 1 Frozen → Stage 2 Joint)")
     ax2.set_ylabel("Validation Pair-Weighted Mean Box-IoU")
     ax2.set_xticks(range(1, 8))
     ax2.set_xticklabels([f"E{i}" for i in range(1, 8)])
     ax2.set_ylim(0.24, 0.405)
     ax2.legend(loc="upper left", frameon=True)
 
-    fig.suptitle("LungRay ConvNeXt-Tiny v5 — Cumulative Training & Localization Convergence", fontsize=12.5, fontweight="bold", y=1.02)
+    fig.suptitle("Unified Multi-Source ConvNeXt-Tiny (FPN-64) — Training & Localization Convergence", fontsize=12.5, fontweight="bold", y=1.02)
     fig.tight_layout()
     out = OUT_DIR / "fig1_learning_curves_18ep.png"
     fig.savefig(out)
@@ -175,12 +175,12 @@ def fig2_per_class_auroc() -> Path:
     colors = [CRIMSON if v < 0.78 else (TEAL if v >= 0.85 else STEEL) for v in vals]
     bars = ax1.barh(names, vals, color=colors, edgecolor="white", height=0.72)
     ax1.axvline(nih_macro, color=INK, linestyle="--", linewidth=1.4, label=f"NIH Macro = {nih_macro:.4f}")
-    ax1.axvline(0.82, color=MUTED, linestyle=":", linewidth=1.2, label="PRD Target = 0.8200")
+    ax1.axvline(0.82, color=MUTED, linestyle=":", linewidth=1.2, label="Benchmark Target = 0.8200")
     for bar, v in zip(bars, vals):
         ax1.text(v + 0.005, bar.get_y() + bar.get_height() / 2, f"{v:.4f}", va="center", fontsize=8, color=INK)
     ax1.set_xlim(0.62, 0.985)
     ax1.set_xlabel("AUROC on NIH-CXR14 Held-Out Test (n = 21,884)")
-    ax1.set_title("(a) Per-Class AUROC Across All 14 NIH Pathologies (v5 FPN-64)")
+    ax1.set_title("(a) Per-Class AUROC Across All 14 NIH Pathologies (FPN-64)")
     ax1.legend(loc="lower right", frameon=True)
 
     # Panel B: Cross-Hospital AUROC Heatmap
@@ -228,10 +228,10 @@ def fig2_per_class_auroc() -> Path:
         annot_kws={"size": 7.5},
         ax=ax2,
     )
-    ax2.set_title("(b) Cross-Hospital Generalization Matrix (v5 FPN-64)")
+    ax2.set_title("(b) Cross-Hospital Generalization Matrix (FPN-64)")
     ax2.tick_params(axis="x", rotation=0)
 
-    fig.suptitle("NB17/NB18 v5 FPN-64 — Per-Class Classification AUROC Across 3 Hospitals", fontsize=12.5, fontweight="bold", y=1.02)
+    fig.suptitle("Unified Multi-Source ConvNeXt-Tiny (FPN-64) — Per-Class AUROC Across 3 Hospitals", fontsize=12.5, fontweight="bold", y=1.02)
     fig.tight_layout()
     out = OUT_DIR / "fig2_per_class_3hospitals_auroc.png"
     fig.savefig(out)
@@ -272,10 +272,10 @@ def fig3_calibration_alert_burden() -> Path:
     ax1.set_xticklabels(labels)
     ax1.set_ylim(0, 0.36)
     ax1.set_ylabel("Mean 15-Bin ECE (↓ lower is better)")
-    ax1.set_title("(a) NB18 Source-Specific Platt-L2 ECE Reduction (AUROC Unchanged)")
+    ax1.set_title("(a) Source-Specific Platt-L2 ECE Reduction (AUROC Unchanged)")
     ax1.legend(loc="upper right", frameon=True)
 
-    # Panel B: Negative-image alert burden reduction (Phase A dual operating points)
+    # Panel B: Negative-image alert burden reduction (dual operating points)
     stages = ["Raw Single\nThreshold", "Platt-L2\nTriage (High Sens.)", "Platt-L2\nConfirm (Low FP)"]
     rates = [
         raw_alert["negative_image_alert_rate"] * 100.0,
@@ -288,9 +288,9 @@ def fig3_calibration_alert_burden() -> Path:
         ax2.text(bar.get_x() + bar.get_width() / 2, r + 0.9, f"{r:.2f}%", ha="center", fontsize=9, fontweight="bold", color=INK)
     ax2.set_ylim(0, 38)
     ax2.set_ylabel("Negative Radiographs With False Alert (%)")
-    ax2.set_title("(b) Phase A Normal-Image Alert Burden (n = 2,281)")
+    ax2.set_title("(b) Normal-Image Alert Burden (n = 2,281)")
 
-    fig.suptitle("Probability Calibration (NB18 v5) & Dual Operating-Point Alert Reduction (Phase A)", fontsize=12.5, fontweight="bold", y=1.02)
+    fig.suptitle("Probability Calibration & Dual Operating-Point Alert Reduction", fontsize=12.5, fontweight="bold", y=1.02)
     fig.tight_layout()
     out = OUT_DIR / "fig3_calibration_alert_burden.png"
     fig.savefig(out)
@@ -311,14 +311,14 @@ def fig4_localization_iou() -> Path:
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.4, 5.0), gridspec_kw={"width_ratios": [1.1, 1.05]})
 
-    # Panel A: Full progression NB14 -> NB15 -> NB16 -> NB17 -> NB18-A -> NB18-B
+    # Panel A: Full progression WSOL Baseline -> FPN-64 Per-Class Calibrated
     labels = [
-        "NB14\nFused WSOL\n(32+16)",
-        "NB15\nFused WSOL\n(ep12)",
-        "NB16\n32×32\n(α=0.55)",
-        "NB17\n64×64 FPN\n(α=0.75)",
-        "NB18-A\n64×64 FPN\n(α=0.90)",
-        "NB18-B\n64×64 FPN\n(per-cls α)",
+        "WSOL\nBaseline\n(32+16)",
+        "WSOL\nExtended\n(ep 12)",
+        "32×32\nSpatial\n(α=0.55)",
+        "64×64 FPN\nGlobal\n(α=0.75)",
+        "64×64 FPN\nGlobal\n(α=0.90)",
+        "64×64 FPN\nPer-Class\n(cal. α)",
     ]
     ious = [
         w14["fused_32_16_mean_iou"],
@@ -347,7 +347,7 @@ def fig4_localization_iou() -> Path:
     ax1.set_title("(a) Localization Evolution (WSOL → Box-Guided FPN-64 + Cal.)")
     ax1.legend(loc="upper left", frameon=True)
 
-    # Panel B: Grouped per-class Box-IoU (NB16 vs NB17 vs NB18-B, full 1,253 pairs)
+    # Panel B: Grouped per-class Box-IoU (full 1,253 pairs)
     cls_order = sorted(v18b["per_class"].keys(), key=lambda k: v18b["per_class"][k]["mean_iou"])
     y = np.arange(len(cls_order))
     h = 0.26
@@ -359,9 +359,9 @@ def fig4_localization_iou() -> Path:
         for k in cls_order
     ]
 
-    ax2.barh(y - h, vals16, h, color=MUTED, edgecolor="white", label=f"NB16 (32×32, macro={v16['macro_6_mean_iou']:.3f})")
-    ax2.barh(y, vals17, h, color=AMBER, edgecolor="white", label=f"NB17 (α=0.75, macro={v17['macro_6_mean_iou']:.3f})")
-    ax2.barh(y + h, vals18b, h, color=TEAL, edgecolor="white", label=f"NB18-B (per-cls α, macro={v18b['macro_6_mean_iou']:.3f})")
+    ax2.barh(y - h, vals16, h, color=MUTED, edgecolor="white", label=f"32×32 Spatial (macro={v16['macro_6_mean_iou']:.3f})")
+    ax2.barh(y, vals17, h, color=AMBER, edgecolor="white", label=f"64×64 FPN (α=0.75, macro={v17['macro_6_mean_iou']:.3f})")
+    ax2.barh(y + h, vals18b, h, color=TEAL, edgecolor="white", label=f"64×64 FPN (per-cls α, macro={v18b['macro_6_mean_iou']:.3f})")
     for i, val in enumerate(vals18b):
         ax2.text(val + 0.012, y[i] + h, f"{val:.3f}", va="center", fontsize=7.6, fontweight="bold", color=TEAL)
     ax2.axvline(0.35, color=CRIMSON, linestyle="--", linewidth=1.1)
@@ -369,7 +369,7 @@ def fig4_localization_iou() -> Path:
     ax2.set_yticklabels(c_labels, fontsize=8.4)
     ax2.set_xlim(0, 0.84)
     ax2.set_xlabel("Mean Box-IoU on Full VinDr Holdout (759 imgs, 1,253 pairs)")
-    ax2.set_title("(b) Per-Class Box-IoU: NB16 vs NB17 vs NB18-B (*fallback α=0.90)")
+    ax2.set_title("(b) Per-Class Box-IoU Progression (*fallback α=0.90)")
     ax2.legend(loc="lower right", frameon=True, fontsize=7.6)
 
     fig.suptitle("Semi-Supervised Box-Guided FPN-64 & Validation-Only α Calibration (VinDr-CXR)", fontsize=12.5, fontweight="bold", y=1.02)

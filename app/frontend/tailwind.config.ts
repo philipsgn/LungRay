@@ -20,8 +20,10 @@ const config: Config = {
         success: "#059669",
       },
       fontFamily: {
-        sans: ["Inter", "sans-serif"],
-        heading: ["'Be Vietnam Pro'", "sans-serif"],
+        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
+        serif: ["var(--font-serif)", "Georgia", "serif"],
+        mono: ["var(--font-mono)", "ui-monospace", "monospace"],
+        heading: ["var(--font-sans)", "system-ui", "sans-serif"],
       },
     },
   },

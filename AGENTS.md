@@ -61,6 +61,10 @@
      - Cấm dùng: `đấu trường`, `đấu trường kiến trúc` $\to$ Bắt buộc thay bằng: `Phân tích So sánh Đa Kiến trúc` (*Multi-Architecture Comparative Analysis*) hoặc `Khảo sát Đối chiếu Hiệu năng Mô hình`.
      - Cấm dùng: `Gate`, `Cổng chất lượng`, `Delivery Gate` trong văn bản báo cáo $\to$ Bắt buộc thay bằng: `Mốc nghiệm thu giai đoạn` (*Delivery Milestone*) hoặc `Tiêu chuẩn bàn giao kỹ thuật` (*Acceptance Checkpoint*).
      - Cấm dùng: `test pass`, `PASS` dạng informal $\to$ Bắt buộc thay bằng: `Đạt chuẩn kiểm thử`, `Đã xác nhận kiểm tra`, hoặc `Đáp ứng tiêu chuẩn kỹ thuật`.
+   - 🔴 **Ràng buộc 12 (Chuẩn Vệ Sinh Nội Dung Công Khai - Public-Facing Content Hygiene)**: Toàn bộ bề mặt hướng tới người dùng cuối (`Demo` `/`, `Atlas` `/pipeline-atlas.html`, `Report` `/report`, và 4 biểu đồ trong `app/frontend/public/paper-figures/`) **BẮT BUỘC** tuân thủ [.agents/rules/public_content_hygiene.md](file:///c:/Users/TanPhat/Documents/AI_E/Chest%20X-rays/.agents/rules/public_content_hygiene.md):
+     - **Ngôn ngữ**: `/report` **thuần tiếng Anh** (chuẩn arXiv/DOI); `Demo` và `Atlas` **song ngữ VN/EN**.
+     - **Phông chữ đồng bộ Anh–Việt**: `Be Vietnam Pro` (sans) + `Newsreader` (academic serif) + `JetBrains Mono` (mono/metrics) với `subsets: ["latin", "vietnamese"]`. Cấm `Fraunces` và `GeistVF`.
+     - **Tuyệt đối cấm** đưa thông tin nội bộ/backend lên bề mặt công khai: mã giai đoạn/notebook (`Phase A/B/B4–B6`, `NB13–NB18`, `Milestone 1–3`, `Conditional GO`), tên tệp (`*.py`, `*.json`, `*.pth`, `*.csv`, `eval_results/`), số lượng test/công cụ nội bộ (`Pytest`, `789 tests`, `96/96`, `Codex`), và chi tiết backend (`SQLAlchemy`, `Alembic`, `RBAC`, `SHA-256 v2`, `FastAPI`, `Docker`, `LangGraph`). Chỉ trình bày phương pháp khoa học, quy trình tiền xử lý, kiến trúc, hiệu chuẩn, kết quả thực nghiệm và giới hạn nghiên cứu.
 3. **Bước 3 — Thực thi nhất quán (Execution with Integrity)**:
    - Không tự ý bổ sung dataset ngoài phạm vi đã duyệt (ví dụ: không tải MIMIC-CXR 570GB).
    - Không tự ý thay đổi taxonomy hoặc loại bỏ nhiệm vụ khi chưa có phê duyệt từ `Lead AI Orchestrator`.

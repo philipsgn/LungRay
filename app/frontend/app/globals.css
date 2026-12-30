@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 .font-brand {
-  font-family: 'Fraunces', Georgia, serif;
+  font-family: var(--font-serif), Georgia, serif;
 }
 
 :root {
@@ -24,7 +24,7 @@
 body {
   color: #E6EDF4;
   background-color: #070B12;
-  font-family: inherit;
+  font-family: var(--font-sans), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
