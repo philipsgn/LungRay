@@ -48,21 +48,21 @@ export default function PacsHeader({ selectedModel, availableModels = ["standard
 
   return (
     <header className="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--panel)]/95 px-4 sm:px-6 backdrop-blur-xl">
-      <div className="mx-auto flex min-h-[60px] w-full max-w-[1460px] items-center justify-between gap-3 py-2.5">
-        <div className="flex min-w-0 items-center gap-3 sm:gap-4">
-          <Link href="/" className="flex shrink-0 items-center gap-2.5">
-            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#0D1520] p-1 ring-1 ring-white/10">
-              <Image src="/brand-icon.png" alt="LungRay" width={28} height={28} className="h-7 w-7 object-contain" priority />
-            </span>
-            <div className="leading-none">
-              <h1 className="flex items-baseline font-sans text-[20px] font-bold tracking-[-0.025em] leading-none">
-                <span className="text-[var(--ink)]">Lung</span><span className="text-[var(--accent)]">Ray</span>
-              </h1>
-              <p className="mt-1 hidden font-mono text-[9.5px] font-medium uppercase leading-none tracking-[0.14em] text-[var(--muted)] sm:block">
-                {tr("TRẠM ĐỌC PHIM", "IMAGING WORKSTATION")}
-              </p>
-            </div>
-          </Link>
+      <div className="mx-auto flex w-full max-w-[1460px] min-h-[60px] flex-wrap items-center justify-between gap-2.5 py-2.5 md:grid md:grid-cols-[1fr_auto_1fr] md:items-center md:gap-4">
+        <Link href="/" className="flex shrink-0 items-center gap-2.5 md:justify-self-start">
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#0D1520] p-1 ring-1 ring-white/10">
+            <Image src="/brand-icon.png" alt="LungRay" width={28} height={28} className="h-7 w-7 object-contain" priority />
+          </span>
+          <div className="leading-none">
+            <h1 className="flex items-baseline font-sans text-[20px] font-bold tracking-[-0.025em] leading-none">
+              <span className="text-[var(--ink)]">Lung</span><span className="text-[var(--accent)]">Ray</span>
+            </h1>
+            <p className="mt-1 hidden font-mono text-[9.5px] font-medium uppercase leading-none tracking-[0.14em] text-[var(--muted)] sm:block">
+              {tr("TRẠM ĐỌC PHIM", "IMAGING WORKSTATION")}
+            </p>
+          </div>
+        </Link>
+        <div className="order-3 flex w-full justify-center md:order-none md:w-auto md:justify-self-center">
           <nav aria-label={tr("Điều hướng chính", "Primary navigation")} className="inline-flex h-9 shrink-0 items-center gap-0.5 rounded-xl border border-[var(--line)] bg-[var(--bg)] p-1 text-xs font-medium">
             <Link href="/" aria-current="page" className="inline-flex h-7 items-center justify-center rounded-lg bg-[var(--accent)] px-3 font-semibold text-[var(--accent-ink)] whitespace-nowrap">
               {tr("Demo", "Demo")}
@@ -75,7 +75,7 @@ export default function PacsHeader({ selectedModel, availableModels = ["standard
             </Link>
           </nav>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2 md:justify-self-end">
           <div role="status" aria-live="polite" aria-label={status} className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-xl border px-3 text-xs font-medium ${connected === true ? "border-emerald-500/25 bg-emerald-950/20 text-emerald-300" : connected === false ? "border-rose-500/25 bg-rose-950/20 text-rose-300" : "border-[var(--line)] text-[var(--muted)]"}`} title={connected === true ? tr("Đã kết nối máy chủ suy luận", "Connected to live inference server") : connected === false ? tr("Máy chủ suy luận chưa sẵn sàng", "Inference server unavailable") : tr("Đang kiểm tra máy chủ", "Checking server status")}>
             <span className={`h-1.5 w-1.5 rounded-full ${connected === true ? "bg-emerald-400" : connected === false ? "bg-rose-400" : "bg-slate-400"}`} />
             <span className="hidden sm:inline">{status}</span>

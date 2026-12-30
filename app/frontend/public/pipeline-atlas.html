@@ -117,12 +117,13 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; line-height: 1.25; }
 }
 .topbar-in {
   max-width: 1460px; min-height: 60px; margin: 0 auto; padding: 10px 24px;
-  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: nowrap;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px;
 }
-@media (max-width: 1079px) {
-  .topbar-in { flex-wrap: wrap; gap: 10px 14px; }
+.brand-lockup { display: flex; align-items: center; gap: 10px; flex-shrink: 0; justify-self: start; }
+@media (max-width: 820px) {
+  .topbar-in { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 14px; }
+  .site-nav { order: 3; margin: 0 auto; }
 }
-.brand-lockup { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .brand-mark {
   width: 36px; height: 36px; object-fit: contain; padding: 4px;
   background: #0D1520; border-radius: 10px;
@@ -150,6 +151,14 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; line-height: 1.25; }
   text-transform: uppercase; letter-spacing: 0.14em; margin-top: 4px;
 }
 
+.subbar {
+  border-top: 1px solid var(--line);
+  background: var(--surface-subtle);
+}
+.subbar-in {
+  max-width: 1460px; margin: 0 auto; padding: 0 24px;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+}
 .tabbar {
   display: flex; align-items: center; gap: 4px;
   overflow-x: auto; max-width: 100%;
@@ -170,7 +179,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; line-height: 1.25; }
 }
 .tabbtn[aria-selected="true"] span.ch { color: var(--accent-ink); opacity: 1; }
 
-.topbar-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.topbar-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; justify-self: end; }
 .theme-toggle {
   display: inline-flex; align-items: center; gap: 7px;
   min-height: 36px; padding: 7px 13px;
@@ -200,7 +209,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; line-height: 1.25; }
   transform: translateY(-1px); box-shadow: var(--shadow-sm);
 }
 .site-nav {
-  display: inline-flex; align-items: center; gap: 2px;
+  display: inline-flex; align-items: center; gap: 2px; justify-self: center;
   height: 36px; padding: 4px; border: 1px solid var(--line-strong); border-radius: 12px;
   background: var(--surface-subtle);
 }
@@ -808,12 +817,6 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
       <a href="/report">Report</a>
     </nav>
 
-    <nav class="tabbar" role="tablist" aria-label="Atlas Labs">
-      <button type="button" class="tabbtn" role="tab" data-tab="arch" aria-selected="true"><span class="ch">01</span><span data-vi="Kiến trúc" data-en="Architecture">Architecture</span></button>
-      <button type="button" class="tabbtn" role="tab" data-tab="wsol" aria-selected="false"><span class="ch">02</span><span data-vi="Mô hình 3D" data-en="3D Lab">3D Lab</span></button>
-      <button type="button" class="tabbtn" role="tab" data-tab="atlas" aria-selected="false"><span class="ch">03</span><span data-vi="Bệnh lý" data-en="Pathologies">Pathologies</span></button>
-    </nav>
-
     <div class="topbar-actions">
       <div class="atlas-lang-pill" id="atlas-lang-toggle" role="group" aria-label="Interface language">
         <button type="button" data-atlas-lang="vi" aria-pressed="true">VN</button>
@@ -824,6 +827,15 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
         <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         <span id="theme-toggle-txt">Dark</span>
       </button>
+    </div>
+  </div>
+  <div class="subbar">
+    <div class="subbar-in">
+      <nav class="tabbar" role="tablist" aria-label="Atlas Labs">
+        <button type="button" class="tabbtn" role="tab" data-tab="arch" aria-selected="true"><span class="ch">01</span><span data-vi="Kiến trúc" data-en="Architecture">Architecture</span></button>
+        <button type="button" class="tabbtn" role="tab" data-tab="wsol" aria-selected="false"><span class="ch">02</span><span data-vi="Mô hình 3D" data-en="3D Lab">3D Lab</span></button>
+        <button type="button" class="tabbtn" role="tab" data-tab="atlas" aria-selected="false"><span class="ch">03</span><span data-vi="Bệnh lý" data-en="Pathologies">Pathologies</span></button>
+      </nav>
     </div>
   </div>
 </header>

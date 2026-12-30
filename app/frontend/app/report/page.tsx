@@ -82,21 +82,21 @@ export default function ReportPage() {
     <div lang="en" className="min-h-screen bg-[#F8FAFC] text-[#0F172A] antialiased print:bg-white font-sans">
       {/* Sticky Academic Top Bar with Unified 3-Tab Navigation */}
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md print:hidden">
-        <div className="max-w-[1460px] mx-auto min-h-[60px] px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-            <Link href="/" className="flex shrink-0 items-center gap-2.5">
-              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#0D1520] p-1 ring-1 ring-slate-900/10">
-                <Image src="/brand-icon.png" alt="LungRay" width={28} height={28} className="h-7 w-7 object-contain" priority />
-              </span>
-              <div className="leading-none">
-                <div className="flex items-baseline font-sans text-[20px] font-bold tracking-[-0.025em] leading-none">
-                  <span className="text-[#0F172A]">Lung</span><span className="text-[#0D9488]">Ray</span>
-                </div>
-                <p className="mt-1 hidden font-mono text-[9.5px] font-medium uppercase leading-none tracking-[0.14em] text-slate-500 sm:block">
-                  Research Monograph
-                </p>
+        <div className="max-w-[1460px] mx-auto min-h-[60px] px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5 md:grid md:grid-cols-[1fr_auto_1fr] md:items-center md:gap-4">
+          <Link href="/" className="flex shrink-0 items-center gap-2.5 md:justify-self-start">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#0D1520] p-1 ring-1 ring-slate-900/10">
+              <Image src="/brand-icon.png" alt="LungRay" width={28} height={28} className="h-7 w-7 object-contain" priority />
+            </span>
+            <div className="leading-none">
+              <div className="flex items-baseline font-sans text-[20px] font-bold tracking-[-0.025em] leading-none">
+                <span className="text-[#0F172A]">Lung</span><span className="text-[#0D9488]">Ray</span>
               </div>
-            </Link>
+              <p className="mt-1 hidden font-mono text-[9.5px] font-medium uppercase leading-none tracking-[0.14em] text-slate-500 sm:block">
+                Research Monograph
+              </p>
+            </div>
+          </Link>
+          <div className="order-3 flex w-full justify-center md:order-none md:w-auto md:justify-self-center">
             <nav aria-label="Primary navigation" className="inline-flex h-9 shrink-0 items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-medium">
               <Link
                 href="/"
@@ -120,7 +120,7 @@ export default function ReportPage() {
             </nav>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 md:justify-self-end">
             <button
               type="button"
               onClick={() => window.print()}
@@ -144,7 +144,7 @@ export default function ReportPage() {
       </header>
 
       {/* Mobile Collapsible TOC */}
-      <div className="lg:hidden sticky top-[60px] z-30 bg-white border-b border-slate-200 px-4 py-2 print:hidden">
+      <div className="lg:hidden sticky top-[103px] md:top-[60px] z-30 bg-white border-b border-slate-200 px-4 py-2 print:hidden">
         <button
           type="button"
           onClick={() => setMobileTocOpen((v) => !v)}

@@ -62,6 +62,8 @@ test("unified 3-tab navigation (Demo, Atlas, Report) exists with exact href->lab
   assert.match(reportHeader, /bg-\[#0D9488\] text-white font-semibold/, "Report active tab pill must use unified teal #0D9488");
   assert.doesNotMatch(reportHeader, /bg-\[#1E3A5F\]/, "Report header must not use mismatched navy active tab pill");
   assert.match(reportHeader, /font-sans text-\[20px\] font-bold/, "Report wordmark must use upright bold sans matching Demo & Atlas");
+  assert.match(pacsHeader, /md:grid-cols-\[1fr_auto_1fr\]/, "Demo header must use 3-column grid to center Demo/Atlas/Report");
+  assert.match(reportHeader, /md:grid-cols-\[1fr_auto_1fr\]/, "Report header must use 3-column grid to center Demo/Atlas/Report");
   assert.match(atlasHtml, /id="atlas-lang-toggle"/, "Atlas must provide top-level bilingual VN/EN toggle");
   assert.match(atlasHtml, /localStorage\.setItem\("lungray-atlas-lang"/, "Atlas language toggle must persist to localStorage");
   assert.match(atlasHtml, /localStorage\.getItem\("lungray\.ui\.locale"\)/, "Atlas must sync with Demo locale key");
@@ -190,8 +192,9 @@ test("Atlas renders 3D isometric SVG architecture diagrams and latest FPN-64/Pla
   assert.doesNotMatch(atlasHtml, /id="screen-metrics"|id="screen-safety"/, "Atlas Option A must remove redundant Benchmark/Safety chapters");
   assert.equal((atlasHtml.match(/class="tabbtn"/g) || []).length, 3, "Atlas Option A must keep exactly 3 interactive lab tabs");
   assert.match(atlasHtml, /class="report-handoff"[\s\S]*?<a href="\/report" class="cta-report">/, "Atlas handoff banner must link directly to /report");
-  assert.match(atlasHtml, /\.topbar-in\s*\{[^}]*flex-wrap:\s*nowrap/, "Atlas desktop topbar must stay single-row");
-  assert.match(atlasHtml, /@media\s*\(max-width:\s*1079px\)/, "Atlas wrap breakpoint must allow single-row at exactly 1080px");
+  assert.match(atlasHtml, /\.topbar-in\s*\{[^}]*grid-template-columns:\s*1fr auto 1fr/, "Atlas desktop topbar must use 3-column grid to center Demo/Atlas/Report");
+  assert.match(atlasHtml, /<div class="subbar">[\s\S]*?<nav class="tabbar"/, "Atlas sub-lab tabs must sit in the slim .subbar directly beneath the Top HUD");
+  assert.match(atlasHtml, /@media\s*\(max-width:\s*820px\)/, "Atlas mobile breakpoint must cleanly wrap the centered 3-tab switcher");
   const reportData = readUtf8("data/paperData.ts");
   const reportPage = readUtf8("page.tsx");
   assert.match(reportData, /Research Preprint · Medical Imaging & Computer Vision \(cs\.CV\)/);
