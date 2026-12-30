@@ -116,7 +116,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; line-height: 1.25; }
   transition: background-color .28s ease, border-color .22s ease;
 }
 .topbar-in {
-  max-width: 1460px; margin: 0 auto; padding: 10px 24px;
+  max-width: 1460px; min-height: 60px; margin: 0 auto; padding: 10px 24px;
   display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: nowrap;
 }
 @media (max-width: 1079px) {
@@ -124,28 +124,30 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; line-height: 1.25; }
 }
 .brand-lockup { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .brand-mark {
-  width: 34px; height: 34px; object-fit: contain; padding: 4px;
-  background: #0D1520; border-radius: 9px;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+  width: 36px; height: 36px; object-fit: contain; padding: 4px;
+  background: #0D1520; border-radius: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.10);
 }
 [data-theme="dark"] .brand-mark {
-  background: transparent; padding: 0; box-shadow: none;
-  filter: drop-shadow(var(--brand-shadow));
+  background: #0D1520; padding: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 0 12px rgba(63, 208, 196, 0.14);
 }
 .brand-title {
   display: flex; align-items: baseline;
-  font: 600 1.32rem/1 var(--serif); letter-spacing: -0.02em;
+  font: 700 20px/1 var(--sans); letter-spacing: -0.025em;
 }
 .brand-title .w1 { color: var(--ink); }
 .brand-title .w2 {
-  font-style: italic; font-weight: 700;
-  background: var(--brand-w2);
-  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-  padding-right: 2px;
+  font-style: normal; font-weight: 700;
+  color: var(--accent-ink);
+  background: none;
+  -webkit-text-fill-color: currentColor;
 }
 .brand-sub {
   font: 500 9.5px/1 var(--mono); color: var(--muted);
-  text-transform: uppercase; letter-spacing: 0.14em; margin-top: 3px;
+  text-transform: uppercase; letter-spacing: 0.14em; margin-top: 4px;
 }
 
 .tabbar {
@@ -199,12 +201,12 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; line-height: 1.25; }
 }
 .site-nav {
   display: inline-flex; align-items: center; gap: 2px;
-  padding: 3px; border: 1px solid var(--line-strong); border-radius: 10px;
+  height: 36px; padding: 4px; border: 1px solid var(--line-strong); border-radius: 12px;
   background: var(--surface-subtle);
 }
 .site-nav a {
   display: inline-flex; align-items: center; justify-content: center;
-  min-height: 30px; padding: 0 11px; border-radius: 7px;
+  height: 28px; padding: 0 12px; border-radius: 8px;
   font: 500 12px/1 var(--sans); color: var(--muted); white-space: nowrap;
   transition: background-color .18s, color .18s;
 }
@@ -793,7 +795,7 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
 <header class="topbar">
   <div class="topbar-in">
     <div class="brand-lockup">
-      <img class="brand-mark" src="/brand-icon.png" alt="LungRay" width="32" height="32">
+      <img class="brand-mark" src="/brand-icon.png" alt="LungRay" width="36" height="36">
       <div>
         <div class="brand-title"><span class="w1">Lung</span><span class="w2">Ray</span></div>
         <div class="brand-sub" data-vi="CẨM NANG KIẾN TRÚC &amp; BỆNH LÝ" data-en="ARCHITECTURE &amp; PATHOLOGY ATLAS">Biomedical CXR Atlas</div>

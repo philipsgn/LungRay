@@ -50,7 +50,18 @@ test("unified 3-tab navigation (Demo, Atlas, Report) exists with exact href->lab
     assert.match(src, /<(?:a|Link)[^>]*href="\/"[^>]*>\s*(?:Demo|\{tr\("Demo",\s*"Demo"\)\})\s*<\/(?:a|Link)>/, `${name} must map '/' -> Demo`);
     assert.match(src, /<(?:a|Link)[^>]*href="\/pipeline-atlas\.html"[^>]*>\s*Atlas\s*<\/(?:a|Link)>/, `${name} must map '/pipeline-atlas.html' -> Atlas`);
     assert.match(src, /<(?:a|Link)[^>]*href="\/report"[^>]*>\s*Report\s*<\/(?:a|Link)>/, `${name} must map '/report' -> Report`);
+    assert.ok(src.includes("/brand-icon.png"), `${name} must render the unified /brand-icon.png emblem`);
+    assert.ok(src.includes("#0D1520"), `${name} must frame /brand-icon.png in the unified #0D1520 rounded-square badge`);
   }
+  assert.match(pacsHeader, /<Menu className="h-4 w-4"/, "Demo header must consolidate secondary controls into the Menu icon button");
+  assert.match(pacsHeader, /id="analysis-settings"[\s\S]*aria-label=\{tr\("Ngôn ngữ giao diện", "Interface language"\)\}[\s\S]*Scan History/, "Demo Menu popover must contain Language toggle and Scan History button");
+  assert.match(atlasHtml, /\.brand-title\s*\{[^}]*font:\s*700 20px\/1 var\(--sans\)/, "Atlas wordmark must use upright bold sans matching Demo & Report");
+  assert.match(atlasHtml, /\.brand-title \.w2\s*\{[^}]*font-style:\s*normal/, "Atlas 'Ray' wordmark must stay upright");
+  assert.match(atlasHtml, /\[data-theme="dark"\] \.brand-mark\s*\{[^}]*background:\s*#0D1520/, "Atlas dark theme must preserve #0D1520 emblem badge");
+  const reportHeader = reportPage.match(/<header[\s\S]*?<\/header>/)?.[0] || "";
+  assert.match(reportHeader, /bg-\[#0D9488\] text-white font-semibold/, "Report active tab pill must use unified teal #0D9488");
+  assert.doesNotMatch(reportHeader, /bg-\[#1E3A5F\]/, "Report header must not use mismatched navy active tab pill");
+  assert.match(reportHeader, /font-sans text-\[20px\] font-bold/, "Report wordmark must use upright bold sans matching Demo & Atlas");
   assert.match(atlasHtml, /id="atlas-lang-toggle"/, "Atlas must provide top-level bilingual VN/EN toggle");
   assert.match(atlasHtml, /localStorage\.setItem\("lungray-atlas-lang"/, "Atlas language toggle must persist to localStorage");
   assert.match(atlasHtml, /localStorage\.getItem\("lungray\.ui\.locale"\)/, "Atlas must sync with Demo locale key");

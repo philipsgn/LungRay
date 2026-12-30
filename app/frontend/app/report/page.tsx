@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import {
   BookOpen,
   Check,
@@ -80,44 +81,51 @@ export default function ReportPage() {
   return (
     <div lang="en" className="min-h-screen bg-[#F8FAFC] text-[#0F172A] antialiased print:bg-white font-sans">
       {/* Sticky Academic Top Bar with Unified 3-Tab Navigation */}
-      <header className="sticky top-0 z-40 h-14 bg-white/95 backdrop-blur-md border-b border-slate-300 print:hidden">
-        <div className="max-w-[1320px] mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <Link href="/" className="font-serif text-lg font-bold tracking-tight text-[#0F172A] whitespace-nowrap">
-              Lung<span className="text-[#0F766E]">Ray</span>
+      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md print:hidden">
+        <div className="max-w-[1460px] mx-auto min-h-[60px] px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+            <Link href="/" className="flex shrink-0 items-center gap-2.5">
+              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#0D1520] p-1 ring-1 ring-slate-900/10">
+                <Image src="/brand-icon.png" alt="LungRay" width={28} height={28} className="h-7 w-7 object-contain" priority />
+              </span>
+              <div className="leading-none">
+                <div className="flex items-baseline font-sans text-[20px] font-bold tracking-[-0.025em] leading-none">
+                  <span className="text-[#0F172A]">Lung</span><span className="text-[#0D9488]">Ray</span>
+                </div>
+                <p className="mt-1 hidden font-mono text-[9.5px] font-medium uppercase leading-none tracking-[0.14em] text-slate-500 sm:block">
+                  Research Monograph
+                </p>
+              </div>
             </Link>
-            <nav aria-label="Primary navigation" className="inline-flex items-center rounded-lg border border-slate-300 bg-slate-100 p-0.5 text-xs font-medium">
+            <nav aria-label="Primary navigation" className="inline-flex h-9 shrink-0 items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-medium">
               <Link
                 href="/"
-                className="rounded-md px-2.5 py-1 text-slate-600 hover:text-slate-950 transition whitespace-nowrap"
+                className="inline-flex h-7 items-center justify-center rounded-lg px-3 text-slate-600 hover:text-slate-950 transition whitespace-nowrap"
               >
                 Demo
               </Link>
               <a
                 href="/pipeline-atlas.html"
-                className="rounded-md px-2.5 py-1 text-slate-600 hover:text-slate-950 transition whitespace-nowrap"
+                className="inline-flex h-7 items-center justify-center rounded-lg px-3 text-slate-600 hover:text-slate-950 transition whitespace-nowrap"
               >
                 Atlas
               </a>
               <Link
                 href="/report"
                 aria-current="page"
-                className="rounded-md px-2.5 py-1 bg-[#1E3A5F] text-white font-semibold shadow-xs whitespace-nowrap"
+                className="inline-flex h-7 items-center justify-center rounded-lg px-3 bg-[#0D9488] text-white font-semibold shadow-xs whitespace-nowrap"
               >
                 Report
               </Link>
             </nav>
-            <span className="text-[11px] font-mono uppercase tracking-wider text-slate-500 truncate hidden lg:inline">
-              English · Research Monograph
-            </span>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => window.print()}
               aria-label={copy.buttons.printPdf}
-              className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-950 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A5F]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-950 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0D9488]"
             >
               <Printer size={13} aria-hidden="true" />
               <span className="hidden sm:inline">{copy.buttons.printPdf}</span>
@@ -126,9 +134,9 @@ export default function ReportPage() {
               type="button"
               onClick={handleCopyBib}
               aria-label={copiedBib ? copy.buttons.copiedBib : copy.buttons.copyBib}
-              className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-950 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A5F]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-950 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0D9488]"
             >
-              {copiedBib ? <Check size={13} className="text-[#0F766E]" aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+              {copiedBib ? <Check size={13} className="text-[#0D9488]" aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
               <span className="hidden sm:inline">{copiedBib ? copy.buttons.copiedBib : copy.buttons.copyBib}</span>
             </button>
           </div>
@@ -136,7 +144,7 @@ export default function ReportPage() {
       </header>
 
       {/* Mobile Collapsible TOC */}
-      <div className="lg:hidden sticky top-14 z-30 bg-white border-b border-slate-200 px-4 py-2 print:hidden">
+      <div className="lg:hidden sticky top-[60px] z-30 bg-white border-b border-slate-200 px-4 py-2 print:hidden">
         <button
           type="button"
           onClick={() => setMobileTocOpen((v) => !v)}
