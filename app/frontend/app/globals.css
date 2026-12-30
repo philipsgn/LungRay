@@ -56,7 +56,7 @@ input[type="range"] {
 }
 
 @media print {
-  .pacs-shell > header, nav, button, input {
+  .pacs-shell > header, .pacs-shell nav, .pacs-shell button, .pacs-shell input {
     display: none !important;
   }
   body {
