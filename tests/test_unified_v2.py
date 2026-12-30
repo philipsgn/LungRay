@@ -729,3 +729,251 @@ def test_nb17_fpn64_contracts_and_zero_leakage():
     assert "lr=3e-4" in source
     for idx, cell in enumerate(code_cells):
         ast.parse("".join(cell["source"]), filename=f"nb17-cell-{idx}")
+
+
+def test_spatial_alpha_selection_constraints_and_fallback():
+    from src.models.unified_multidataset import select_global_and_per_class_spatial_alpha
+
+    # Construct 3 classes on 6 distinct images:
+    # - Cardiomegaly (6 imgs): sharp peak at 0.85 matching [0.25, 0.25, 0.75, 0.75]
+    # - Pneumothorax (6 imgs): lower peak at 0.40 matching [0.0, 0.0, 0.5, 0.5] (empty above 0.45)
+    # - Rare_Box (2 imgs): below min_val_images=5 -> falls back to global alpha
+    maps = np.zeros((6, 15, 8, 8), dtype=np.float32)
+    pairs = []
+    for i in range(6):
+        img_id = f"img_{i}"
+        maps[i, 1, 2:6, 2:6] = 0.85
+        maps[i, 7, 0:4, 0:4] = 0.40
+        pairs.append({"image_id": img_id, "class_idx": 1, "class_name": "Cardiomegaly", "gt_boxes": [[0.25, 0.25, 0.75, 0.75]]})
+        pairs.append({"image_id": img_id, "class_idx": 7, "class_name": "Pneumothorax", "gt_boxes": [[0.0, 0.0, 0.5, 0.5]]})
+        if i < 2:
+            maps[i, 0, 1:3, 1:3] = 0.60
+            pairs.append({"image_id": img_id, "class_idx": 0, "class_name": "Atelectasis", "gt_boxes": [[0.125, 0.125, 0.375, 0.375]]})
+
+    res = select_global_and_per_class_spatial_alpha(
+        pairs,
+        maps,
+        image_ids=[f"img_{i}" for i in range(6)],
+        alphas=(0.20, 0.35, 0.50, 0.70, 0.90),
+        max_empty_rate=0.10,
+        min_val_images=5,
+    )
+    assert res["global_alpha"] == 0.20  # all 3 classes achieve IoU=1.0 at 0.20 and 0.35; tie-break picks lower alpha
+    assert res["per_class"]["Cardiomegaly"]["supported"] is True
+    assert res["per_class"]["Cardiomegaly"]["alpha"] == 0.20  # tie-break proximity to global_alpha
+    assert res["per_class"]["Pneumothorax"]["supported"] is True
+    assert res["per_class"]["Pneumothorax"]["val_empty_rate"] == 0.0
+    assert res["per_class"]["Pneumothorax"]["alpha"] == 0.20
+    assert res["per_class"]["Atelectasis"]["supported"] is False
+    assert "val_images=2" in res["per_class"]["Atelectasis"]["fallback_reason"]
+    assert res["per_class"]["Atelectasis"]["alpha"] == res["global_alpha"]
+
+    # Boundary-hit check when optimal feasible alpha is at upper edge
+    maps_hi = np.zeros((5, 15, 8, 8), dtype=np.float32)
+    pairs_hi = []
+    for i in range(5):
+        maps_hi[i, 1, 0:8, 0:8] = 0.25
+        maps_hi[i, 1, 2:6, 2:6] = 0.95
+        pairs_hi.append({"image_id": f"h_{i}", "class_idx": 1, "class_name": "Cardiomegaly", "gt_boxes": [[0.25, 0.25, 0.75, 0.75]]})
+    res_hi = select_global_and_per_class_spatial_alpha(
+        pairs_hi,
+        maps_hi,
+        image_ids=[f"h_{i}" for i in range(5)],
+        alphas=(0.20, 0.50, 0.90),
+        max_empty_rate=0.10,
+        min_val_images=5,
+    )
+    assert res_hi["global_alpha"] == 0.50
+    assert res_hi["per_class"]["Cardiomegaly"]["boundary_hit"] is None
+
+
+def test_5fold_spatial_alpha_stability_deterministic():
+    from src.models.unified_multidataset import run_5fold_spatial_alpha_stability
+
+    maps = np.zeros((10, 15, 8, 8), dtype=np.float32)
+    pairs = []
+    for i in range(10):
+        maps[i, 1, 2:6, 2:6] = 0.80
+        maps[i, 7, 0:4, 0:4] = 0.45
+        pairs.append({"image_id": f"s_{i}", "class_idx": 1, "class_name": "Cardiomegaly", "gt_boxes": [[0.25, 0.25, 0.75, 0.75]]})
+        pairs.append({"image_id": f"s_{i}", "class_idx": 7, "class_name": "Pneumothorax", "gt_boxes": [[0.0, 0.0, 0.5, 0.5]]})
+
+    r1 = run_5fold_spatial_alpha_stability(pairs, maps, image_ids=[f"s_{i}" for i in range(10)], alphas=(0.25, 0.40, 0.60, 0.80), n_splits=5, seed=42)
+    r2 = run_5fold_spatial_alpha_stability(pairs, maps, image_ids=[f"s_{i}" for i in range(10)], alphas=(0.25, 0.40, 0.60, 0.80), n_splits=5, seed=42)
+    assert r1 == r2
+    assert len(r1["global_fold_alphas"]) == 5
+    assert r1["per_class"]["Pneumothorax"]["max"] <= 0.40
+
+
+def test_fit_5fold_oof_platt_and_operating_points():
+    from src.models.unified_multidataset import fit_5fold_oof_platt_and_operating_points
+
+    rng = np.random.default_rng(7)
+    n = 300
+    cls = ("A", "B", "C")
+    y = np.zeros((n, 3), dtype=np.float64)
+    z = rng.normal(-2.0, 0.8, size=(n, 3))
+    m = np.ones((n, 3), dtype=np.float64)
+    # Class A: realistic overlap, 50 positives -> both triage and confirm feasible with confirm >= triage
+    y[:50, 0] = 1.0
+    z[:50, 0] = rng.normal(1.2, 1.0, size=50)
+    # Class B: only 5 positives -> confirm MUST be None
+    y[:5, 1] = 1.0
+    z[:5, 1] = rng.normal(2.5, 0.5, size=5)
+    # Class C: unobserved -> identity Platt & both None
+    m[:, 2] = 0.0
+
+    res1 = fit_5fold_oof_platt_and_operating_points(z, y, m, class_names=cls, l2_reg=0.05, n_splits=5, seed=42)
+    res2 = fit_5fold_oof_platt_and_operating_points(z, y, m, class_names=cls, l2_reg=0.05, n_splits=5, seed=42)
+    assert np.allclose(res1["oof_probs"], res2["oof_probs"])
+    assert res1["platt_params"]["A"]["fitted"] is True and res1["platt_params"]["A"]["a"] > 0
+    assert res1["triage_thresholds"]["A"] is not None
+    assert res1["confirm_thresholds"]["A"] is not None
+    assert res1["confirm_thresholds"]["A"] >= res1["triage_thresholds"]["A"]
+    assert res1["confirm_thresholds"]["B"] is None
+    assert res1["triage_thresholds"]["C"] is None and res1["confirm_thresholds"]["C"] is None
+    assert res1["platt_params"]["C"]["fitted"] is False
+
+
+def test_paired_image_bootstrap_localization_and_classification():
+    from src.models.unified_multidataset import (
+        compute_binary_ece,
+        compute_paired_image_bootstrap_classification,
+        compute_paired_image_bootstrap_localization,
+    )
+
+    p_a = [
+        {"image_id": "i1", "class_name": "Cardiomegaly", "iou": 0.6},
+        {"image_id": "i1", "class_name": "Pneumothorax", "iou": 0.1},
+        {"image_id": "i2", "class_name": "Cardiomegaly", "iou": 0.7},
+        {"image_id": "i2", "class_name": "Pneumothorax", "iou": 0.2},
+    ]
+    p_b = [
+        {"image_id": "i1", "class_name": "Cardiomegaly", "iou": 0.7},
+        {"image_id": "i1", "class_name": "Pneumothorax", "iou": 0.3},
+        {"image_id": "i2", "class_name": "Cardiomegaly", "iou": 0.8},
+        {"image_id": "i2", "class_name": "Pneumothorax", "iou": 0.4},
+    ]
+    loc = compute_paired_image_bootstrap_localization(
+        {"a": p_a, "b": p_b}, n_boot=200, seed=42, comparisons=[("b", "a")]
+    )
+    assert loc["paired_deltas"]["b_minus_a"]["pair_weighted"]["ci_low"] > 0.0
+    assert loc["paired_deltas"]["b_minus_a"]["macro_6"]["ci_low"] > 0.0
+    assert loc["paired_deltas"]["b_minus_a"]["pair_weighted"]["valid_replicates"] == 200
+
+    rng = np.random.default_rng(123)
+    y = (rng.random((40, 2)) > 0.7).astype(np.float64)
+    m = np.ones_like(y)
+    p_raw = np.clip(0.35 + 0.45 * y + rng.normal(0, 0.05, size=y.shape), 0.01, 0.99)
+    p_cal = np.clip(0.10 + 0.80 * y + rng.normal(0, 0.05, size=y.shape), 0.01, 0.99)
+    cls_res = compute_paired_image_bootstrap_classification(y, m, p_raw, p_cal, class_names=("C0", "C1"), n_boot=200, seed=42)
+    assert cls_res["delta_cal_minus_raw"]["mean_brier"]["ci_high"] < 0.0
+    assert cls_res["ece_bootstrap_computed"] is True
+    expected_ece = 0.5 * (compute_binary_ece(y[:, 0], p_cal[:, 0]) + compute_binary_ece(y[:, 1], p_cal[:, 1]))
+    assert abs(cls_res["calibrated"]["mean_ece_point"] - expected_ece) < 1e-5
+
+
+def test_nb18_calibration_contracts_and_zero_leakage():
+    import typing
+    import warnings
+    from src.models.unified_multidataset import (
+        compute_binary_ece,
+        compute_paired_image_bootstrap_classification,
+        compute_paired_image_bootstrap_localization,
+        fit_5fold_oof_platt_and_operating_points,
+        select_global_and_per_class_spatial_alpha,
+    )
+
+    # L1: Sequence annotation must resolve cleanly via typing.get_type_hints
+    hints = typing.get_type_hints(select_global_and_per_class_spatial_alpha)
+    assert "val_pairs" in hints
+
+    # M4: Missing expected class initializes with unsupported fallback to global_alpha
+    m_small = np.zeros((5, 15, 8, 8), dtype=np.float32)
+    p_small = []
+    for i in range(5):
+        m_small[i, 1, 2:6, 2:6] = 0.8
+        p_small.append({"image_id": f"m_{i}", "class_idx": 1, "class_name": "Cardiomegaly", "gt_boxes": [[0.25, 0.25, 0.75, 0.75]]})
+    res_m = select_global_and_per_class_spatial_alpha(
+        p_small, m_small, image_ids=[f"m_{i}" for i in range(5)],
+        alphas=(0.30, 0.60), expected_classes=("Cardiomegaly", "Pneumothorax"),
+    )
+    assert res_m["per_class"]["Pneumothorax"]["supported"] is False
+    assert res_m["per_class"]["Pneumothorax"]["alpha"] == res_m["global_alpha"]
+
+    # L4: Constrained confirm >= triage branch exercised explicitly (perfectly separable class)
+    rng = np.random.default_rng(7)
+    y_sep = np.zeros((200, 1), dtype=np.float64)
+    z_sep = rng.normal(-2.5, 0.5, size=(200, 1))
+    y_sep[:40, 0] = 1.0
+    z_sep[:40, 0] = rng.normal(3.0, 0.5, size=40)
+    sep_res = fit_5fold_oof_platt_and_operating_points(z_sep, y_sep, np.ones_like(y_sep), class_names=("A",))
+    assert sep_res["diagnostics"]["A"]["confirm"].get("constrained_to_ge_triage") is True
+    assert sep_res["confirm_thresholds"]["A"] >= sep_res["triage_thresholds"]["A"]
+
+    # L2 + M1: Sparse bootstrap emits zero "Mean of empty slice" warnings and computes exact ECE bootstrap
+    p_x = [{"image_id": "i0", "class_name": "Cardiomegaly", "iou": 0.5}, {"image_id": "i1", "class_name": "Pneumothorax", "iou": 0.2}]
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        compute_paired_image_bootstrap_localization({"a": p_x, "b": p_x}, n_boot=50, seed=1, comparisons=[("b", "a")])
+        y_sp = np.array([[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [0.0, 0.0]])
+        m_sp = np.array([[1.0, 0.0], [0.0, 1.0], [0.0, 1.0], [1.0, 0.0]])
+        p_sp = np.full_like(y_sp, 0.4)
+        cls_sp = compute_paired_image_bootstrap_classification(y_sp, m_sp, p_sp, p_sp, class_names=("A", "B"), n_boot=50, seed=1)
+        assert cls_sp["ece_bootstrap_computed"] is True
+        exp_ece = 0.5 * (compute_binary_ece(y_sp[m_sp[:, 0] > 0, 0], p_sp[m_sp[:, 0] > 0, 0]) + compute_binary_ece(y_sp[m_sp[:, 1] > 0, 1], p_sp[m_sp[:, 1] > 0, 1]))
+        assert abs(cls_sp["calibrated"]["mean_ece_point"] - exp_ece) < 1e-6
+    assert not any("Mean of empty slice" in str(w.message) for w in caught)
+
+    # Notebook contract checks (H1-H4, M2-M5, L3)
+    nb_path = Path("kaggle/18_phase_b6_spatial_calibration_serving.ipynb")
+    data = json.loads(nb_path.read_text(encoding="utf-8"))
+    assert data["nbformat"] == 4
+    code_cells = [c for c in data["cells"] if c["cell_type"] == "code"]
+    assert len(code_cells) == 5
+    assert all(not c.get("outputs") for c in code_cells)
+    cell_sources = ["".join(c["source"]) for c in code_cells]
+    full_source = "\n".join(cell_sources)
+    for token in (
+        "cac6c215431ea66898b3369004b761e681b6471d23352ef5681565e0f7b8ba98",
+        "UnifiedFPNLocalizationNet",
+        "encode_chexpert_row",
+        'forbidden=("split", "subset")',
+        "BOX_CLASS_NAMES",
+        "select_global_and_per_class_spatial_alpha",
+        "run_5fold_spatial_alpha_stability",
+        "fit_5fold_oof_platt_and_operating_points",
+        "compute_paired_image_bootstrap_localization",
+        "compute_paired_image_bootstrap_classification",
+        "spatial_thresholds_v5.json",
+        "platt_l2_v5.json",
+        "operating_thresholds_v5.json",
+        "validation_selection.json",
+        "phase_b6_v5_serving_bundle.zip",
+        "frozen_before_holdout_evaluation",
+        "torch.inference_mode()",
+        "nb17_probs = nb17_maps_npz[\"spatial_probs\"]",
+        "nb16_probs = nb16_maps_npz[\"spatial_probs\"]",
+        "np.isfinite(y_true[:, c])",
+    ):
+        assert token in full_source, f"Missing token {token}"
+    # Zero training / optimizer in NB18
+    assert ".backward()" not in full_source
+    assert "AdamW" not in full_source
+    assert "optimizer" not in full_source.lower() or "zero optimizer" in full_source.lower()
+    # H4: Cell 2 must not filter holdout boxes prematurely
+    assert "VINDR_HOLD_BOX" not in cell_sources[1]
+    # Cell 4 MUST freeze calibration artifacts without touching holdout arrays
+    cell4 = cell_sources[3]
+    assert "nb17_loc_pairs_all" not in cell4
+    assert "nb17_spatial_maps_all" not in cell4
+    assert "cls_npz" not in cell4
+    assert "FROZEN_HASHES" in cell4
+    # M3 + M5: Cell 5 MUST verify frozen hashes and reload JSONs before scoring
+    cell5 = cell_sources[4]
+    assert cell5.index("FROZEN_HASHES") < cell5.index("nb17_loc_pairs_all")
+    assert "frozen_spatial" in cell5 and "frozen_platt" in cell5 and "frozen_ops" in cell5
+    assert "spatial_sel" not in cell5 and "cal_vin_maj" not in cell5
+    assert "len(nb17_ids) != 759" in cell5 and "len(nb17_pairs_all) != 1253" in cell5
+    for idx, src in enumerate(cell_sources):
+        ast.parse(src, filename=f"nb18-cell-{idx}")
