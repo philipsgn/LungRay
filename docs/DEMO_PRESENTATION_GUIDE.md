@@ -518,3 +518,23 @@ Nghiệm thu MVP 2D ngày 13-12-2026: Python xác nhận 456 bài qua lượt to
 - **Hướng trình diễn thống nhất**: Khi demo mục Giải phẫu lồng ngực (hoặc `/anatomy`), trình bày rõ đây là **một giao diện thống nhất cho mọi người dùng** (không tách chế độ Bác sĩ/Người bệnh), dùng sơ đồ vector 2D 8 mốc chuẩn FMA với hai kiểu hiển thị `Màu giải phẫu` và `X-quang PA` chỉ mang tính giáo dục tham khảo tổng quát, không phải ảnh chụp của ca bệnh và không gán tỷ lệ hay vị trí tổn thương.
 - **Trạng thái 3D & BP3D 4.3**: Giải thích rõ nút 3D được giữ khóa có chủ đích vì BP3D 4.0 thiếu nhu mô phổi và BP3D 4.3 đã chốt dừng `STOP_AS_UNQUALIFIED_CANDIDATE` (`results/13_12_bp3d43_desk_review/DESK_REVIEW_REPORT.md`); lộ trình 3D kế tiếp dùng nguồn CT chuẩn `TotalSegmentator` `CC BY 4.0` (7 cấu trúc, `GLB <= 4.0 MiB`) lưu tại `docs/ANATOMY_3D_IMPLEMENTATION_PLAN.md`.
 - **Kiểm chứng & Bằng chứng mới**: OOD-to-RAG trên backend Standard CADx xác nhận tại `results/14_12_ood_rag_completion/evidence.json`; tự kiểm kỹ thuật Atlas 2D thống nhất và một đợt nghiệm thu cuối lưu tại `results/14_12_atlas_unified_audit/`. Chưa thay đổi checkpoint/ngưỡng; chưa commit/push/deploy.
+
+
+## Kịch bản Trình diễn & Câu hỏi Phản biện Bổ sung: Phase B6 (`NB18`) & Milestones 1–3 — 30-12-2026
+
+### 1. Điểm nhấn trình diễn trên giao diện PACS mới (Milestones 1–3)
+1. **Chế độ vận hành kép (`Triage` / `Confirm`)**: Trình bày cách tách biệt giữa ngưỡng sàng lọc độ nhạy cao (`Triage`) và ngưỡng xác nhận ít cảnh báo giả (`Confirm`), nhấn mạnh hệ thống xuất `null` rõ ràng cho các lớp chưa đủ điều kiện thống kê thay vì mượn ngưỡng cũ.
+2. **Vòng lặp bác sĩ duyệt (`HITL Review`) & Chuỗi kiểm toán SHA-256 `v2`**: Thực hiện `Agree` hoặc `Flag False Positive`, giải thích cơ chế lưu SQL (PostgreSQL/SQLite + Alembic) và kiểm tra tính toàn vẹn chuỗi băm trước khi đưa vào thống kê telemetry.
+3. **Thanh Telemetry trực tiếp & Kho tri thức Markdown có phiên bản**: Giới thiệu 16 tệp hướng dẫn Markdown dưới `knowledge_base/guidelines/` đồng bộ vector 384D và khóa OOD/RAG theo `study_id` đã lưu ở backend.
+
+### 2. Bộ 5 câu hỏi phản biện chuyên sâu về `NB16`–`NB18` (trả lời trung thực theo kiểm toán Codex CLI)
+1. **Vì sao NB17 `64×64` FPN vượt `0.35` IoU tổng thể (`0.3802`) nhưng `Pneumothorax` lại sụt từ `0.3428` xuống `0.0494`?**
+   - *Trả lời*: Nguyên nhân chính là hiện tượng đói ngưỡng toàn cục tại `α = 0.75` (chạm biên lưới tìm kiếm cũ vì các lớp phổ biến như `Cardiomegaly` lợi hơn ở `α` cao), làm `9/16` hộp `Pneumothorax` bị rỗng. Khi **NB18-B** hiệu chuẩn ngưỡng theo từng lớp trên tập validation với ràng buộc hộp rỗng `≤ 10%`, `Pneumothorax` tự động chọn `α = 0.35` và phục hồi lên **`0.2763`** (`0/16` hộp rỗng), kéo Macro-6 IoU tăng từ `0.2832` lên **`0.3290`** và Pair-Weighted IoU lên **`0.3945`** (`+18.9%` so với NB16).
+2. **Việc mở rộng lưới và chọn `α_c` sau khi xem kết quả NB17 có gây rò rỉ dữ liệu kiểm thử không?**
+   - *Trả lời*: Mọi tham số (`α_c`, Platt-L2, ngưỡng Triage/Confirm) đều được khớp **độc quyền trên validation** và khóa mã SHA-256 trong `validation_selection.json` trước khi đánh giá một lần trên holdout. Tuy nhiên, vì giả thuyết phân tích được hình thành sau khi xem lỗi NB17 trên holdout, chúng tôi công bố minh bạch đây là bằng chứng **khám phá trên holdout đã tái kiểm tra** và cần một tập xác nhận độc lập trước khi tuyên bố lâm sàng.
+3. **Định vị `0.3945` có còn là WSOL thuần từ nhãn mức ảnh không?**
+   - *Trả lời*: Không. Trong khi NB14/NB15 là WSOL thuần (`0.1728 → 0.1960`), nhánh NB16/NB17/NB18 là **semi-supervised box-guided localization** sử dụng hộp huấn luyện của VinDr-CXR. Hai chế độ giám sát được báo cáo tách biệt rõ ràng trong luận văn và biểu đồ `fig4_localization_iou_progression.png`.
+4. **Vì sao chưa bật ngay `unified_convnext_v5_fpn64` làm mặc định trên bản Serving hiện tại?**
+   - *Trả lời*: Kết quả NB18 đạt `6/6` tiêu chí số học và được Codex CLI xếp loại **Conditional GO**. Để đảm bảo an toàn phần mềm, cần hoàn tất adapter suy luận `v5` và kiểm thử parity (SHA-256 checkpoint, tiền xử lý, thứ tự lớp, Platt-L2 và xử lý `null`) trước khi thêm ID vào `CALIBRATED_V2_MODEL_IDS`.
+5. **Những hạn chế định lượng nào còn tồn tại ở NB18-B?**
+   - *Trả lời*: (a) `Global`, `Cardiomegaly` và `Pleural Thickening` chạm biên trên `α = 0.90`; (b) `Nodule` không đạt ràng buộc `≤ 10%` hộp rỗng trên validation nên quay về `α = 0.90` (`23.6%` hộp rỗng trên holdout); (c) cỡ mẫu `Pneumothorax` nhỏ (`n = 16` cặp) nên khoảng tin cậy rộng và vẫn thấp hơn NB16 (`0.3428`); (d) một số điểm vận hành Confirm trên holdout có PPV thấp hơn mục tiêu validation (như `Nodule` majority Confirm) nên cần tiếp tục hiệu chuẩn theo bối cảnh bệnh viện.

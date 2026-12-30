@@ -871,3 +871,57 @@ Nghiệm thu MVP 2D ngày 13-12-2026: Python xác nhận 456 bài qua lượt to
 - **Giao diện Atlas 2D thống nhất**: Loại bỏ hoàn toàn hướng tách chế độ Bác sĩ / Người bệnh; bản nâng cấp trong workspace (`ThoracicAnatomy.tsx`, `globals.css`) mở rộng lên 8 mốc chuẩn FMA trên 5 lớp (`FMA7394 · FMA7395 / FMA7396`, `FMA7309`, `FMA7310`, `FMA7088`, `FMA13322 (R) · FMA13323 (L)`, `FMA7485` nét đứt mờ ở kiểu X-quang PA, `FMA7480`, `FMA13295`), tương tác SVG và bàn phím an toàn, bật/tắt nhãn và chuyển kiểu hiển thị `Màu giải phẫu` / `X-quang PA` (không phải phim bệnh nhân hay công cụ định vị tổn thương).
 - **Kết luận nguồn BP3D 4.3 & Kế hoạch 3D**: Desk review chốt `STOP_AS_UNQUALIFIED_CANDIDATE` (`results/13_12_bp3d43_desk_review/DESK_REVIEW_REPORT.md`), phân biệt rõ `68` OBJ, `68` GLB preview, `30` tệp lịch sử bảo vệ và `177` mục chỉ mục hash (`mesh_edits = 0`, `pending = true`, `release_approved = false`). Kế hoạch 3D tiếp theo dùng nguồn CT mở `TotalSegmentator` (`CC BY 4.0`, 7 cấu trúc đồng bộ 2D, `GLB <= 4.0 MiB`) lưu tại `docs/ANATOMY_3D_IMPLEMENTATION_PLAN.md`.
 - **Nghiệm thu & Tự kiểm**: Không tái sử dụng số kiểm thử cũ ngày 13-12-2026 cho bản nâng cấp mới; hồ sơ tự kiểm kỹ thuật, kiểm tra WCAG AA/bàn phím/desktop/mobile và một đợt nghiệm thu cuối lưu tại `results/14_12_atlas_unified_audit/`, cùng bằng chứng OOD-to-RAG tại `results/14_12_ood_rag_completion/evidence.json`. Toàn bộ chỉ số AI/RAG lịch sử giữ nguyên; chưa commit/push/deploy.
+
+
+## Bổ sung Thực nghiệm Phase B4–B6 (Định vị FPN-64, Hiệu chuẩn Platt-L2) & Kiến trúc Bền vững (Milestones 1–3) — 30-12-2026
+
+### 1. Kiến trúc Phục vụ Bền vững & Kiểm toán Lâm sàng (Milestones 1–3)
+Hệ thống backend FastAPI được nâng cấp lên tầng lưu trữ chuẩn hóa gồm 6 bảng ORM thông qua SQLAlchemy và Alembic (`model_registry`, `studies`, `study_predictions`, `clinician_reviews`, `rag_audit_logs`, `knowledge_chunks`), tương thích PostgreSQL (`postgresql+psycopg2://`) và SQLite cục bộ. Mọi thao tác đánh giá lâm sàng (Human-in-the-Loop: `Agree` hoặc `Flag False Positive`) được bảo vệ bởi chuỗi băm SHA-256 `hash_version="v2"` nhằm phát hiện chỉnh sửa trái phép; các bản ghi không nguyên vẹn được loại trừ tự động khỏi thống kê telemetry. Phân quyền truy cập (RBAC) được gắn trực tiếp với khóa API phía máy chủ (`LUNGRAY_CLINICIAN_API_KEY`, `LUNGRAY_VIEWER_API_KEY`), chặn leo thang quyền qua header phía client và khóa chặt luồng `/api/v1/rag-query` theo `study_id` đã lưu. Kho tri thức lâm sàng gồm `manifest.json` và 16 tệp hướng dẫn Markdown có phiên bản (`knowledge_base/guidelines/`), được mã hóa thành vector 384 chiều L2-normalized và nạp idempotent vào cơ sở dữ liệu. Giao diện PACS bổ sung công tắc chế độ vận hành kép (`Triage` / `Confirm`) và thanh telemetry trực tiếp. Kết quả xác nhận kiểm thử: `tests/test_unified_v2.py` **35/35 đạt chuẩn**, `tests/test_api_backend.py` **28/28**, `tests/test_persistence_and_hitl.py` **4/4**, `tests/test_knowledge_base_pipeline.py` **5/5**, kiểm thử Frontend `node --test scripts/test-*.cjs` **90/90**, ESLint `0` cảnh báo.
+
+### 2. Thực nghiệm Định vị Có Hướng dẫn Hộp Bán Giám sát (`NB16`–`NB18`)
+Trên cùng tập VinDr-CXR holdout cố định gồm **759 ảnh dương tính với hộp chuẩn (1.253 cặp ảnh–lớp)**, kiến trúc `UnifiedFPNLocalizationNet` (`64×64` Multiscale FPN, checkpoint `best_unified_convnext_v5_fpn64.pth`, SHA-256 `cac6c215431ea66898b3369004b761e681b6471d23352ef5681565e0f7b8ba98`) được đánh giá đối chiếu với `NB16` (`32×32`, `α = 0.55`). Ở **NB18 (`Phase B6`)**, trọng số `v5` được đóng băng hoàn toàn; mọi ngưỡng không gian (`α ∈ [0.20..0.90]`, ràng buộc hộp rỗng ≤ 10%, tối thiểu 5 ảnh validation/lớp) được khớp độc quyền trên `vindr_val`, đóng băng mã SHA-256 trong `validation_selection.json` trước khi đánh giá một lần trên holdout. Kiểm toán số học độc lập bởi Codex CLI xác nhận `max_abs_iou_err = 5.29e-7` và **đạt 6/6 tiêu chí nghiệm thu**.
+
+| Phiên bản mô hình / Ngưỡng | Pair-Weighted IoU | Macro-6 IoU | Non-Cardiomegaly IoU | Hit-rate ≥ 0.30 | Hit-rate ≥ 0.50 | Hộp rỗng |
+|:---|---:|---:|---:|---:|---:|---:|
+| NB16 (`32×32`, global `α = 0.55`) | 0.3318 | 0.2980 | 0.1639 | 47.65% | 38.15% | 39 |
+| NB17 (`64×64` FPN, global `α = 0.75`) | 0.3802 | 0.2832 | 0.2048 | 53.39% | 42.54% | 85 |
+| NB18-A (`64×64` FPN, global `α = 0.90`) | 0.3903 | 0.2699 | 0.2109 | 54.59% | 43.18% | 110 |
+| **NB18-B (`64×64` FPN, per-class `α_c`)** | **0.3945** | **0.3290** | **0.2175** | **55.15%** | **42.94%** | **83** |
+
+| Lớp bệnh học (VinDr Holdout) | Số cặp (`n`) | NB16 (`α=0.55`) | NB17 (`α=0.75`) | NB18-B (`α_c`) | Ngưỡng `α_c` | Hộp rỗng NB18-B |
+|:---|---:|---:|---:|---:|---:|---:|
+| Atelectasis | 34 | 0.2730 | 0.2618 | **0.2773** | 0.30 | 2 (5.9%) |
+| Cardiomegaly | 440 | 0.6421 | 0.7043 | **0.7217** | 0.90 | 6 (1.4%) |
+| Effusion | 197 | 0.3114 | 0.3219 | **0.3327** | 0.85 | 12 (6.1%) |
+| Nodule | 174 | 0.1317 | 0.2218 | 0.2113 | 0.90* | 41 (23.6%) |
+| Pleural Thickening | 392 | 0.0872 | 0.1397 | **0.1547** | 0.90 | 22 (5.6%) |
+| Pneumothorax | 16 | 0.3428 | 0.0494 | **0.2763** | 0.35 | 0 (0.0%) |
+
+*Ghi chú: `Nodule` không đạt ràng buộc tỷ lệ hộp rỗng ≤ 10% trên tập validation nên quay về ngưỡng toàn cục dự phòng `α = 0.90`.*
+
+**Khoảng tin cậy Bootstrap 95% ghép cặp theo ảnh (10.000 lượt lặp, `seed = 42`):**
+- `NB18-B − NB16`: Pair-Weighted `[+0.0543, +0.0711]`; Macro-6 `[+0.0143, +0.0468]`; Non-Cardiomegaly `[+0.0422, +0.0650]`.
+- `NB18-B − NB17`: Pair-Weighted `[+0.0095, +0.0192]`; Macro-6 `[+0.0223, +0.0693]`; Pneumothorax `[+0.1177, +0.3468]`.
+
+### 3. Hiệu chuẩn Xác suất Platt-L2 Đa Nguồn (NB18, `λ = 0.05`)
+Kiểm toán độc lập trên 32 tổ hợp lớp–nguồn (`max_abs_err = 4.98e-7`) xác nhận Platt-L2 giữ nguyên hoàn toàn AUROC/AUPRC đơn điệu trong khi giảm mạnh sai số Brier, NLL và 15-bin ECE; cả 12 khoảng tin cậy 95% bootstrap của chênh lệch (`calibrated − raw`) đều nằm hoàn toàn dưới 0.
+
+| Nguồn đánh giá | Số ảnh (`n`) | Macro AUROC (Raw = Cal) | Brier (Raw → Cal) | NLL (Raw → Cal) | 15-Bin ECE (Raw → Cal) | 95% CI Δ ECE |
+|:---|---:|---:|---:|---:|---:|:---|
+| VinDr majority (5 lớp cốt lõi) | 3.000 | 0.9825 | 0.0495 → 0.0225 | 0.2046 → 0.0977 | 0.1521 → 0.0608 | `[-0.0924, -0.0900]` |
+| VinDr union (5 lớp cốt lõi) | 3.000 | 0.9685 | 0.0472 → 0.0258 | 0.1990 → 0.1062 | 0.1355 → 0.0493 | `[-0.0869, -0.0844]` |
+| NIH-CXR14 test (14 lớp) | 21.884 | 0.8276 | 0.1311 → 0.0497 | 0.4395 → 0.2083 | 0.2956 → 0.0921 | `[-0.2038, -0.2028]` |
+| CheXpert eval (8 lớp U-Ignore) | 20.000 | 0.8610 | 0.1249 → 0.1040 | 0.3974 → 0.3399 | 0.1424 → 0.0793 | `[-0.0670, -0.0590]` |
+
+*Trạng thái hình minh họa khoa học (300 DPI, sinh trực tiếp từ dữ liệu JSON tại `scripts/generate_paper_figures.py`):*
+- `results/paper_figures/fig1_learning_curves_18ep.png`: Quỹ đạo hội tụ phân loại và Box-IoU (`NB13` → `NB17`).
+- `results/paper_figures/fig2_per_class_3hospitals_auroc.png`: Ma trận AUROC từng bệnh lý trên 3 bệnh viện (`v5 FPN-64`).
+- `results/paper_figures/fig3_calibration_alert_burden.png`: Giảm sai số 15-bin ECE (4 nguồn `NB18`) và gánh nặng cảnh báo giả (`Phase A`).
+- `results/paper_figures/fig4_localization_iou_progression.png`: Tiến trình định vị từ WSOL thuần (`NB14`/`NB15`) đến `NB18-B` (`0.3945`).
+
+### 4. Công bố Minh bạch 5 Giới hạn Phương pháp luận
+1. **Bão hòa biên trên ngưỡng `α`**: Ngưỡng `Global`, `Cardiomegaly` và `Pleural Thickening` đều đạt biên trên `0.90` của lưới tìm kiếm; cực trị không ràng buộc trên validation chưa được xác định.
+2. **Hạn chế lớp `Nodule`**: Không đạt điều kiện tỷ lệ hộp rỗng ≤ 10% trên validation nên sử dụng ngưỡng dự phòng `0.90`, dẫn đến `23.6%` (`41/174`) dự đoán rỗng trên holdout.
+3. **Độ bất định cỡ mẫu `Pneumothorax`**: Chỉ có `n = 16` cặp hộp; kết quả phục hồi mạnh so với NB17 (`0.0494 → 0.2763`) nhưng vẫn thấp hơn NB16 (`0.3428`, khoảng tin cậy 95% của `NB18-B − NB16` là `[-0.1253, -0.0088]`).
+4. **Tái kiểm tra tập holdout**: Giả thuyết hiệu chuẩn ngưỡng theo lớp được hình thành sau khi phân tích lỗi holdout của NB17. Dù toàn bộ tham số được khớp độc quyền trên validation và đóng băng mã băm trước khi đánh giá một lần, kết quả NB18 mang tính khám phá và cần được kiểm định trên tập dữ liệu độc lập mới.
+5. **Chế độ giám sát định vị & Trạng thái phục vụ**: Mô hình `v5 FPN-64` áp dụng **semi-supervised box-guided localization** dùng hộp huấn luyện VinDr-CXR (khác quy ước WSOL thuần trong Ràng buộc 4 ban đầu). Phiên bản `unified_convnext_v5_fpn64` đang ở trạng thái **Conditional GO** và chưa được bật mặc định trên serving cho đến khi hoàn tất adapter và kiểm thử parity.
