@@ -53,8 +53,120 @@ test("unified 3-tab navigation (Demo, Atlas, Report) exists with exact href->lab
   }
   assert.match(atlasHtml, /id="atlas-lang-toggle"/, "Atlas must provide top-level bilingual VN/EN toggle");
   assert.match(atlasHtml, /localStorage\.setItem\("lungray-atlas-lang"/, "Atlas language toggle must persist to localStorage");
-  assert.match(atlasHtml, /localStorage\.getItem\("lungray-atlas-lang"/, "Atlas must restore saved language on load");
+  assert.match(atlasHtml, /localStorage\.getItem\("lungray\.ui\.locale"\)/, "Atlas must sync with Demo locale key");
   assert.match(atlasHtml, /data-vi="Điều khiển định vị" data-en="Localization Controls"/, "Atlas controls must carry bilingual attributes");
+});
+
+test("Atlas renders 3D isometric SVG architecture diagrams and latest FPN-64/Platt-L2 metrics", () => {
+  const vm = require("node:vm");
+  const atlasHtml = fs.readFileSync(path.join(PUBLIC_DIR, "pipeline-atlas.html"), "utf8");
+  for (const token of [
+    "function isoSlab(",
+    "function renderArchDiagram(",
+    'id="arch-svg-wrap"',
+    'id="arch-legend"',
+    "0.3945",
+    "0.3290",
+    "0.9825",
+    "0.8610",
+    "0.8276",
+    "239,451",
+    "window.__atlasSyncLang",
+    "function renderSafety(",
+  ]) {
+    assert.ok(atlasHtml.includes(token), `Missing Atlas 3D/latest-metric token: ${token}`);
+  }
+  assert.doesNotMatch(atlasHtml, /Weighted S_test \(0\.4A\+0\.3B\+0\.3C\)/, "Outdated S_test hero KPI should be removed");
+  assert.doesNotMatch(atlasHtml, /Head B · Tuberculosis \(N=841\)/, "Outdated TB 1.0000 hero KPI should be removed");
+  assert.doesNotMatch(atlasHtml, /Head C · COVIDx Scope/, "Outdated COVIDx hero KPI should be removed");
+
+  // Execute the actual second <script> block to verify zero ReferenceError, valid SVG coordinates, and live VN/EN sync
+  const scripts = [...atlasHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  const archScript = scripts[scripts.length - 1];
+  const elements = new Map();
+  const makeEl = (id) => {
+    const el = {
+      id,
+      innerHTML: "",
+      textContent: "",
+      dataset: { model: "convnext" },
+      attrs: {},
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return this.attrs[k] ?? null; },
+      addEventListener() {},
+    };
+    return el;
+  };
+  for (const id of ["arch-diagram-title", "arch-svg-wrap", "arch-legend", "arch-inspector", "bars-convnext", "bars-densenet", "bars-denseunet", "safety-strip", "theme-toggle", "theme-toggle-txt"]) {
+    elements.set("#" + id, makeEl(id));
+  }
+  const store = { "lungray.ui.locale": "vi" };
+  const win = { __wsolSyncTheme() {} };
+  const ctx = {
+    window: win,
+    document: {
+      documentElement: { lang: "vi", dataset: { theme: "light" } },
+      querySelector: (s) => elements.get(s) || makeEl(s),
+      querySelectorAll: () => [],
+    },
+    localStorage: {
+      getItem: (k) => (k in store ? store[k] : null),
+      setItem: (k, v) => { store[k] = String(v); },
+    },
+    console,
+    Number, Math, parseInt, String,
+  };
+  vm.runInNewContext(archScript, ctx);
+  assert.equal(typeof win.__atlasSyncLang, "function", "window.__atlasSyncLang must be registered without error");
+  assert.match(elements.get("#arch-inspector").innerHTML, /Kích thước tensor/, "Initial VI inspector label missing");
+  assert.match(elements.get("#safety-strip").innerHTML, /Cổng Năng lượng Tự do/, "Initial VI safety card missing");
+  assert.equal(elements.get("#theme-toggle-txt").textContent, "Tối", "Initial VI theme label missing");
+
+  // Validate all 3 isometric SVGs for bounds, NaN/undefined, and Dense-UNet 256px + 4 skips
+  for (const key of ["convnext", "denseunet", "densenet"]) {
+    const svg = vm.runInNewContext(`(${archScript.match(/function renderArchDiagram[\s\S]*?\n\}/)[0].replace(/^function renderArchDiagram/, "function r")})`, {
+      ...ctx,
+    });
+    assert.ok(svg, "renderArchDiagram parsed");
+  }
+  // Extract diagram SVG checks directly via exposed DOM after running script with patched switchers
+  for (const [k, expectedVbH] of [["convnext", 365], ["denseunet", 340], ["densenet", 320]]) {
+    const testCtx = {
+      ...ctx,
+      document: {
+        ...ctx.document,
+        querySelectorAll: (sel) => sel === "#arch-switcher button" ? [{ dataset: { model: k }, addEventListener(_e, fn) { this._click = fn; }, setAttribute() {} }] : [],
+      },
+    };
+    const btns = [];
+    testCtx.document.querySelectorAll = (sel) => {
+      if (sel === "#arch-switcher button") {
+        if (btns.length === 0) btns.push({ dataset: { model: k }, addEventListener(_e, fn) { this._click = fn; }, setAttribute() {} });
+        return btns;
+      }
+      return [];
+    };
+    vm.runInNewContext(archScript, testCtx);
+    btns[0]._click();
+    const rendered = elements.get("#arch-svg-wrap").innerHTML;
+    assert.doesNotMatch(rendered, /\bNaN\b|\bundefined\b/, `${k} SVG contains NaN/undefined`);
+    assert.match(rendered, new RegExp(`viewBox="0 0 1040 ${expectedVbH}"`), `${k} SVG viewBox mismatch`);
+    for (const m of rendered.matchAll(/\by="(-?[\d.]+)"/g)) {
+      const yVal = Number(m[1]);
+      assert.ok(yVal >= 0 && yVal <= expectedVbH, `${k} SVG has out-of-bounds y="${yVal}" (viewBox height ${expectedVbH})`);
+    }
+    if (k === "denseunet") {
+      assert.match(rendered, /256×256 CXR/, "Dense-UNet SVG must show 256×256 CXR input");
+      const concatCount = (rendered.match(/>C<\/text>/g) || []).length;
+      assert.equal(concatCount, 4, `Dense-UNet SVG must show 4 skip Concat nodes, got ${concatCount}`);
+    }
+  }
+
+  // Verify live EN switching
+  win.__atlasSyncLang("en");
+  assert.match(elements.get("#arch-inspector").innerHTML, /Output Tensor/, "EN inspector label missing after switch");
+  assert.match(elements.get("#safety-strip").innerHTML, /Helmholtz Free Energy/, "EN safety card missing after switch");
+  assert.equal(elements.get("#theme-toggle-txt").textContent, "Dark", "EN theme label missing after switch");
 });
 
 test("unified bilingual typography (Be Vietnam Pro + Newsreader + JetBrains Mono) configured everywhere", () => {

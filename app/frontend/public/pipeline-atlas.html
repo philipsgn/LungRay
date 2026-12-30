@@ -287,41 +287,43 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; line-height: 1.25; }
   background: var(--surface); color: var(--accent-ink); box-shadow: var(--shadow-sm);
 }
 
-/* ==================== CHAPTER 01: ARCHITECTURE ==================== */
+/* ==================== CHAPTER 01: 3D ISOMETRIC ARCHITECTURE ==================== */
 .arch-grid {
-  display: grid; grid-template-columns: minmax(0, 1.42fr) minmax(340px, 1fr);
-  gap: 28px; align-items: start;
+  display: flex; flex-direction: column; gap: 20px; align-items: stretch;
 }
-.arch-flow {
+.arch-stage-card {
   background: var(--surface); border: 1px solid var(--line);
-  border-radius: 16px; padding: 6px 10px; box-shadow: var(--shadow-sm);
+  border-radius: 18px; padding: 18px 20px 14px; box-shadow: var(--shadow-sm);
+  overflow-x: auto;
 }
-.layer-node {
-  display: grid; grid-template-columns: 36px minmax(0, 1.25fr) auto auto;
-  align-items: center; gap: 14px; width: 100%;
-  background: transparent; border: 0; border-bottom: 1px solid var(--line);
-  border-left: 3px solid transparent; border-radius: 10px;
-  padding: 14px 12px; cursor: pointer; text-align: left;
-  color: var(--ink); font-family: var(--sans);
-  transition: background-color .18s, border-color .18s, padding-left .18s;
+.arch-stage-hint {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  font: 500 11px/1.4 var(--mono); color: var(--muted);
+  margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line);
 }
-.layer-node:last-child { border-bottom: 0; }
-.layer-node:hover { background: var(--surface-hover); padding-left: 16px; }
-.layer-node[aria-pressed="true"] {
-  background: linear-gradient(90deg, var(--accent-dim), transparent);
-  border-left-color: var(--accent);
-  padding-left: 18px;
+.arch-stage-hint b { color: var(--accent-ink); font-weight: 600; }
+.arch-svg-wrap { width: 100%; min-width: 780px; }
+.arch-svg-wrap svg { width: 100%; height: auto; display: block; }
+.iso-node { cursor: pointer; transition: filter .18s ease, opacity .18s ease; }
+.iso-node:hover { filter: drop-shadow(0 6px 14px rgba(13, 148, 136, 0.28)); }
+.iso-node.active { filter: drop-shadow(0 0 12px rgba(13, 148, 136, 0.45)); }
+.iso-node:focus-visible { outline: none; filter: drop-shadow(0 0 10px rgba(13, 148, 136, 0.65)); }
+.arch-legend {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 10px 20px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line);
+  font: 500 11.5px/1.2 var(--sans); color: var(--ink-soft);
 }
-.layer-idx {
-  font: 500 11px var(--mono); color: var(--muted);
-  border-right: 1px solid var(--line); padding-right: 10px;
+.arch-legend-item { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.arch-legend-swatch {
+  width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(15, 23, 42, 0.22);
+  box-shadow: 2px -2px 0 rgba(15, 23, 42, 0.12);
 }
-.layer-node[aria-pressed="true"] .layer-idx { color: var(--accent-ink); border-color: var(--accent-border); }
-.layer-title { font: 600 13.5px var(--sans); color: var(--ink); }
-.layer-sub { font: 400 11.5px var(--mono); color: var(--muted); margin-top: 2px; }
-.layer-shape {
-  font: 500 11.5px var(--mono); color: var(--ink-soft); white-space: nowrap;
+.arch-legend-circle {
+  width: 15px; height: 15px; border-radius: 999px; border: 1.5px solid var(--ink-soft);
+  display: inline-flex; align-items: center; justify-content: center;
+  font: 700 9px/1 var(--mono); color: var(--ink);
 }
+.arch-flow { display: none; }
 .act-pill {
   font: 500 10.5px var(--mono); padding: 3px 10px; border-radius: 999px;
   background: var(--surface-subtle);
@@ -332,11 +334,13 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; line-height: 1.25; }
 .act-pill.purple { border-color: var(--violet-border); background: rgba(109, 40, 217, 0.08); color: var(--violet); }
 
 .inspector {
-  position: sticky; top: 82px;
   background: var(--surface); border: 1px solid var(--line);
-  border-radius: 16px; padding: 22px 24px; box-shadow: var(--shadow-sm);
-  display: flex; flex-direction: column; gap: 18px;
+  border-radius: 16px; padding: 20px 24px; box-shadow: var(--shadow-sm);
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px 28px;
+  align-items: start;
 }
+@media (max-width: 860px) { .inspector { grid-template-columns: 1fr; } }
+.insp-col { display: flex; flex-direction: column; gap: 14px; }
 .insp-head {
   display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
   padding-bottom: 14px; border-bottom: 1px solid var(--line);
@@ -806,18 +810,25 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
     <div class="chapter-head">
       <div>
         <div class="chapter-kicker" data-vi="Chương 01 · Chuyên khảo Kiến trúc Mạng nơ-ron" data-en="Chapter 01 · Neural Architecture Monograph">Chapter 01 · Neural Architecture Monograph</div>
-        <h2 data-vi="Kiến trúc Đa nhiệm Dùng chung Bộ mã hóa" data-en="Shared-Encoder Multi-Task Topology">Shared-Encoder Multi-Task Topology</h2>
-        <p class="chapter-lead" data-vi="Khám phá độ phân giải tensor qua từng tầng, ranh giới chuẩn hóa và điểm trích xuất gradient Grad-CAM++ trên ConvNeXt-Tiny 512, DenseNet-121 và cổng phân đoạn giải phẫu Dense-UNet." data-en="Explore layer-wise tensor resolutions, normalization boundaries, and Grad-CAM++ gradient tap points across ConvNeXt-Tiny 512, DenseNet-121 baseline, and the Anatomical Segmentation Gate (Dense-UNet).">Explore layer-wise tensor resolutions, normalization boundaries, and Grad-CAM++ gradient tap points across ConvNeXt-Tiny 512, DenseNet-121 baseline, and the Anatomical Segmentation Gate (Dense-UNet).</p>
+        <h2 data-vi="Sơ đồ Khối 3D Kiến trúc Đa nhiệm &amp; FPN-64" data-en="Interactive 3D Multi-Task &amp; FPN-64 Topology">Interactive 3D Multi-Task &amp; FPN-64 Topology</h2>
+        <p class="chapter-lead" data-vi="Bấm trực tiếp vào từng khối tensor 3D để xem kích thước, phép toán chuẩn hóa và vai trò lâm sàng trên ConvNeXt-Tiny 512 + FPN-64 (hiện hành), cổng giải phẫu Dense-UNet, và mô hình nền DenseNet-121." data-en="Click any 3D tensor slab below to inspect spatial resolution, normalization operators, and clinical role across the unified ConvNeXt-Tiny 512 + FPN-64 flagship, the Dense-UNet Anatomical Gate, and the DenseNet-121 baseline.">Click any 3D tensor slab below to inspect spatial resolution, normalization operators, and clinical role across the unified ConvNeXt-Tiny 512 + FPN-64 flagship, the Dense-UNet Anatomical Gate, and the DenseNet-121 baseline.</p>
       </div>
       <div class="seg" id="arch-switcher" role="group" aria-label="Select verified architecture">
-        <button type="button" data-model="convnext" aria-pressed="true">ConvNeXt-Tiny 512</button>
-        <button type="button" data-model="densenet" aria-pressed="false">DenseNet-121 Tri-Head</button>
+        <button type="button" data-model="convnext" aria-pressed="true">ConvNeXt-Tiny + FPN-64</button>
         <button type="button" data-model="denseunet" aria-pressed="false">Dense-UNet Gate</button>
+        <button type="button" data-model="densenet" aria-pressed="false">DenseNet-121 Baseline</button>
       </div>
     </div>
 
     <div class="arch-grid">
-      <div class="arch-flow" id="arch-flow"></div>
+      <div class="arch-stage-card">
+        <div class="arch-stage-hint">
+          <span id="arch-diagram-title">Unified ConvNeXt-Tiny 512 + Multiscale FPN 64×64</span>
+          <span data-vi="Mẹo: bấm vào từng khối 3D để xem thông số chi tiết" data-en="Tip: click any 3D tensor block to inspect details">Tip: click any 3D tensor block to inspect details</span>
+        </div>
+        <div class="arch-svg-wrap" id="arch-svg-wrap"></div>
+        <div class="arch-legend" id="arch-legend"></div>
+      </div>
       <aside class="inspector" id="arch-inspector"></aside>
     </div>
   </section>
@@ -941,38 +952,38 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
     <div class="chapter-head">
       <div>
         <div class="chapter-kicker" data-vi="Chương 04 · Đối chiếu Thực nghiệm Độc lập" data-en="Chapter 04 · Independent Test Evidence">Chapter 04 · Independent Test Evidence</div>
-        <h2 data-vi="Phân tích So sánh Đa Kiến trúc" data-en="Multi-Architecture Comparative Benchmark">Multi-Architecture Comparative Benchmark</h2>
-        <p class="chapter-lead" data-vi="So sánh trực tiếp giữa ConvNeXt-Tiny 512 (đánh giá tại độ phân giải 512×512 trên tập kiểm tra độc lập), DenseNet-121 baseline (256×256), và tầng phân đoạn giải phẫu Dense-UNet." data-en="Head-to-head comparison between ConvNeXt-Tiny 512 (evaluated at 512×512 on held-out test sets), DenseNet-121 baseline (evaluated at 256×256), and Dense-UNet anatomical lung segmentation.">Head-to-head comparison between ConvNeXt-Tiny 512 (evaluated at 512×512 on held-out test sets), DenseNet-121 baseline (evaluated at 256×256), and Dense-UNet anatomical lung segmentation.</p>
+        <h2 data-vi="Phân tích So sánh Đa Kiến trúc &amp; Hiệu chuẩn" data-en="Multi-Architecture Benchmark &amp; Calibration">Multi-Architecture Benchmark &amp; Calibration</h2>
+        <p class="chapter-lead" data-vi="Số liệu mới nhất của mô hình hợp nhất ConvNeXt-Tiny 512 + Multiscale FPN-64 trên tập kiểm tra độc lập 3 bệnh viện (239.451 ảnh huấn luyện, Platt-L2 λ = 0.05), đối chiếu cùng mô hình nền DenseNet-121 và cổng giải phẫu Dense-UNet." data-en="Latest verified results for the unified ConvNeXt-Tiny 512 + Multiscale FPN-64 model across three hospital cohorts (239,451 training radiographs, Platt-L2 λ = 0.05), alongside the DenseNet-121 baseline and Dense-UNet anatomical lung gate.">Latest verified results for the unified ConvNeXt-Tiny 512 + Multiscale FPN-64 model across three hospital cohorts (239,451 training radiographs, Platt-L2 λ = 0.05), alongside the DenseNet-121 baseline and Dense-UNet anatomical lung gate.</p>
       </div>
     </div>
 
     <div class="bench-hero">
       <div class="bench-kpi">
-        <div class="k">Production Winner · Head A</div>
-        <div class="v cyan">0.8400</div>
-        <div class="s">AG-ConvNeXt-Tiny 512 Macro AUROC (+0.0085 vs ConvNeXt · +0.0893 vs DenseNet)</div>
+        <div class="k" data-vi="Định vị FPN-64 · Pair-Wt IoU" data-en="FPN-64 · Pair-Weighted IoU">FPN-64 · Pair-Weighted IoU</div>
+        <div class="v cyan">0.3945</div>
+        <div class="s" data-vi="+18.9% so với 32×32 (0.3318) · Macro-6 0.3290" data-en="+18.9% vs 32×32 (0.3318) · Macro-6 0.3290">+18.9% vs 32×32 (0.3318) · Macro-6 0.3290</div>
       </div>
       <div class="bench-kpi">
-        <div class="k">Head B · Tuberculosis (N=841)</div>
-        <div class="v cyan">1.0000</div>
-        <div class="s">AG-ConvNeXt F1 0.9964 · DenseNet 0.999959</div>
+        <div class="k" data-vi="AUROC Đa bệnh viện (Holdout)" data-en="Multi-Hospital AUROC">Multi-Hospital AUROC</div>
+        <div class="v cyan">0.9825</div>
+        <div class="s" data-vi="VinDr Maj. 0.9825 · CheXpert-8 0.8610 · NIH-14 0.8276" data-en="VinDr Maj. 0.9825 · CheXpert-8 0.8610 · NIH-14 0.8276">VinDr Maj. 0.9825 · CheXpert-8 0.8610 · NIH-14 0.8276</div>
       </div>
       <div class="bench-kpi">
-        <div class="k">Weighted S_test (0.4A+0.3B+0.3C)</div>
-        <div class="v">0.8575</div>
-        <div class="s">AG-ConvNeXt 0.8575 vs ConvNeXt 0.8355 vs DenseNet 0.8177</div>
+        <div class="k" data-vi="Giảm sai số ECE (Platt-L2)" data-en="Platt-L2 ECE Reduction">Platt-L2 ECE Reduction</div>
+        <div class="v">−44%–69%</div>
+        <div class="s" data-vi="Giữ nguyên AUROC · 12/12 CI 95% dưới 0" data-en="AUROC preserved · 12/12 95% CIs strictly &lt; 0">AUROC preserved · 12/12 95% CIs strictly &lt; 0</div>
       </div>
       <div class="bench-kpi">
-        <div class="k">Head C · COVIDx Scope</div>
-        <div class="v" style="color:var(--amber)">EXPLORATORY</div>
-        <div class="s">AUROC 0.7384 (+0.0621), Spec 9.69% · Guardrail Active</div>
+        <div class="k" data-vi="Quy mô Dữ liệu Huấn luyện" data-en="Unified Training Cohort">Unified Training Cohort</div>
+        <div class="v">239,451</div>
+        <div class="s" data-vi="3 nguồn bệnh viện · 15 nhãn thống nhất · bỏ COVID-19" data-en="3 cohorts · 15 unified labels · COVID-19 retired">3 cohorts · 15 unified labels · COVID-19 retired</div>
       </div>
     </div>
 
     <div class="metrics-grid">
       <div class="metric-col">
-        <h3>AG-ConvNeXt-Tiny 512</h3>
-        <span class="sub" data-vi="Cổng Dense-UNet + 27.83M tham số · 106.24 MiB · 1 lượt (T=1.0)" data-en="Dense-UNet Gate + 27.83M params · 106.24 MiB · 1-pass (T=1.0)">Dense-UNet Gate + 27.83M params · 106.24 MiB · 1-pass (T=1.0)</span>
+        <h3>ConvNeXt-Tiny 512 · FPN-64</h3>
+        <span class="sub" data-vi="Hợp nhất 3 nguồn · 64×64 Box-Guided · Platt-L2 λ = 0.05" data-en="Unified 3-Cohort · 64×64 Box-Guided · Platt-L2 λ = 0.05">Unified 3-Cohort · 64×64 Box-Guided · Platt-L2 λ = 0.05</span>
         <div id="bars-convnext"></div>
       </div>
 
@@ -1765,7 +1776,11 @@ function build(){
     var next=lang==="en"?"en":"vi";
     state.monoLang=next;
     document.documentElement.lang=next;
-    try{localStorage.setItem("lungray-atlas-lang",next);}catch(e){}
+    try{
+      localStorage.setItem("lungray-atlas-lang",next);
+      localStorage.setItem("lungray.ui.locale",next);
+      localStorage.setItem("lungray_locale",next);
+    }catch(e){}
     Array.prototype.forEach.call(document.querySelectorAll("[data-vi][data-en]"),function(el){
       el.textContent=next==="vi"?el.getAttribute("data-vi"):el.getAttribute("data-en");
     });
@@ -1779,6 +1794,7 @@ function build(){
     if(searchEl) searchEl.placeholder=next==="vi"?"Tìm tên bệnh hoặc mã ICD-10...":"Search pathology or ICD-10 code...";
     D.forEach(function(d){ if(tileCanvases[d.id]) tileCanvases[d.id].n.textContent=(next==="vi"&&MONO_VI[d.id])?MONO_VI[d.id].title:d.name; });
     renderMonograph(state.monoId);
+    if(window.__atlasSyncLang) window.__atlasSyncLang(next);
   };
   var langWrap=$("#mono-lang-toggle");
   if(langWrap){
@@ -1793,7 +1809,10 @@ function build(){
     });
   }
   var savedLang="vi";
-  try{var sl=localStorage.getItem("lungray-atlas-lang");if(sl==="en"||sl==="vi")savedLang=sl;}catch(e){}
+  try{
+    var sl=localStorage.getItem("lungray.ui.locale")||localStorage.getItem("lungray-atlas-lang")||localStorage.getItem("lungray_locale");
+    if(sl==="en"||sl==="vi")savedLang=sl;
+  }catch(e){}
   applyAtlasLang(savedLang);
   var lb=$("#mono-lightbox"), lbCloseBtn=$("#mono-lb-close");
   if(lb && lbCloseBtn){
@@ -1867,16 +1886,25 @@ $$(".cam-bar button").forEach(function(btn){
   btn.addEventListener("click",function(){applyCameraPreset(btn.dataset.cam);});
 });
 
-/* ==================== 3. VERIFIED ARCHITECTURE DATA (SSOT) ==================== */
+/* ==================== 3. 3D ISOMETRIC ARCHITECTURE DIAGRAMS & SPECS ==================== */
 var ARCHS = {
   convnext: {
-    name: "ConvNeXt-Tiny 512 (Production Winner)",
-    badge: "Production · 27,832,432 params · 106.24 MiB · 1-pass @ 512×512 (T=1.0)",
+    name: "ConvNeXt-Tiny 512 + Multiscale FPN 64×64",
+    badge: "Unified 3-Cohort · 239,451 imgs · 15 labels · FPN-64 Box-IoU 0.3945",
     meta: [
-      ["Input / Protocol", "3 × 512 × 512 · 1-Pass T=1.0"],
-      ["Parameters", "27,832,432 params (106.24 MiB)"],
-      ["Grad-CAM++ Tap", "stages[2] 32² (0.40) + stages[3] 16² (0.60)"],
-      ["Held-Out Test", "NIH 0.8316 · TB 1.0000 · S_test 0.8355"]
+      ["Input / Pool", "3 × 512 × 512 · 239,451 train imgs"],
+      ["Localization", "64×64 FPN · Pair-Wt IoU 0.3945"],
+      ["Multi-Hospital", "VinDr 0.9825 · CheXpert 0.8610 · NIH 0.8276"],
+      ["Calibration", "Platt-L2 (λ=0.05) · ECE −44% to −69%"]
+    ],
+    legend: [
+      { type:"swatch", c:"#E879F9", l:"Stem / Patchify" },
+      { type:"swatch", c:"#5B8FD9", l:"ConvNeXt Block" },
+      { type:"swatch", c:"#34D399", l:"Top-Down FPN" },
+      { type:"swatch", c:"#F59E0B", l:"Refine DW3×3→GN→GELU" },
+      { type:"swatch", c:"#2DD4BF", l:"64×64 Spatial / α_c" },
+      { type:"swatch", c:"#FB7185", l:"15-Class + Platt-L2" },
+      { type:"circle", l:"Concat ©" }
     ],
     layers: [
       {
@@ -1884,121 +1912,66 @@ var ARCHS = {
         shape:"96 × 128 × 128", act:"LayerNorm2d", actClass:"cyan",
         op:"Non-overlapping 4×4 patch stem convolution → LayerNorm2d(96, eps=1e-6)",
         formula:"y_stem = LN(Conv₄ₓ₄,s=4(x))",
-        desc:"Replaces classical 7×7 stride-2 + MaxPool stems with a modern non-overlapping patchify embedding tailored for native 512×512 radiographs."
+        desc:"Converts aspect-preserving 512×512 letterboxed radiographs into 96-channel 128×128 feature maps without pooling blur.",
+        descVi:"Chuyển đổi ảnh X-quang 512×512 giữ đúng tỉ lệ khung hình thành bản đồ đặc trưng 96 kênh độ phân giải 128×128, tránh làm mờ cạnh tổn thương nhỏ."
       },
       {
-        idx:"02", name:"ConvNeXt Stage 0 + Stage 1", sub:"3× Blocks (96d) → Downsample → 3× Blocks (192d)",
+        idx:"02", name:"ConvNeXt Pyramid (S1 → S2)", sub:"3× Blocks (96d) → 3× Blocks (192d)",
         shape:"192 × 64 × 64", act:"GELU + LayerNorm", actClass:"",
-        op:"3× [DWConv7×7(96) → LN → Linear(96→384) → GELU → Linear(384→96)] → Downsample2×2 → 3× Blocks(192)",
+        op:"S1: 3× DWConv7×7(96) · S2: Downsample2×2 → 3× DWConv7×7(192) [Feeds P2↓ skip]",
         formula:"x_l = x_(l-1) + MLP_4×(GELU(LN(DWConv₇ₓ₇(x))))",
-        desc:"Large 7×7 depthwise kernels capture broad rib-cage and vascular context across wide parenchymal receptive fields."
+        desc:"Large 7×7 depthwise kernels capture fine interstitial textures, rib contours, and small nodular margins at 128×128 and 64×64.",
+        descVi:"Nhân tích chập chiều sâu lớn 7×7 giữ trọn chi tiết mô kẽ, bờ xương sườn và nốt mờ nhỏ ở độ phân giải cao 128×128 và 64×64."
       },
       {
-        idx:"03", name:"ConvNeXt Stage 2 · CAM++ Tap 1", sub:"9× Deep Bottleneck Blocks · 32×32 Tap",
-        shape:"384 × 32 × 32", act:"GELU + LayerNorm", actClass:"purple",
-        op:"Downsample(192→384, s=2) → 9× ConvNeXtBlock(dim=384, dw=7×7) [Grad-CAM++ Tap weights 0.40]",
-        formula:"CAM_fuse = 0.40·CAM(Stage2_32×32) + 0.60·CAM(Stage3_16×16)",
-        desc:"High-resolution 32×32 spatial grid (16 px/cell) tapped at stages[2].blocks[-1] to preserve sharp nodule and pleural margins."
-      },
-      {
-        idx:"04", name:"ConvNeXt Stage 3 · CAM++ Tap 2", sub:"3× Semantic Blocks · norm_pre",
+        idx:"03", name:"ConvNeXt Pyramid (S3 → S4)", sub:"9× Blocks (384d, 32²) → 3× Blocks (768d, 16²)",
         shape:"768 × 16 × 16", act:"GELU + LayerNorm", actClass:"purple",
-        op:"Downsample(384→768, s=2) → 3× ConvNeXtBlock(dim=768, dw=7×7) → norm_pre [Tap weights 0.60]",
-        formula:"1 spatial cell = 32×32 input pixels",
-        desc:"Deepest semantic abstraction (768 channels, 16×16) paired with Stage 2 via MultiScaleGradCAMPlusPlus."
+        op:"S3: 9× ConvNeXtBlock(384, 32²) · S4: 3× ConvNeXtBlock(768, 16²) [Feeds P4, P5 & GAP]",
+        formula:"F_pyr = {S1(128²), S2(64²), S3(32²), S4(16²)}",
+        desc:"Encodes global cardiopulmonary context across three hospital cohorts using masked partial-label loss (COVID-19 retired from shared training).",
+        descVi:"Mã hóa ngữ cảnh tim–phổi toàn cục trên 3 nguồn bệnh viện với hàm mất mát gán mặt nạ (đã loại bỏ COVID-19 khỏi huấn luyện chung)."
       },
       {
-        idx:"05", name:"Parameter-Free Projection Neck", sub:"GAP · LayerNorm(768, affine=False) · Dropout",
-        shape:"768-d Vector", act:"LayerNorm", actClass:"warn",
-        op:"GlobalAvgPool2d → LayerNorm(768, elementwise_affine=False) → Dropout(p=0.20)",
-        formula:"ẑ = (z - E[z]) / √(Var[z] + ε)  [0 extra params]",
-        desc:"Shared feature normalization matching DenseNet-121 interface while isolating multi-task head magnitudes."
+        idx:"04", name:"Top-Down Multiscale FPN", sub:"P5 (16²) → P4 (32²) → P3 (64²) © P2↓ (64²)",
+        shape:"256 × 64 × 64", act:"GN + GELU + Concat", actClass:"cyan",
+        op:"P5/P4 lateral 1×1 + ↑2× bilinear add; P2 Conv3×3 s2→GN→GELU (64²); Concat(P3, P2↓) → 256ch",
+        formula:"F_fuse = Concat(P3_64×64, Downsample_s2(P2_128×128))",
+        desc:"Merges semantic global features (16×16) with sharp boundary cues (128×128) at 4× higher cell density than coarse 32×32 grids.",
+        descVi:"Kết hợp ngữ cảnh sâu (16×16) với chi tiết biên sắc nét (128×128) để tăng mật độ lưới định vị lên gấp 4 lần so với 32×32."
       },
       {
-        idx:"06", name:"3 Isolated Clinical Heads", sub:"Head A (14) · Head B (1) · Head C (1 · Exploratory)",
-        shape:"[14] · [1] · [1]", act:"Logits → Raw Sigmoid (T=1.0)", actClass:"warn",
-        op:"Linear(768→14) | Linear(768→1) | Linear(768→1); validation-calibrated Youden cutoffs",
-        formula:"p = σ(z_logit / 1.0)  [Validation-calibrated Youden τ]",
-        desc:"Epoch 3 independent test results: NIH-14 Macro AUROC 0.8316, TB AUROC 1.0000 (F1 0.9964), COVIDx 0.6763 (kept EXPLORATORY due to 9.43% specificity)."
-      }
-    ]
-  },
-  densenet: {
-    name: "DenseNet-121 Tri-Head",
-    badge: "Standard · 6,970,256 params · 27.14 MiB · trained 256 px / served 512 px",
-    meta: [
-      ["Input / Serving", "3 × 512 × 512 · 3-Pass TTA"],
-      ["Parameters", "6,970,256 params (27.14 MiB)"],
-      ["Grad-CAM++", "32×32 (0.40) + 16×16 (0.60)"],
-      ["Batch Ratio", "60% NIH : 25% COVID : 15% TB"]
-    ],
-    layers: [
-      {
-        idx:"01", name:"Input Radiograph", sub:"Letterbox + ImageNet Normalize",
-        shape:"3 × 512 × 512", act:"Linear", actClass:"",
-        op:"Aspect-preserving 512×512 letterbox, 3-channel repeat",
-        formula:"x_norm = (x - μ_ImageNet) / σ_ImageNet",
-        desc:"Letterboxing preserves aspect ratio. Tensor shapes below reflect 512 px serving; stored baseline metrics were evaluated at 256 px."
+        idx:"05", name:"FPN Spatial Head & Per-Class α_c", sub:"1×1 → DW3×3 → 1×1 → GN → GELU → σ(logits)",
+        shape:"15 × 64 × 64", act:"Sigmoid · α_c", actClass:"cyan",
+        op:"MaskedBoxDiceFocalLoss (Focal γ=2.0 + Soft Dice w=0.5); box_mask=0 on NIH/CheXpert; val-only per-class α_c ∈ [0.30, 0.90]",
+        formula:"IoU: 0.3318 (32²) → 0.3802 (α=0.75) → 0.3945 (α_c)",
+        desc:"Raises pair-weighted Box-IoU to 0.3945 (+18.9% vs 32×32), Macro-6 to 0.3290, and recovers Pneumothorax to 0.2763 (0/16 empty). Nodule falls back to α=0.90 (41/174 empty).",
+        descVi:"Nâng Box-IoU lên 0.3945 (+18.9% so với 32×32), Macro-6 lên 0.3290, và hồi phục Pneumothorax lên 0.2763 (0/16 hộp rỗng). Nodule dùng ngưỡng dự phòng α=0.90 (41/174 rỗng)."
       },
       {
-        idx:"02", name:"Stem Block", sub:"conv0 · norm0 · relu0 · pool0",
-        shape:"64 × 128 × 128", act:"BN + ReLU", actClass:"",
-        op:"Conv2d(3→64, k=7, s=2, p=3) → BatchNorm2d → ReLU → MaxPool2d(3, s=2)",
-        formula:"y = MaxPool(ReLU(BN(Conv₇ₓ₇(x))))",
-        desc:"Extracts primary radiographic contours (ribs, diaphragm, mediastinal borders) while downsampling 4× spatially."
-      },
-      {
-        idx:"03", name:"DenseBlock 1 + Transition 1", sub:"6 Dense Layers · Growth Rate k=32",
-        shape:"128 × 64 × 64", act:"BN + ReLU", actClass:"",
-        op:"6× [BN → ReLU → Conv1×1 → BN → ReLU → Conv3×3] → Trans(BN → ReLU → Conv1×1(256→128) → AvgPool2×2)",
-        formula:"x_l = H_l([x_0, x_1, ..., x_(l-1)])",
-        desc:"Dense feature concatenation preserves fine interstitial textures across layers with compact parameter count."
-      },
-      {
-        idx:"04", name:"DenseBlock 2 + Transition 2", sub:"12 Dense Layers · Compression 0.5",
-        shape:"256 × 32 × 32", act:"BN + ReLU", actClass:"",
-        op:"12× Bottleneck Dense Layers → BN → ReLU → Conv1×1(512→256) → AvgPool2×2",
-        formula:"F_2 ∈ ℝ^(256×32×32)",
-        desc:"Captures mid-level parenchymal patterns such as infiltrates, blunted costophrenic angles, and vascular congestion."
-      },
-      {
-        idx:"05", name:"DenseBlock 3 + Transition 3", sub:"24 Dense Layers · Grad-CAM++ Tap 1",
-        shape:"1024 × 32 × 32 → 512 × 16 × 16", act:"BN + ReLU", actClass:"purple",
-        op:"24× Bottleneck Dense Layers (32×32 tap, weight 0.40) → BN → ReLU → Conv1×1(1024→512) → AvgPool2×2",
-        formula:"CAM_fuse = 0.40·CAM(DB3_32×32) + 0.60·CAM(DB4_16×16)",
-        desc:"DB3 and DB4 CAMs are bilinearly interpolated and fused (0.40 / 0.60) for multi-scale localization."
-      },
-      {
-        idx:"06", name:"DenseBlock 4 + Norm5", sub:"16 Dense Layers · Grad-CAM++ Tap 2",
-        shape:"1024 × 16 × 16", act:"BN + ReLU", actClass:"purple",
-        op:"16× Bottleneck Dense Layers → BatchNorm2d(1024) → ReLU",
-        formula:"1 spatial cell = 32×32 input pixels",
-        desc:"Deepest semantic feature map encoding global cardiopulmonary context across all three diagnostic heads."
-      },
-      {
-        idx:"07", name:"Parameter-Free Projection Neck", sub:"GAP · LayerNorm(affine=False) · Dropout",
-        shape:"1024-d Vector", act:"LayerNorm", actClass:"warn",
-        op:"GlobalAvgPool2d → LayerNorm(1024, elementwise_affine=False) → Dropout(p=0.20)",
-        formula:"ẑ = (z - E[z]) / √(Var[z] + ε)  [0 extra params]",
-        desc:"Stabilizes multi-task feature magnitude across single-image PACS inference without adding affine keys to state_dict."
-      },
-      {
-        idx:"08", name:"3 Isolated Clinical Heads", sub:"Head A (14) · Head B (1) · Head C (1)",
-        shape:"[14] · [1] · [1]", act:"Logits → Sigmoid (predict)", actClass:"warn",
-        op:"Linear(1024→14) | Linear(1024→1) | Linear(1024→1); validation-calibrated thresholds",
-        formula:"L = 1.0·L_A + 0.8·L_B + 0.8·L_C (masked per task)",
-        desc:"MaskedMultiTaskLoss enforces task gradient isolation via Asymmetric Loss (γ−=4, γ+=1, clip=0.05) and 50× pos_weight clamp."
+        idx:"06", name:"15-Class Head & Platt-L2 Calibration", sub:"GAP + LayerNorm + Linear → σ(a·z + b)",
+        shape:"[15] Calibrated p", act:"Platt-L2 (λ=0.05)", actClass:"warn",
+        op:"GlobalAvgPool2d → LayerNorm(768) → Linear(768→15); source-specific Platt-L2 (a>0) + dual Triage/Confirm cutoffs",
+        formula:"p_cal = σ(a_src · z + b_src)  [AUROC unchanged]",
+        desc:"Preserves holdout AUROC (VinDr Maj. 0.9825, VinDr Union 0.9685, CheXpert-8 0.8610, NIH-14 0.8276) while cutting 15-bin ECE by 44.3%–68.8%.",
+        descVi:"Giữ nguyên AUROC (VinDr Maj. 0.9825, VinDr Union 0.9685, CheXpert-8 0.8610, NIH-14 0.8276) và giảm sai số hiệu chuẩn 15-bin ECE từ 44.3% đến 68.8%."
       }
     ]
   },
   denseunet: {
     name: "Dense-UNet Anatomical Gate",
-    badge: "Stage 1 Segmentation · Val Dice 0.9630 · Val IoU 0.9300",
+    badge: "Anatomical Pre-Gate · Val Dice 0.9630 · Val IoU 0.9300 · 3,014 paired pool",
     meta: [
       ["Input", "3 × 256 × 256"],
-      ["Paired Pool", "3,014 pairs (not validation count)"],
+      ["Paired Pool", "3,014 pairs (256×256)"],
       ["Val Dice / IoU", "0.9630 / 0.9300"],
-      ["Soft Gate", "6% kernel width · 10% outer residual"]
+      ["Soft Gate", "6% dilation · 10% residual"]
+    ],
+    legend: [
+      { type:"swatch", c:"#60A5FA", l:"DenseBlock Encoder" },
+      { type:"swatch", c:"#A78BFA", l:"ConvTranspose2d Decoder" },
+      { type:"swatch", c:"#F59E0B", l:"Sigmoid Mask Head" },
+      { type:"swatch", c:"#2DD4BF", l:"Dilated Soft Gate" },
+      { type:"circle", l:"Skip © Concat" }
     ],
     layers: [
       {
@@ -2006,65 +1979,297 @@ var ARCHS = {
         shape:"64×128² → 256×64² → 512×32² → 1024×16²; DB4 1024×8²", act:"BN + ReLU", actClass:"cyan",
         op:"Hierarchical dense feature extraction with 4 multi-scale skip taps",
         formula:"Skip taps: [init_relu, DB1, DB2, DB3] → Bottleneck DB4",
-        desc:"Reuses DenseNet-121 contracting path to extract sharp ribcage, diaphragm, and cardiac boundary features."
+        desc:"Reuses DenseNet-121 contracting path to extract sharp ribcage, diaphragm, and cardiac boundary features.",
+        descVi:"Tái sử dụng nhánh mã hóa DenseNet-121 để trích xuất đường biên lồng ngực, cơ hoành và bóng tim sắc nét."
       },
       {
         idx:"02", name:"Decoder Blocks 1–4", sub:"ConvTranspose2d + Skip Concat + Double Conv",
         shape:"Bridge 512×8² → 256×16² → 128×32² → 64×64² → 32×128²", act:"BN + ReLU", actClass:"purple",
         op:"Bridge Conv3×3(1024→512) → BN → ReLU; each decoder: ConvTranspose2d(in→in/2, k=2, s=2) → Concat(Skip) → 2× [Conv3×3 → BN → ReLU]",
         formula:"d_i = [ReLU(BN(Conv3×3))]²(Concat(Up(d_(i-1)), skip_i))",
-        desc:"Decoder skip channels are 1024, 512, 256 and 64. Ends at half resolution before the final projection stage."
+        desc:"Fuses four skip pathways (1024, 512, 256, 64 channels) to reconstruct exact left and right lung contours.",
+        descVi:"Gộp bốn nhánh skip (1024, 512, 256, 64 kênh) để tái tạo chính xác biên phổi trái và phải."
       },
       {
         idx:"03", name:"Binary Mask Head", sub:"Final Upsample + 3×3 + 1×1 Projection",
         shape:"1 × 256 × 256", act:"Sigmoid", actClass:"warn",
-        op:"ConvTranspose2d(32→16, k=2, s=2) → Conv3×3(16→16) → BN → ReLU → Conv1×1(16→1) → Sigmoid; predict_mask thresholds ≥ 0.50",
-        formula:"M_lung = 𝟙[forward(x) ≥ 0.50], forward(x) ∈ [0,1]",
-        desc:"Manifest: epoch 15; validation Dice 0.9629816869 / IoU 0.9300364478 at 256×256; total paired pool 3,014."
+        op:"ConvTranspose2d(32→16, k=2, s=2) → Conv3×3(16→16) → BN → ReLU → Conv1×1(16→1) → Sigmoid; threshold ≥ 0.50",
+        formula:"M_lung = 𝟙[forward(x) ≥ 0.50], Val Dice 0.9630",
+        desc:"Achieves 0.9630 validation Dice and 0.9300 IoU at 256×256 across the 3,014 paired lung-mask pool.",
+        descVi:"Đạt Dice 0.9630 và IoU 0.9300 trên tập kiểm định 256×256 từ kho 3.014 cặp ảnh–mặt nạ phổi."
       },
       {
         idx:"04", name:"Dilated Soft Masking & White-Out Bypass", sub:"Anatomical Pre-Gate (Frozen)",
         shape:"3 × 512 × 512", act:"Fail-Safe Gate", actClass:"warn",
-        op:"NumPy helper: 6% shorter-side odd elliptical kernel (31 px at 512) → Gaussian blur; 10% outside residual; bypasses <5% hard / <18% soft or symmetry<0.20 with coverage<25%",
+        op:"6% shorter-side elliptical dilation (31 px at 512) → Gaussian blur; 10% outside residual; bypasses <5% hard / <18% soft or symmetry <0.20",
         formula:"x̃ = x · (0.10 + 0.90 · GaussianBlur(dilate(M_lung)))",
-        desc:"Reduces outside-mask intensity to 10% rather than zeroing it. Standard-only serving uses morphology fallback."
+        desc:"Attenuates background markers and edges to 10% rather than hard-zeroing them, preserving costophrenic context.",
+        descVi:"Làm dịu vùng nền và ký tự ngoài phổi xuống 10% thay vì cắt đen hoàn toàn, giữ nguyên ngữ cảnh góc sườn hoành."
+      }
+    ]
+  },
+  densenet: {
+    name: "DenseNet-121 Baseline",
+    badge: "Reference Baseline · 6,970,256 params · 27.14 MiB · 256×256 eval",
+    meta: [
+      ["Input / Eval", "3 × 512 × 512 (serve) · 256 px (base)"],
+      ["Parameters", "6,970,256 params (27.14 MiB)"],
+      ["Grad-CAM++", "32×32 (0.40) + 16×16 (0.60)"],
+      ["NIH-14 Test", "0.7508 Macro AUROC (baseline)"]
+    ],
+    legend: [
+      { type:"swatch", c:"#E879F9", l:"Stem Conv" },
+      { type:"swatch", c:"#60A5FA", l:"DenseBlock" },
+      { type:"swatch", c:"#A78BFA", l:"Grad-CAM++ Tap" },
+      { type:"swatch", c:"#F59E0B", l:"Projection Neck" },
+      { type:"swatch", c:"#FB7185", l:"Linear Heads" }
+    ],
+    layers: [
+      {
+        idx:"01", name:"Stem Block", sub:"conv0 · norm0 · relu0 · pool0",
+        shape:"64 × 128 × 128", act:"BN + ReLU", actClass:"",
+        op:"Conv2d(3→64, k=7, s=2, p=3) → BatchNorm2d → ReLU → MaxPool2d(3, s=2)",
+        formula:"y = MaxPool(ReLU(BN(Conv₇ₓ₇(x))))",
+        desc:"Classical 7×7 stride-2 stem extracting initial rib, diaphragm, and mediastinal contours.",
+        descVi:"Tầng đầu 7×7 bước 2 cổ điển trích xuất đường viền xương sườn, cơ hoành và trung thất."
+      },
+      {
+        idx:"02", name:"DenseBlock 1 + Transition 1", sub:"6 Dense Layers · Growth Rate k=32",
+        shape:"128 × 64 × 64", act:"BN + ReLU", actClass:"",
+        op:"6× [BN → ReLU → Conv1×1 → BN → ReLU → Conv3×3] → Trans(256→128) → AvgPool2×2",
+        formula:"x_l = H_l([x_0, x_1, ..., x_(l-1)])",
+        desc:"Dense concatenation preserves fine interstitial textures with compact parameter count.",
+        descVi:"Nối đặc trưng dày đặc giúp bảo toàn kết cấu mô kẽ mịn với số tham số gọn nhẹ."
+      },
+      {
+        idx:"03", name:"DenseBlock 2 + Transition 2", sub:"12 Dense Layers · Compression 0.5",
+        shape:"256 × 32 × 32", act:"BN + ReLU", actClass:"",
+        op:"12× Bottleneck Dense Layers → Conv1×1(512→256) → AvgPool2×2",
+        formula:"F_2 ∈ ℝ^(256×32×32)",
+        desc:"Captures mid-level parenchymal opacities and vascular congestion patterns.",
+        descVi:"Thu nhận các đám mờ nhu mô trung bình và dấu hiệu ứ huyết mạch máu phổi."
+      },
+      {
+        idx:"04", name:"DenseBlock 3 · CAM++ Tap 1", sub:"24 Dense Layers · 32×32 Tap (0.40)",
+        shape:"1024 × 32 × 32 → 512 × 16 × 16", act:"BN + ReLU", actClass:"purple",
+        op:"24× Dense Layers (32×32 tap, weight 0.40) → Trans(1024→512) → AvgPool2×2",
+        formula:"CAM_fuse = 0.40·CAM(DB3_32×32) + 0.60·CAM(DB4_16×16)",
+        desc:"Provides mid-resolution gradient maps fused with DB4 for multi-scale localization.",
+        descVi:"Cung cấp bản đồ gradient độ phân giải trung bình kết hợp cùng DB4 cho định vị đa tỉ lệ."
+      },
+      {
+        idx:"05", name:"DenseBlock 4 · CAM++ Tap 2", sub:"16 Dense Layers · Norm5 (0.60)",
+        shape:"1024 × 16 × 16", act:"BN + ReLU", actClass:"purple",
+        op:"16× Bottleneck Dense Layers → BatchNorm2d(1024) → ReLU",
+        formula:"1 spatial cell = 32×32 input pixels",
+        desc:"Deepest semantic abstraction encoding global cardiopulmonary findings.",
+        descVi:"Tầng trừu tượng ngữ nghĩa sâu nhất mã hóa bất thường tim–phổi toàn cục."
+      },
+      {
+        idx:"06", name:"Projection Neck & Linear Heads", sub:"GAP + LayerNorm + Dropout → Linear",
+        shape:"[14] · [1] · [1]", act:"Logits → Sigmoid", actClass:"warn",
+        op:"GlobalAvgPool2d → LayerNorm(1024, affine=False) → Dropout(0.20) → Linear heads (legacy baseline)",
+        formula:"p = σ(z_logit) · NIH-14 Baseline AUROC 0.7508",
+        desc:"Reference CNN baseline used to benchmark gains from ConvNeXt-Tiny + FPN-64 (+0.0768 NIH Macro AUROC).",
+        descVi:"Mô hình nền CNN dùng để đối chiếu mức cải thiện của ConvNeXt-Tiny + FPN-64 (+0.0768 NIH Macro AUROC)."
       }
     ]
   }
 };
 
-var curArch="convnext", curLayer=0;
+function isoShade(hex, amt){
+  var n=parseInt(hex.slice(1),16), r=(n>>16)+amt, g=((n>>8)&255)+amt, b=(n&255)+amt;
+  r=Math.max(0,Math.min(255,r)); g=Math.max(0,Math.min(255,g)); b=Math.max(0,Math.min(255,b));
+  return "#"+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1);
+}
+function isoSlab(opts){
+  var x=opts.x, y=opts.y, w=opts.w, h=opts.h, d=opts.d, c=opts.c, idx=opts.idx, active=opts.active;
+  var topC=isoShade(c,28), sideC=isoShade(c,-30), stroke=active?"#0F766E":"rgba(15,23,42,0.38)", sw=active?2.2:1;
+  var dx=Math.round(d*0.72), dy=Math.round(d*0.52);
+  var front='<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="2" fill="'+c+'" stroke="'+stroke+'" stroke-width="'+sw+'"/>';
+  var top='<polygon points="'+x+','+y+' '+(x+dx)+','+(y-dy)+' '+(x+w+dx)+','+(y-dy)+' '+(x+w)+','+y+'" fill="'+topC+'" stroke="'+stroke+'" stroke-width="'+sw+'"/>';
+  var side='<polygon points="'+(x+w)+','+y+' '+(x+w+dx)+','+(y-dy)+' '+(x+w+dx)+','+(y+h-dy)+' '+(x+w)+','+(y+h)+'" fill="'+sideC+'" stroke="'+stroke+'" stroke-width="'+sw+'"/>';
+  var lbl=opts.label?'<text x="'+(x+w/2+dx*0.3)+'" y="'+(y+h+16)+'" text-anchor="middle" font-family="var(--mono)" font-size="10.2" font-weight="600" fill="var(--ink)">'+opts.label+'</text>':"";
+  var sub=opts.sub?'<text x="'+(x+w/2+dx*0.3)+'" y="'+(y+h+29)+'" text-anchor="middle" font-family="var(--mono)" font-size="9" fill="var(--muted)">'+opts.sub+'</text>':"";
+  var inner=opts.inner?'<text x="'+(x+w/2)+'" y="'+(y+h/2+4)+'" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="#0F172A">'+opts.inner+'</text>':"";
+  return '<g class="iso-node'+(active?' active':'')+'" data-idx="'+idx+'" role="button" tabindex="0" aria-label="'+(opts.aria||opts.label||("Layer "+idx))+'">'+top+side+front+inner+lbl+sub+'</g>';
+}
+function isoConcat(cx, cy){
+  return '<g><circle cx="'+cx+'" cy="'+cy+'" r="9" fill="var(--surface)" stroke="var(--ink)" stroke-width="1.3"/><text x="'+cx+'" y="'+(cy+3.5)+'" text-anchor="middle" font-family="var(--mono)" font-size="10" font-weight="700" fill="var(--ink)">C</text></g>';
+}
+function isoArrow(x1,y1,x2,y2,dash,col){
+  return '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+(col||'var(--ink-soft)')+'" stroke-width="1.4"'+(dash?' stroke-dasharray="4 3"':'')+' marker-end="url(#iso-arr)"/>';
+}
+function isoPath(d,dash,col){
+  return '<path d="'+d+'" fill="none" stroke="'+(col||'var(--ink-soft)')+'" stroke-width="1.3"'+(dash?' stroke-dasharray="4 3"':'')+' marker-end="url(#iso-arr)"/>';
+}
+function renderArchDiagram(archKey, activeIdx){
+  var defs='<defs><marker id="iso-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--ink-soft)"/></marker></defs>';
+  var inputSize=archKey==="denseunet"?"256×256 CXR":"512×512 CXR";
+  var cxr='<g><rect x="22" y="132" width="76" height="92" rx="4" fill="#0F172A" stroke="var(--ink-soft)" stroke-width="1.4"/>'+
+    '<image href="/demo_samples/02_effusion_cardiomegaly.png" x="26" y="136" width="68" height="68" preserveAspectRatio="xMidYMid slice"/>'+
+    '<text x="60" y="217" text-anchor="middle" font-family="var(--mono)" font-size="8.6" font-weight="600" fill="#F8FAFC">'+inputSize+'</text>'+
+    '<text x="60" y="241" text-anchor="middle" font-family="var(--mono)" font-size="9.5" fill="var(--muted)">Input</text></g>';
+  if(archKey==="convnext"){
+    return '<svg viewBox="0 0 1040 365" role="img" aria-label="3D isometric ConvNeXt-Tiny + FPN-64 architecture">'+defs+cxr+
+      isoArrow(98,178,128,178,false)+
+      isoSlab({x:130,y:106,w:18,h:144,d:22,c:"#E879F9",idx:0,active:activeIdx===0,label:"Stem",sub:"96×128²"})+
+      isoArrow(165,178,195,178,false)+
+      isoSlab({x:198,y:116,w:24,h:126,d:24,c:"#5B8FD9",idx:1,active:activeIdx===1,label:"S1",sub:"96×128²"})+
+      isoArrow(240,178,266,178,false)+
+      isoSlab({x:268,y:132,w:28,h:96,d:26,c:"#4F83CC",idx:1,active:activeIdx===1,label:"S2",sub:"192×64²"})+
+      isoArrow(316,178,342,178,false)+
+      isoSlab({x:344,y:146,w:34,h:68,d:28,c:"#3B82F6",idx:2,active:activeIdx===2,label:"S3",sub:"384×32²"})+
+      isoArrow(398,178,424,178,false)+
+      isoSlab({x:426,y:158,w:42,h:44,d:30,c:"#2563EB",idx:2,active:activeIdx===2,label:"S4",sub:"768×16²"})+
+      /* Upper Top-Down FPN Branch */
+      '<text x="720" y="34" text-anchor="middle" font-family="var(--mono)" font-size="10.5" font-weight="700" fill="var(--accent-ink)">TOP-DOWN MULTISCALE FPN (64×64)</text>'+
+      isoPath("M 458 142 L 458 98 L 516 98",true,"#0D9488")+
+      isoPath("M 372 132 L 372 72 L 584 72 L 584 90",true,"#0D9488")+
+      isoPath("M 294 118 L 294 56 L 664 56 L 664 80",true,"#0D9488")+
+      isoPath("M 218 102 L 218 42 L 732 42 L 732 78",true,"#0D9488")+
+      isoSlab({x:518,y:86,w:22,h:46,d:18,c:"#6EE7B7",idx:3,active:activeIdx===3,label:"P5",sub:"16²"})+
+      isoArrow(554,108,576,108,false)+'<text x="565" y="100" text-anchor="middle" font-family="var(--mono)" font-size="8.5" fill="var(--accent-ink)">↑2×</text>'+
+      isoSlab({x:578,y:78,w:22,h:62,d:18,c:"#34D399",idx:3,active:activeIdx===3,label:"P4",sub:"32²"})+
+      isoArrow(614,108,638,108,false)+'<text x="626" y="100" text-anchor="middle" font-family="var(--mono)" font-size="8.5" fill="var(--accent-ink)">↑2×</text>'+
+      isoSlab({x:640,y:68,w:24,h:82,d:18,c:"#10B981",idx:3,active:activeIdx===3,label:"P3",sub:"64²"})+
+      isoConcat(694,108)+isoArrow(678,108,684,108,false)+
+      isoSlab({x:714,y:68,w:24,h:82,d:18,c:"#059669",idx:3,active:activeIdx===3,label:"P2↓",sub:"64²"})+
+      isoArrow(703,108,712,108,false)+isoArrow(752,108,782,108,false)+
+      isoSlab({x:784,y:66,w:34,h:86,d:22,c:"#F59E0B",idx:4,active:activeIdx===4,label:"Refine",sub:"DW3×3→GN"})+
+      isoArrow(836,108,870,108,false)+
+      isoSlab({x:872,y:62,w:30,h:94,d:20,c:"#2DD4BF",idx:4,active:activeIdx===4,inner:"64²",label:"15×64×64",sub:"IoU 0.3945"})+
+      /* Output mini heatmap overlay */
+      '<rect x="936" y="68" width="76" height="76" rx="4" fill="#0F172A" stroke="#0D9488" stroke-width="1.4"/>'+
+      '<image href="/demo_samples/02_effusion_cardiomegaly.png" x="939" y="71" width="70" height="70" preserveAspectRatio="xMidYMid slice" opacity="0.82"/>'+
+      '<rect x="955" y="96" width="38" height="32" rx="4" fill="rgba(45,212,191,0.34)" stroke="#2DD4BF" stroke-width="1.5"/>'+
+      isoArrow(916,108,934,108,false)+
+      '<text x="974" y="158" text-anchor="middle" font-family="var(--mono)" font-size="9" font-weight="600" fill="var(--accent-ink)">Per-Class α_c</text>'+
+      /* Lower Classification & Platt-L2 Branch */
+      '<text x="720" y="218" text-anchor="middle" font-family="var(--mono)" font-size="10.5" font-weight="700" fill="#BE123C">CLASSIFICATION &amp; PLATT-L2 CALIBRATION</text>'+
+      isoPath("M 468 188 L 494 188 L 494 268 L 526 268",false,"#BE123C")+
+      isoSlab({x:528,y:236,w:26,h:64,d:20,c:"#F472B6",idx:5,active:activeIdx===5,inner:"GAP",label:"768-d",sub:"LayerNorm"})+
+      isoArrow(570,268,616,268,false)+
+      isoSlab({x:618,y:236,w:32,h:64,d:22,c:"#FB7185",idx:5,active:activeIdx===5,inner:"15",label:"Linear",sub:"15 Labels"})+
+      isoArrow(668,268,714,268,false)+
+      isoSlab({x:716,y:234,w:42,h:68,d:20,c:"#FDA4AF",idx:5,active:activeIdx===5,inner:"σ(az+b)",label:"Platt-L2",sub:"λ = 0.05"})+
+      isoArrow(776,268,818,268,false)+
+      '<rect x="820" y="230" width="192" height="76" rx="8" fill="var(--surface-subtle)" stroke="var(--accent-border)" stroke-width="1.4"/>'+
+      '<text x="916" y="252" text-anchor="middle" font-family="var(--mono)" font-size="9.8" font-weight="700" fill="var(--ink)">Holdout AUROC (Preserved)</text>'+
+      '<text x="916" y="270" text-anchor="middle" font-family="var(--mono)" font-size="9.5" fill="var(--accent-ink)">VinDr 0.9825 · CheXpert 0.8610</text>'+
+      '<text x="916" y="286" text-anchor="middle" font-family="var(--mono)" font-size="9.5" fill="var(--ink-soft)">NIH-14 0.8276 · ECE −44%–69%</text>'+
+    '</svg>';
+  }
+  if(archKey==="denseunet"){
+    return '<svg viewBox="0 0 1040 340" role="img" aria-label="3D isometric Dense-UNet anatomical lung gate">'+defs+cxr+
+      isoArrow(98,178,120,178,false)+
+      /* Contracting path descending (init_relu + DB1 + DB2 + DB3 -> DB4 bottleneck) */
+      isoSlab({x:122,y:54,w:18,h:132,d:18,c:"#BFDBFE",idx:0,active:activeIdx===0,label:"s0",sub:"64×128²"})+
+      isoArrow(152,126,174,142,false)+
+      isoSlab({x:176,y:76,w:20,h:112,d:20,c:"#93C5FD",idx:0,active:activeIdx===0,label:"DB1",sub:"256×64²"})+
+      isoArrow(210,142,232,158,false)+
+      isoSlab({x:234,y:100,w:24,h:90,d:22,c:"#60A5FA",idx:0,active:activeIdx===0,label:"DB2",sub:"512×32²"})+
+      isoArrow(272,158,294,174,false)+
+      isoSlab({x:296,y:126,w:28,h:68,d:24,c:"#3B82F6",idx:0,active:activeIdx===0,label:"DB3",sub:"1024×16²"})+
+      isoArrow(342,174,366,192,false)+
+      isoSlab({x:368,y:154,w:34,h:50,d:24,c:"#1D4ED8",idx:0,active:activeIdx===0,label:"DB4",sub:"512×8²"})+
+      /* 4 horizontal dashed skip connections (s0, DB1, DB2, DB3) */
+      isoPath("M 142 64 L 748 64",true,"#0D9488")+
+      isoPath("M 198 88 L 664 88",true,"#0D9488")+
+      isoPath("M 260 112 L 580 112",true,"#0D9488")+
+      isoPath("M 326 138 L 496 138",true,"#0D9488")+
+      /* Expanding decoder path ascending (dec4 -> dec3 -> dec2 -> dec1) */
+      isoArrow(420,180,452,164,false)+
+      isoSlab({x:454,y:126,w:26,h:70,d:22,c:"#C4B5FD",idx:1,active:activeIdx===1,label:"Dec4",sub:"256×16²"})+
+      isoConcat(496,138)+
+      isoArrow(506,136,536,126,false)+
+      isoSlab({x:538,y:100,w:24,h:92,d:20,c:"#A78BFA",idx:1,active:activeIdx===1,label:"Dec3",sub:"128×32²"})+
+      isoConcat(580,112)+
+      isoArrow(590,110,620,100,false)+
+      isoSlab({x:622,y:76,w:22,h:114,d:18,c:"#8B5CF6",idx:1,active:activeIdx===1,label:"Dec2",sub:"64×64²"})+
+      isoConcat(664,88)+
+      isoArrow(674,86,704,76,false)+
+      isoSlab({x:706,y:54,w:20,h:134,d:16,c:"#7C3AED",idx:1,active:activeIdx===1,label:"Dec1",sub:"32×128²"})+
+      isoConcat(748,64)+
+      isoArrow(758,122,806,122,false)+
+      isoSlab({x:808,y:76,w:26,h:104,d:18,c:"#F59E0B",idx:2,active:activeIdx===2,inner:"σ",label:"Mask",sub:"1×256²"})+
+      isoArrow(850,126,888,126,false)+
+      isoSlab({x:890,y:68,w:32,h:120,d:20,c:"#2DD4BF",idx:3,active:activeIdx===3,inner:"Gate",label:"Soft Mask",sub:"Dice 0.9630"})+
+      '<text x="520" y="302" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="var(--muted)">4 skip connections (s0/DB1/DB2/DB3) · 6% dilation · 10% residual · bypass &lt;5% hard / &lt;18% soft</text>'+
+    '</svg>';
+  }
+  return '<svg viewBox="0 0 1040 320" role="img" aria-label="3D isometric DenseNet-121 baseline architecture">'+defs+cxr+
+    isoArrow(98,178,134,178,false)+
+    isoSlab({x:138,y:106,w:22,h:142,d:22,c:"#E879F9",idx:0,active:activeIdx===0,label:"Stem",sub:"64×128²"})+
+    isoArrow(178,178,218,178,false)+
+    isoSlab({x:222,y:118,w:26,h:118,d:24,c:"#93C5FD",idx:1,active:activeIdx===1,label:"DB1",sub:"128×64²"})+
+    isoArrow(268,178,308,178,false)+
+    isoSlab({x:312,y:132,w:30,h:90,d:26,c:"#60A5FA",idx:2,active:activeIdx===2,label:"DB2",sub:"256×32²"})+
+    isoArrow(362,178,402,178,false)+
+    isoSlab({x:406,y:136,w:38,h:82,d:28,c:"#A78BFA",idx:3,active:activeIdx===3,inner:"0.40",label:"DB3 (Tap 1)",sub:"1024×32²"})+
+    isoArrow(466,178,506,178,false)+
+    isoSlab({x:510,y:150,w:42,h:54,d:30,c:"#8B5CF6",idx:4,active:activeIdx===4,inner:"0.60",label:"DB4 (Tap 2)",sub:"1024×16²"})+
+    isoArrow(576,178,616,178,false)+
+    isoSlab({x:620,y:140,w:28,h:74,d:22,c:"#F59E0B",idx:5,active:activeIdx===5,inner:"GAP",label:"1024-d",sub:"LayerNorm"})+
+    isoArrow(668,178,708,178,false)+
+    isoSlab({x:712,y:138,w:34,h:78,d:22,c:"#FB7185",idx:5,active:activeIdx===5,inner:"σ",label:"Heads",sub:"[14]·[1]·[1]"})+
+    isoArrow(766,178,804,178,false)+
+    '<rect x="808" y="136" width="196" height="82" rx="8" fill="var(--surface-subtle)" stroke="var(--line-strong)" stroke-width="1.3"/>'+
+    '<text x="906" y="160" text-anchor="middle" font-family="var(--mono)" font-size="9.8" font-weight="700" fill="var(--ink)">Reference Baseline</text>'+
+    '<text x="906" y="179" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--muted)">NIH-14 Test: 0.7508 AUROC</text>'+
+    '<text x="906" y="197" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--accent-ink)">vs FPN-64: 0.8276 (+0.0768)</text>'+
+    '<text x="520" y="286" text-anchor="middle" font-family="var(--mono)" font-size="9.8" fill="var(--muted)">Multi-Scale Grad-CAM++ = 0.40·CAM(DB3 32×32) + 0.60·CAM(DB4 16×16)</text>'+
+  '</svg>';
+}
+
+var atlasLang="vi";
+try{
+  var _al=localStorage.getItem("lungray.ui.locale")||localStorage.getItem("lungray-atlas-lang")||localStorage.getItem("lungray_locale");
+  if(_al==="en"||_al==="vi")atlasLang=_al;
+}catch(e){}
+var curArch="convnext", curLayer=4;
 function renderArch(){
   var A=ARCHS[curArch];
   if(curLayer>=A.layers.length) curLayer=0;
-  var flow=$("#arch-flow");
-  flow.innerHTML=A.layers.map(function(L,i){
-    return '<button type="button" class="layer-node" data-idx="'+i+'" aria-pressed="'+(i===curLayer?'true':'false')+'">'+
-      '<span class="layer-idx">'+L.idx+'</span>'+
-      '<div><div class="layer-title">'+L.name+'</div><div class="layer-sub">'+L.sub+'</div></div>'+
-      '<span class="layer-shape">'+L.shape+'</span>'+
-      '<span class="act-pill '+L.actClass+'">'+L.act+'</span>'+
-    '</button>';
-  }).join("");
-  $$("#arch-flow .layer-node").forEach(function(btn){
-    btn.addEventListener("click", function(){ curLayer=Number(btn.dataset.idx); renderArch(); });
-  });
-
+  var lang=atlasLang;
+  var titleEl=$("#arch-diagram-title");
+  if(titleEl) titleEl.textContent=A.name+" · "+A.badge;
+  var svgWrap=$("#arch-svg-wrap");
+  if(svgWrap){
+    svgWrap.innerHTML=renderArchDiagram(curArch, curLayer);
+    $$("#arch-svg-wrap .iso-node").forEach(function(node){
+      var selectNode=function(){ curLayer=Number(node.getAttribute("data-idx")); renderArch(); };
+      node.addEventListener("click", selectNode);
+      node.addEventListener("keydown", function(ev){ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); selectNode(); } });
+    });
+  }
+  var legendEl=$("#arch-legend");
+  if(legendEl){
+    legendEl.innerHTML=A.legend.map(function(item){
+      if(item.type==="circle") return '<span class="arch-legend-item"><span class="arch-legend-circle">C</span>'+item.l+'</span>';
+      return '<span class="arch-legend-item"><span class="arch-legend-swatch" style="background:'+item.c+'"></span>'+item.l+'</span>';
+    }).join("");
+  }
   var L=A.layers[curLayer];
+  var desc=(lang==="vi"&&L.descVi)?L.descVi:L.desc;
   $("#arch-inspector").innerHTML=
-    '<div class="insp-head"><div><h3>'+L.idx+' · '+L.name+'</h3><div style="font:400 11.5px var(--mono);color:var(--accent);margin-top:4px">'+A.name+'</div></div><span class="act-pill '+L.actClass+'">'+L.act+'</span></div>'+
-    '<div class="insp-grid">'+
-      '<div class="kv"><div class="k">Output Tensor</div><div class="v">'+L.shape+'</div></div>'+
-      '<div class="kv"><div class="k">Activation / Norm</div><div class="v">'+L.act+'</div></div>'+
+    '<div class="insp-col">'+
+      '<div class="insp-head"><div><h3>'+L.idx+' · '+L.name+'</h3><div style="font:400 11.5px var(--mono);color:var(--accent-ink);margin-top:4px">'+A.name+'</div></div><span class="act-pill '+L.actClass+'">'+L.act+'</span></div>'+
+      '<div class="insp-grid">'+
+        '<div class="kv"><div class="k">'+(lang==="vi"?"Kích thước tensor":"Output Tensor")+'</div><div class="v">'+L.shape+'</div></div>'+
+        '<div class="kv"><div class="k">'+(lang==="vi"?"Kích hoạt / Chuẩn hóa":"Activation / Norm")+'</div><div class="v">'+L.act+'</div></div>'+
+      '</div>'+
+      '<p class="insp-desc">'+desc+'</p>'+
     '</div>'+
-    '<div class="kv"><div class="k">PyTorch Module Specification</div><div class="v" style="font-size:11.5px;font-weight:400">'+L.op+'</div></div>'+
-    '<div class="insp-formula">'+L.formula+'</div>'+
-    '<p class="insp-desc">'+L.desc+'</p>'+
-    '<div class="meta-strip">'+A.meta.map(function(m){return '<span class="meta-chip">'+m[0]+'<b>'+m[1]+'</b></span>';}).join("")+'</div>';
+    '<div class="insp-col">'+
+      '<div class="kv"><div class="k">'+(lang==="vi"?"Đặc tả phép toán":"Module Specification")+'</div><div class="v" style="font-size:11.5px;font-weight:400">'+L.op+'</div></div>'+
+      '<div class="insp-formula">'+L.formula+'</div>'+
+      '<div class="meta-strip">'+A.meta.map(function(m){return '<span class="meta-chip">'+m[0]+'<b>'+m[1]+'</b></span>';}).join("")+'</div>'+
+    '</div>';
 }
 $$("#arch-switcher button").forEach(function(b){
   b.addEventListener("click", function(){
-    curArch=b.dataset.model; curLayer=0;
+    curArch=b.dataset.model; curLayer=curArch==="convnext"?4:0;
     $$("#arch-switcher button").forEach(function(x){ x.setAttribute("aria-pressed", x===b?"true":"false"); });
     renderArch();
   });
@@ -2073,12 +2278,12 @@ renderArch();
 
 /* ==================== 4. VERIFIED METRICS & SAFETY (SSOT) ==================== */
 var CONVNEXT_BARS = [
-  {l:"Head B · Tuberculosis (Test, N=841)", v:1.0000, txt:"1.0000 AUROC (F1 0.9964)", c:"#3FD0C4"},
-  {l:"Head C · COVID-19 (Validation)", v:0.9894, txt:"0.9894 AUROC", c:"#B592FF"},
-  {l:"Weighted Score S_test (AG-ConvNeXt)", v:0.8575, txt:"0.8575 S_test", c:"#3FD0C4"},
-  {l:"Head A · NIH-14 Macro (Test, N=21,884)", v:0.8400, txt:"0.8400 AUROC", c:"#3FD0C4"},
-  {l:"Head A · NIH-14 Macro (Validation)", v:0.8352, txt:"0.8352 AUROC", c:"#3FD0C4"},
-  {l:"Head C · COVID-19 (Test, EXPLORATORY)", v:0.7384, txt:"0.7384 AUROC (Spec 9.7%)", c:"#F2A93B"}
+  {l:"VinDr-CXR Majority Core-5 (n=3,000)", v:0.9825, txt:"0.9825 AUROC (ECE 0.0608)", c:"#3FD0C4"},
+  {l:"VinDr-CXR Union Core-5 (n=3,000)", v:0.9685, txt:"0.9685 AUROC (ECE 0.0493)", c:"#3FD0C4"},
+  {l:"CheXpert-8 Eval U-Ignore (n=20,000)", v:0.8610, txt:"0.8610 AUROC (ECE 0.0793)", c:"#B592FF"},
+  {l:"NIH-CXR14 Held-Out Test (n=21,884)", v:0.8276, txt:"0.8276 AUROC (ECE 0.0921)", c:"#3FD0C4"},
+  {l:"FPN-64 Pair-Weighted Box-IoU (759 imgs)", v:0.3945, txt:"0.3945 IoU (+18.9% vs 32²)", c:"#3FD0C4"},
+  {l:"FPN-64 Macro-6 Box-IoU (per-class α)", v:0.3290, txt:"0.3290 Macro-6 IoU", c:"#F2A93B"}
 ];
 var DENSENET_BARS = [
   {l:"Head B · Tuberculosis (Independent Test)", v:1.0000, txt:"1.0000 AUROC", c:"#3FD0C4"},
@@ -2105,25 +2310,40 @@ renderBars($("#bars-densenet"), DENSENET_BARS);
 renderBars($("#bars-denseunet"), DENSEUNET_BARS);
 
 var SAFETY = [
-  {tag:"TIER 1 · OOD & INTEGRITY", warn:true, name:"Helmholtz Free Energy + Scanline Gate", code:"S_E ∈ [5.50, 24.00] · H ≤ 0.6800 · Banding Guard", desc:"Configured sigmoid-energy/mean binary-entropy rejection thresholds; not a guarantee of OOD detection. Input-quality checks also reject blank/noisy uploads and directional scanline/banding corruption before inference. OOD bypass may disable score rejection."},
-  {tag:"TIER 2 · ANATOMY", warn:false, name:"Anatomical Grounding", code:"6% kernel · 10% residual · hard <5% / soft <18%", desc:"Optional Dense-UNet has coverage/symmetry bypasses; Standard-only serving uses an approximate morphology mask and does not validate the in-lung ratio."},
-  {tag:"TIER 3 · TTA & CALIBRATION", warn:false, name:"3-Pass Clinical TTA (Standard) · 1-Pass (ConvNeXt)", code:"Original + HFlip + CLAHE · T = 1.20 (Std) / T = 1.00 (ConvNeXt)", desc:"With TTA enabled: original, horizontal flip, LAB CLAHE (clipLimit=2.5, tileGridSize=8×8). Average probabilities first, then logit temperature scaling T=1.20. TTA disabled uses the original only; failed view preprocessing clones the original. No measured improvement is asserted."},
-  {tag:"TIER 4 · GUARDRAIL", warn:true, name:"COVID Smart Guardrail", code:"In-Lung Energy ≥ 80% + Head A Parenchymal Check", desc:"For positive AG-MTCNet COVID predictions: down-flag when the audit is unavailable, in-lung energy <80%, or Infiltration/Consolidation/Pneumonia are all below their thresholds. Probabilities remain visible. Standard does not run this automatic guardrail."},
-  {tag:"TIER 5 · CRAG", warn:false, name:"Evidence-Grounded Retrieval", code:"Hybrid BM25 + TF-IDF RRF · BLOCKED_OOD Lockout", desc:"Deterministic reference cards with ICD-10/Fleischner/WHO citations; not validated diagnoses. Returns BLOCKED_OOD with zero retrieval cards whenever is_safe is false; clinician review remains mandatory."}
+  {tag:"TIER 1 · OOD & INTEGRITY", warn:true, name:"Helmholtz Free Energy + Scanline Gate", nameVi:"Cổng Năng lượng Tự do Helmholtz & Kiểm tra Nhiễu", code:"S_E ∈ [5.50, 24.00] · H ≤ 0.6800 · Banding Guard", desc:"Configured sigmoid-energy/mean binary-entropy rejection thresholds; not a guarantee of OOD detection. Input-quality checks also reject blank/noisy uploads and directional scanline/banding corruption before inference. OOD bypass may disable score rejection.", descVi:"Ngưỡng từ chối theo năng lượng sigmoid và entropy nhị phân trung bình, kết hợp phát hiện ảnh trắng, nhiễu mạnh hoặc sọc ngang trước khi suy luận. Không đảm bảo phát hiện mọi mẫu ngoài phân phối."},
+  {tag:"TIER 2 · ANATOMY", warn:false, name:"Anatomical Grounding", nameVi:"Khóa Giải phẫu Phế trường", code:"6% kernel · 10% residual · hard <5% / soft <18%", desc:"Optional Dense-UNet has coverage/symmetry bypasses; Standard-only serving uses an approximate morphology mask and does not validate the in-lung ratio.", descVi:"Mặt nạ giãn mềm 6% giữ 10% nền ngoài phổi, kèm cơ chế bỏ qua tự động khi độ phủ quá thấp (<5% cứng / <18% mềm) hoặc mất đối xứng."},
+  {tag:"TIER 3 · TTA & CALIBRATION", warn:false, name:"3-Pass Clinical TTA (Standard) · 1-Pass (ConvNeXt)", nameVi:"Suy luận Đa góc nhìn (Standard) · Hiệu chuẩn Platt-L2", code:"Original + HFlip + CLAHE · T = 1.20 (Std) / T = 1.00 (ConvNeXt)", desc:"With TTA enabled: original, horizontal flip, LAB CLAHE (clipLimit=2.5, tileGridSize=8×8). Average probabilities first, then logit temperature scaling T=1.20. TTA disabled uses the original only; failed view preprocessing clones the original. No measured improvement is asserted.", descVi:"Chế độ đa góc nhìn (Standard) lấy trung bình xác suất trên ảnh gốc, lật ngang và tăng tương phản CLAHE trước khi chia nhiệt độ T=1.20. ConvNeXt FPN-64 dùng 1 lượt hiệu chuẩn Platt-L2 (λ=0.05)."},
+  {tag:"TIER 4 · GUARDRAIL", warn:true, name:"COVID Smart Guardrail", nameVi:"Hàng rào Kiểm soát Lối tắt", code:"In-Lung Energy ≥ 80% + Head A Parenchymal Check", desc:"For positive AG-MTCNet COVID predictions: down-flag when the audit is unavailable, in-lung energy <80%, or Infiltration/Consolidation/Pneumonia are all below their thresholds. Probabilities remain visible. Standard does not run this automatic guardrail.", descVi:"Với dự đoán dương tính từ mô hình AG-MTCNet cũ, hệ thống hạ cờ cảnh báo nếu năng lượng trong phổi <80% hoặc cả 3 dấu hiệu nhu mô đều dưới ngưỡng."},
+  {tag:"TIER 5 · CRAG", warn:false, name:"Evidence-Grounded Retrieval", nameVi:"Tra cứu Hướng dẫn có Kiểm chứng Bằng chứng", code:"Hybrid BM25 + TF-IDF RRF · BLOCKED_OOD Lockout", desc:"Deterministic reference cards with ICD-10/Fleischner/WHO citations; not validated diagnoses. Returns BLOCKED_OOD with zero retrieval cards whenever is_safe is false; clinician review remains mandatory.", descVi:"Truy xuất thẻ tham chiếu kèm trích dẫn ICD-10/Fleischner/WHO trên 16 hướng dẫn y khoa. Tự động trả BLOCKED_OOD (0 thẻ) khi ảnh không an toàn; bác sĩ luôn giữ quyền quyết định cuối."}
 ];
-$("#safety-strip").innerHTML=SAFETY.map(function(s){
-  return '<div class="s-card"><span class="tag'+(s.warn?' warn':'')+'">'+s.tag+'</span><h4>'+s.name+'</h4><code>'+s.code+'</code><p>'+s.desc+'</p></div>';
-}).join("");
+function renderSafety(){
+  var lang=atlasLang;
+  var el=$("#safety-strip");
+  if(!el)return;
+  el.innerHTML=SAFETY.map(function(s){
+    var n=(lang==="vi"&&s.nameVi)?s.nameVi:s.name;
+    var d=(lang==="vi"&&s.descVi)?s.descVi:s.desc;
+    return '<div class="s-card"><span class="tag'+(s.warn?' warn':'')+'">'+s.tag+'</span><h4>'+n+'</h4><code>'+s.code+'</code><p>'+d+'</p></div>';
+  }).join("");
+}
+renderSafety();
 
 var themeBtn=$("#theme-toggle"), themeTxt=$("#theme-toggle-txt");
 function syncThemeUI(theme){
   var dark=theme==="dark";
+  var lang=atlasLang;
   document.documentElement.dataset.theme=dark?"dark":"light";
   if(themeBtn)themeBtn.setAttribute("aria-pressed",dark?"true":"false");
-  if(themeTxt)themeTxt.textContent=dark?"Light":"Dark";
+  if(themeTxt)themeTxt.textContent=lang==="vi"?(dark?"Sáng":"Tối"):(dark?"Light":"Dark");
   if(window.__wsolSyncTheme)window.__wsolSyncTheme(dark);
 }
-syncThemeUI(document.documentElement.dataset.theme==="dark"?"dark":"light");
+window.__atlasSyncLang=function(nextLang){
+  if(nextLang==="en"||nextLang==="vi") atlasLang=nextLang;
+  renderArch();
+  renderSafety();
+  syncThemeUI(document.documentElement.dataset.theme==="dark"?"dark":"light");
+};
+window.__atlasSyncLang(atlasLang);
 if(themeBtn){
   themeBtn.addEventListener("click",function(){
     var next=document.documentElement.dataset.theme==="dark"?"light":"dark";
