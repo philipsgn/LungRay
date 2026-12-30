@@ -991,6 +991,7 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
         <h3>DenseNet-121 Tri-Head</h3>
         <span class="sub" data-vi="6.970.256 tham số · 27.14 MiB · Mô hình nền 256×256" data-en="6,970,256 params · 27.14 MiB · 256×256 Baseline">6,970,256 params · 27.14 MiB · 256×256 Baseline</span>
         <div id="bars-densenet"></div>
+        <p class="note" style="margin-top:10px;font-size:11.5px;line-height:1.5;color:var(--muted);" data-vi="Lưu ý đối chiếu lịch sử: TB 1.0000 chịu ảnh hưởng chênh lệch nguồn dữ liệu (hai lớp đến từ các bệnh viện khác nhau) và COVID-19 chỉ là mốc nền cũ; mô hình hợp nhất hiện hành đã loại bỏ COVID-19 và tách riêng TB." data-en="Historical baseline note: TB 1.0000 is confounded by dataset source separation (positive and negative classes drawn from different hospitals), and COVID-19 is a legacy benchmark only; the unified flagship retires COVID-19 and separates TB.">Historical baseline note: TB 1.0000 is confounded by dataset source separation (positive and negative classes drawn from different hospitals), and COVID-19 is a legacy benchmark only; the unified flagship retires COVID-19 and separates TB.</p>
       </div>
 
       <div class="metric-col">
@@ -1273,21 +1274,21 @@ var THRESHOLDS=JSON.parse(document.getElementById("atlas-thresholds").textConten
 function findingThreshold(d){return d.head==="B"?THRESHOLDS.head_b_tb:d.head==="C"?THRESHOLDS.head_c_covid_binary:THRESHOLDS.head_a[d.name.replace(/ /g,"_")];}
 var state={id:"card",monoId:"card",monoLang:"vi",cmp:"",alpha:.30,grounded:true,shell:true,heatOp:.9,explode:.55,rot:false,step:0,hl:-1,custom:null};
 var LAYERS=[
- {k:"xray",n:"Input X-ray",s:"512×512, letterboxed",c:"#8a8a8a"},
- {k:"gate",n:"Anatomical gate",s:"illustrative mask, 6% kernel width",c:"#3FD0C4"},
- {k:"feat",n:"Coarse map 16×16",s:"one cell = 32 px",c:"#6fa8ff"},
- {k:"heat",n:"Grad-CAM heatmap",s:"bilinear, ÷ max",c:"#f2d03f"},
- {k:"mask",n:"Binary mask",s:"H ≥ α·max(H)",c:"#3FD0C4"},
- {k:"box",n:"Box and IoU",s:"largest component",c:"#F2A93B"}];
+ {k:"xray",n:"Input X-ray",nVi:"Ảnh X-quang đầu vào",s:"512×512, letterboxed",sVi:"512×512, giữ nguyên tỉ lệ",c:"#8a8a8a"},
+ {k:"gate",n:"Anatomical gate",nVi:"Cổng giải phẫu phổi",s:"illustrative mask, 6% kernel width",sVi:"mặt nạ minh họa, giãn 6%",c:"#3FD0C4"},
+ {k:"feat",n:"Coarse map 16×16",nVi:"Bản đồ đặc trưng 16×16",s:"one cell = 32 px",sVi:"mỗi ô lưới = 32 px",c:"#6fa8ff"},
+ {k:"heat",n:"Grad-CAM heatmap",nVi:"Bản đồ nhiệt Grad-CAM",s:"bilinear, ÷ max",sVi:"nội suy song tuyến, ÷ max",c:"#f2d03f"},
+ {k:"mask",n:"Binary mask",nVi:"Mặt nạ nhị phân",s:"H ≥ α·max(H)",sVi:"H ≥ α·max(H)",c:"#3FD0C4"},
+ {k:"box",n:"Box and IoU",nVi:"Khung bao & IoU",s:"largest component",sVi:"thành phần liên thông lớn nhất",c:"#F2A93B"}];
 var vis=[1,1,1,1,1,1];
 var STEPS=[
- {n:"Stack",vis:[1,1,1,1,1,1],t:"All six layers",f:"same 512×512 grid in every layer",d:"Drag to orbit inside the 3D thoracic envelope. The amber laser axis tracks peak activation vertically across every computational stage."},
- {n:"1 Input",vis:[1,0,0,0,0,0],t:"Input",f:"x ∈ ℝ³ˣ⁵¹²ˣ⁵¹²",d:"Grayscale radiograph is letterboxed to 512 px, repeated across three channels and ImageNet-normalised. Production ConvNeXt & DenseNet serve at 512 px."},
- {n:"2 Gate",vis:[1,1,0,0,0,0],t:"Anatomical gate",f:"x̃ = x · (0.10 + 0.90 · blur(dilate(M_lung)))",d:"Dense-UNet (reported Val Dice 0.9630 / IoU 0.9300 at 256 px): 6% shorter-side dilation retains 10% exterior residual and bypasses below 5% hard / 18% soft coverage."},
- {n:"3 Coarse map",vis:[1,0,1,0,0,0],t:"Coarse class activation map",f:"Synthetic M: Gaussian peaks → 16×16 sampling (not model inference)",d:"At 512 px, final convolutional stages produce 16×16 grids (32 px per cell). Production fuses stage3 (32×32, 0.40) and stage4 (16×16, 0.60) via MultiScaleGradCAMPlusPlus."},
- {n:"4 Upsample",vis:[1,0,0,1,0,0],t:"Upsample and normalise",f:"H = bilinear₅₁₂(M) / max(M)",d:"Smooth bilinear upsampling restores 512×512 canvas alignment without inventing higher-frequency spatial boundaries."},
- {n:"5 Binarise",vis:[1,0,0,0,1,0],t:"Adaptive binarisation",f:"B(x,y) = 𝟙[ H(x,y) ≥ α · max(H) ],  demo slider α ∈ [0.15, 0.70]",d:"Adjust α to trade off lesion hull recall against core specificity before connected-component contour extraction."},
- {n:"6 Box + IoU",vis:[1,0,0,0,1,1],t:"Box and IoU",f:"IoU = |B̂ ∩ Bᴳᵀ| / |B̂ ∪ Bᴳᵀ|",d:"Largest connected component compared against illustrative teaching bounds. Real training uses image-level labels; expert bounding boxes are strictly held out."}];
+ {n:"Stack",nVi:"Tất cả",vis:[1,1,1,1,1,1],t:"All six layers",tVi:"Tất cả 6 tầng xử lý",f:"same 512×512 grid in every layer",fVi:"cùng lưới 512×512 trên cả 6 tầng",d:"Drag to orbit inside the 3D thoracic envelope. The amber laser axis tracks peak activation vertically across every computational stage.",dVi:"Kéo chuột để xoay mô hình lồng ngực 3D. Trục tia cam theo dõi đỉnh kích hoạt xuyên suốt cả 6 tầng tính toán minh họa."},
+ {n:"1 Input",nVi:"1 Đầu vào",vis:[1,0,0,0,0,0],t:"Input",tVi:"Chuẩn hóa ảnh đầu vào",f:"x ∈ ℝ³ˣ⁵¹²ˣ⁵¹²",d:"Grayscale radiograph is letterboxed to 512 px, repeated across three channels and ImageNet-normalised. Unified ConvNeXt & DenseNet serve at 512 px.",dVi:"Ảnh X-quang xám được letterbox về 512×512 (giữ tỉ lệ gốc), lặp sang 3 kênh và chuẩn hóa theo thống kê ImageNet."},
+ {n:"2 Gate",nVi:"2 Cổng phổi",vis:[1,1,0,0,0,0],t:"Anatomical gate",tVi:"Cổng giải phẫu phế trường",f:"x̃ = x · (0.10 + 0.90 · blur(dilate(Mₗᵤₙ₉)))",d:"Dense-UNet (Val Dice 0.9630 / IoU 0.9300 at 256 px): 6% shorter-side dilation retains 10% exterior residual and bypasses below 5% hard / 18% soft coverage.",dVi:"Dense-UNet (Val Dice 0.9630 / IoU 0.9300 tại 256 px): giãn mềm 6% giữ lại 10% nền ngoài phổi, tự bỏ qua nếu độ phủ dưới 5% (cứng) / 18% (mềm)."},
+ {n:"3 Coarse map",nVi:"3 Bản đồ 16×16",vis:[1,0,1,0,0,0],t:"Coarse class activation map",tVi:"Bản đồ kích hoạt thô 16×16",f:"Synthetic M: Gaussian peaks → 16×16 sampling (illustrative)",fVi:"M mô phỏng: đỉnh Gauss → lấy mẫu lưới 16×16 (minh họa)",d:"Teaching preview of a 16×16 grid (32 px/cell) at 512 px input. DenseNet-121 baseline fuses 32×32 (0.40) + 16×16 (0.60); flagship FPN-64 decodes directly at 64×64 (8 px/cell).",dVi:"Bản đồ minh họa lưới 16×16 (32 px/ô). Mô hình nền DenseNet kết hợp 32×32 (0.40) + 16×16 (0.60); bản hiện hành FPN-64 xuất trực tiếp lưới 64×64 (8 px/ô)."},
+ {n:"4 Upsample",nVi:"4 Phóng đại",vis:[1,0,0,1,0,0],t:"Upsample and normalise",tVi:"Nội suy & chuẩn hóa nhiệt",f:"H = bilinear₅₁₂(M) / max(M)",d:"Smooth bilinear upsampling restores 512×512 canvas alignment without inventing higher-frequency spatial boundaries.",dVi:"Nội suy song tuyến đưa bản đồ nhiệt về đúng kích thước 512×512 và chuẩn hóa về [0, 1] theo giá trị cực đại."},
+ {n:"5 Binarise",nVi:"5 Nhị phân hóa",vis:[1,0,0,0,1,0],t:"Adaptive binarisation",tVi:"Ngưỡng nhị phân thích nghi α",f:"B(x,y) = 𝟙[ H(x,y) ≥ α · max(H) ],  demo slider α ∈ [0.15, 0.70]",fVi:"B(x,y) = 𝟙[ H(x,y) ≥ α · max(H) ],  thanh trượt α ∈ [0.15, 0.70]",d:"Adjust α to trade off lesion hull recall against core specificity before connected-component contour extraction.",dVi:"Điều chỉnh α để cân bằng giữa độ phủ vùng tổn thương và độ gọn tâm kích hoạt trước khi trích xuất biên liên thông."},
+ {n:"6 Box + IoU",nVi:"6 Khung + IoU",vis:[1,0,0,0,1,1],t:"Box and IoU",tVi:"Khung bao & đo lường IoU",f:"IoU = |B̂ ∩ Bᴳᵀ| / |B̂ ∪ Bᴳᵀ|",d:"Illustrative WSOL/CAM teaching stack. Note: the current flagship 64×64 FPN head uses semi-supervised box-guided supervision on VinDr-CXR training boxes (masked to zero on NIH/CheXpert); holdout boxes are strictly held out.",dVi:"Chuỗi minh họa trực quan WSOL/CAM. Lưu ý: nhánh FPN-64 hiện hành sử dụng huấn luyện bán giám sát có hộp trên tập train VinDr-CXR (đặt mask = 0 trên NIH/CheXpert); hộp holdout luôn được tách biệt để đánh giá."}];
 
 /* ---------- Three.js + Procedural 3D Thoracic Ribcage Envelope ---------- */
 var ok=typeof THREE!=="undefined",planes=[],textures=[],renderer,scene,cam,group,axis,thoraxShell,peakRing,cur={gap:.64};
@@ -1679,30 +1680,62 @@ function syncScene(){
 
 /* ---------- telemetry & panels ---------- */
 function metrics(){
+  var lang=(state&&state.monoLang)||"vi", vi=lang==="vi";
   var d=byId[state.id],r=resA,cu=state.custom&&state.custom.cam,f=function(b){return b?"["+b.map(function(v){return Math.round(v*S)}).join(", ")+"]":"—"};
   var verdict="—",cls="";
-  if(r.iou!=null){verdict=r.iou>=.35?"meets ≥ 0.35":"below 0.35";cls=r.iou>=.35?"ok":"bad"}
+  if(r.iou!=null){verdict=r.iou>=.35?(vi?"đạt ≥ 0.35":"meets ≥ 0.35"):(vi?"dưới 0.35":"below 0.35");cls=r.iou>=.35?"ok":"bad"}
   var il=r.inLung==null?"n/a":(r.inLung*100).toFixed(1)+"%",ilc=r.inLung==null?"":(r.inLung>=.8?"ok":"bad");
-  var h="<dt>Peak</dt><dd>("+Math.round(r.peak.x*S)+", "+Math.round(r.peak.y*S)+") px</dd>"+
-   "<dt>Active area (H ≥ α)</dt><dd>"+(r.area*100).toFixed(1)+"% of image</dd>"+
-   "<dt>In-lung energy</dt><dd class='"+ilc+"'>"+il+(r.inLung!=null?(r.inLung>=.8?" · ≥ 80%":" · < 80%"):"")+"</dd>"+
-   "<dt>Predicted box</dt><dd>"+f(r.box)+"</dd>"+
-   "<dt>Reference box</dt><dd>"+(cu?"—":(d.gt?f(d.gt):"diffuse / none"))+"</dd>"+
-   "<dt>Demo IoU</dt><dd class='"+cls+"'>"+(r.iou==null?"—":r.iou.toFixed(3))+(r.iou==null?"":" · "+verdict)+"</dd>";
-  if(resB)h+="<dt>Overlap vs "+byId[state.cmp].name+"</dt><dd style='color:var(--violet)'>Jaccard "+jaccard(resA.mask,resB.mask).toFixed(2)+"</dd>";
+  var h="<dt>"+(vi?"Đỉnh kích hoạt":"Peak")+"</dt><dd>("+Math.round(r.peak.x*S)+", "+Math.round(r.peak.y*S)+") px</dd>"+
+   "<dt>"+(vi?"Vùng kích hoạt (H ≥ α)":"Active area (H ≥ α)")+"</dt><dd>"+(r.area*100).toFixed(1)+(vi?"% ảnh":"% of image")+"</dd>"+
+   "<dt>"+(vi?"Năng lượng trong phổi":"In-lung energy")+"</dt><dd class='"+ilc+"'>"+il+(r.inLung!=null?(r.inLung>=.8?" · ≥ 80%":" · < 80%"):"")+"</dd>"+
+   "<dt>"+(vi?"Khung dự đoán":"Predicted box")+"</dt><dd>"+f(r.box)+"</dd>"+
+   "<dt>"+(vi?"Khung đối chiếu":"Reference box")+"</dt><dd>"+(cu?"—":(d.gt?f(d.gt):(vi?"lan tỏa / không hộp":"diffuse / none")))+"</dd>"+
+   "<dt>"+(vi?"IoU minh họa":"Demo IoU")+"</dt><dd class='"+cls+"'>"+(r.iou==null?"—":r.iou.toFixed(3))+(r.iou==null?"":" · "+verdict)+"</dd>";
+  if(resB)h+="<dt>"+(vi?"Chồng lấp với ":"Overlap vs ")+((vi&&MONO_VI[state.cmp])?MONO_VI[state.cmp].title:byId[state.cmp].name)+"</dt><dd style='color:var(--violet)'>Jaccard "+jaccard(resA.mask,resB.mask).toFixed(2)+"</dd>";
   $("#met").innerHTML=h;
-  $("#metsrc").textContent=cu?"custom upload":"synthetic";
+  $("#metsrc").textContent=cu?(vi?"ảnh tải lên":"custom upload"):(vi?"mô phỏng":"synthetic");
   var dc=$("#dcard");
-  if(cu){dc.innerHTML="<h3>Custom output</h3><p>Showing your uploaded CAM through bilinear, threshold, and box steps.</p>"}
-  else dc.innerHTML="<h3>"+d.name+"</h3><p>"+d.n[0]+"</p>";
-  $("#curhead").textContent=cu?"custom":"Head "+d.head+" · ICD "+d.icd;
-  $("#groundnote").textContent=cu?"Grounding off for custom uploads.":(state.grounded?"Thoracic gate removes peripheral shortcut artifacts prior to map normalization.":"Raw unmasked activation: corner L/R artifacts remain visible for shortcut audit.");
+  if(cu){dc.innerHTML="<h3>"+(vi?"Bản đồ tùy chọn":"Custom output")+"</h3><p>"+(vi?"Hiển thị bản đồ CAM tải lên qua các bước nội suy, ngưỡng và khung bao.":"Showing your uploaded CAM through bilinear, threshold, and box steps.")+"</p>"}
+  else{
+    var dSummary=(vi&&MONO_VI[d.id]&&MONO_VI[d.id].sub)?MONO_VI[d.id].sub:d.n[0];
+    dc.innerHTML="<h3>"+((vi&&MONO_VI[d.id])?MONO_VI[d.id].title:d.name)+"</h3><p>"+dSummary+"</p>";
+  }
+  $("#curhead").textContent=cu?(vi?"tùy chọn":"custom"):(vi?"Nhánh ":"Head ")+d.head+" · ICD "+d.icd;
+  $("#groundnote").textContent=cu?(vi?"Đã tắt khóa giải phẫu cho ảnh tải lên.":"Grounding off for custom uploads."):(state.grounded?(vi?"Cổng phổi làm dịu nhiễu ngoại vi trước khi chuẩn hóa bản đồ.":"Thoracic gate removes peripheral shortcut artifacts prior to map normalization."):(vi?"Bản đồ thô chưa che: nhiễu chữ L/R ở góc vẫn hiển thị để kiểm toán lối tắt.":"Raw unmasked activation: corner L/R artifacts remain visible for shortcut audit."));
 }
 function setStep(i){
+  var lang=(state&&state.monoLang)||"en";
   state.step=i;vis=STEPS[i].vis.slice();
   Array.prototype.forEach.call($("#steps").children,function(b,k){b.setAttribute("aria-pressed",k===i?"true":"false")});
-  var c=$("#cap"),s=STEPS[i];c.children[0].textContent=s.t;c.children[1].textContent=s.f;c.children[2].textContent=s.d;
+  var c=$("#cap"),s=STEPS[i];
+  c.children[0].textContent=(lang==="vi"&&s.tVi)?s.tVi:s.t;
+  c.children[1].textContent=(lang==="vi"&&s.fVi)?s.fVi:s.f;
+  c.children[2].textContent=(lang==="vi"&&s.dVi)?s.dVi:s.d;
   Array.prototype.forEach.call(document.querySelectorAll("#layers input"),function(inp,k){inp.checked=!!vis[k]});
+}
+function syncWsolLang(){
+  var lang=(state&&state.monoLang)||"vi";
+  var stEl=$("#steps");
+  if(stEl){
+    Array.prototype.forEach.call(stEl.children,function(b,i){
+      if(STEPS[i]) b.textContent=(lang==="vi"&&STEPS[i].nVi)?STEPS[i].nVi:STEPS[i].n;
+    });
+  }
+  var lyEl=$("#layers");
+  if(lyEl){
+    Array.prototype.forEach.call(lyEl.children,function(lb,i){
+      var L=LAYERS[i], sp=lb.querySelector("span");
+      if(L&&sp) sp.innerHTML=(i+1)+" "+((lang==="vi"&&L.nVi)?L.nVi:L.n)+"<br><small>"+((lang==="vi"&&L.sVi)?L.sVi:L.s)+"</small>";
+    });
+  }
+  // Translate caption WITHOUT resetting manual layer visibility (vis[])
+  var c=$("#cap"), s=STEPS[state.step||0];
+  if(c&&s){
+    c.children[0].textContent=(lang==="vi"&&s.tVi)?s.tVi:s.t;
+    c.children[1].textContent=(lang==="vi"&&s.fVi)?s.fVi:s.f;
+    c.children[2].textContent=(lang==="vi"&&s.dVi)?s.dVi:s.d;
+  }
+  if(resA) metrics();
 }
 function resetStack(){
   state.rot=false;state.hl=-1;$("#c-rot").checked=false;
@@ -1794,6 +1827,7 @@ function build(){
     if(searchEl) searchEl.placeholder=next==="vi"?"Tìm tên bệnh hoặc mã ICD-10...":"Search pathology or ICD-10 code...";
     D.forEach(function(d){ if(tileCanvases[d.id]) tileCanvases[d.id].n.textContent=(next==="vi"&&MONO_VI[d.id])?MONO_VI[d.id].title:d.name; });
     renderMonograph(state.monoId);
+    syncWsolLang();
     if(window.__atlasSyncLang) window.__atlasSyncLang(next);
   };
   var langWrap=$("#mono-lang-toggle");
@@ -1891,6 +1925,7 @@ var ARCHS = {
   convnext: {
     name: "ConvNeXt-Tiny 512 + Multiscale FPN 64×64",
     badge: "Unified 3-Cohort · 239,451 imgs · 15 labels · FPN-64 Box-IoU 0.3945",
+    badgeVi: "Hợp nhất 3 nguồn · 239.451 ảnh · 15 nhãn · Box-IoU 0.3945",
     meta: [
       ["Input / Pool", "3 × 512 × 512 · 239,451 train imgs"],
       ["Localization", "64×64 FPN · Pair-Wt IoU 0.3945"],
@@ -1902,8 +1937,9 @@ var ARCHS = {
       { type:"swatch", c:"#5B8FD9", l:"ConvNeXt Block" },
       { type:"swatch", c:"#34D399", l:"Top-Down FPN" },
       { type:"swatch", c:"#F59E0B", l:"Refine DW3×3→GN→GELU" },
-      { type:"swatch", c:"#2DD4BF", l:"64×64 Spatial / α_c" },
+      { type:"swatch", c:"#2DD4BF", l:"64×64 Spatial / αᶜ" },
       { type:"swatch", c:"#FB7185", l:"15-Class + Platt-L2" },
+      { type:"add", l:"Add ⊕" },
       { type:"circle", l:"Concat ©" }
     ],
     layers: [
@@ -1911,15 +1947,15 @@ var ARCHS = {
         idx:"01", name:"Patchify Stem", sub:"Conv2d(3→96, k=4, s=4) · LayerNorm2d",
         shape:"96 × 128 × 128", act:"LayerNorm2d", actClass:"cyan",
         op:"Non-overlapping 4×4 patch stem convolution → LayerNorm2d(96, eps=1e-6)",
-        formula:"y_stem = LN(Conv₄ₓ₄,s=4(x))",
+        formula:"F₀ = LN(Conv₄ₓ₄, s=4(x))",
         desc:"Converts aspect-preserving 512×512 letterboxed radiographs into 96-channel 128×128 feature maps without pooling blur.",
         descVi:"Chuyển đổi ảnh X-quang 512×512 giữ đúng tỉ lệ khung hình thành bản đồ đặc trưng 96 kênh độ phân giải 128×128, tránh làm mờ cạnh tổn thương nhỏ."
       },
       {
         idx:"02", name:"ConvNeXt Pyramid (S1 → S2)", sub:"3× Blocks (96d) → 3× Blocks (192d)",
         shape:"192 × 64 × 64", act:"GELU + LayerNorm", actClass:"",
-        op:"S1: 3× DWConv7×7(96) · S2: Downsample2×2 → 3× DWConv7×7(192) [Feeds P2↓ skip]",
-        formula:"x_l = x_(l-1) + MLP_4×(GELU(LN(DWConv₇ₓ₇(x))))",
+        op:"S1: 3× DWConv7×7(96) · S2: Downsample2×2 → 3× DWConv7×7(192) [Feeds P2↓ and P3]",
+        formula:"xₗ = xₗ₋₁ + MLP₄ₓ(GELU(LN(DWConv₇ₓ₇(xₗ₋₁))))",
         desc:"Large 7×7 depthwise kernels capture fine interstitial textures, rib contours, and small nodular margins at 128×128 and 64×64.",
         descVi:"Nhân tích chập chiều sâu lớn 7×7 giữ trọn chi tiết mô kẽ, bờ xương sườn và nốt mờ nhỏ ở độ phân giải cao 128×128 và 64×64."
       },
@@ -1927,23 +1963,23 @@ var ARCHS = {
         idx:"03", name:"ConvNeXt Pyramid (S3 → S4)", sub:"9× Blocks (384d, 32²) → 3× Blocks (768d, 16²)",
         shape:"768 × 16 × 16", act:"GELU + LayerNorm", actClass:"purple",
         op:"S3: 9× ConvNeXtBlock(384, 32²) · S4: 3× ConvNeXtBlock(768, 16²) [Feeds P4, P5 & GAP]",
-        formula:"F_pyr = {S1(128²), S2(64²), S3(32²), S4(16²)}",
+        formula:"F = {S1 (128²), S2 (64²), S3 (32²), S4 (16²)}",
         desc:"Encodes global cardiopulmonary context across three hospital cohorts using masked partial-label loss (COVID-19 retired from shared training).",
         descVi:"Mã hóa ngữ cảnh tim–phổi toàn cục trên 3 nguồn bệnh viện với hàm mất mát gán mặt nạ (đã loại bỏ COVID-19 khỏi huấn luyện chung)."
       },
       {
-        idx:"04", name:"Top-Down Multiscale FPN", sub:"P5 (16²) → P4 (32²) → P3 (64²) © P2↓ (64²)",
-        shape:"256 × 64 × 64", act:"GN + GELU + Concat", actClass:"cyan",
-        op:"P5/P4 lateral 1×1 + ↑2× bilinear add; P2 Conv3×3 s2→GN→GELU (64²); Concat(P3, P2↓) → 256ch",
-        formula:"F_fuse = Concat(P3_64×64, Downsample_s2(P2_128×128))",
-        desc:"Merges semantic global features (16×16) with sharp boundary cues (128×128) at 4× higher cell density than coarse 32×32 grids.",
-        descVi:"Kết hợp ngữ cảnh sâu (16×16) với chi tiết biên sắc nét (128×128) để tăng mật độ lưới định vị lên gấp 4 lần so với 32×32."
+        idx:"04", name:"Top-Down Multiscale FPN", sub:"P5 (16²) → ⊕ Fuse32 (32²) → ⊕ P3 (64²) → © with P2↓",
+        shape:"256 × 64 × 64", act:"GN + GELU + ⊕ + ©", actClass:"cyan",
+        op:"P32 = Fuse32(lat32(S3) + ↑2×(lat16(S4))); P3 = lat64(S2) + ↑2×(P32); P2↓ = Conv3×3 s2(S1)→GN→GELU; Concat(P3, P2↓) → 256ch",
+        formula:"Fᶠᵘˢᵉ = Concat(P₃, P₂↓),  P₃ = lat₆₄(S₂) + ↑2×(P₃₂)",
+        desc:"Elementwise addition fuses P5→P4→P3 top-down semantics, then concatenates downsampled S1 (P2↓) at 64×64 for 4× denser localization than 32×32.",
+        descVi:"Cộng theo phần tử (⊕) trộn ngữ cảnh P5→P4→P3 từ trên xuống, sau đó nối kênh (©) với nhánh S1 hạ mẫu (P2↓) tại lưới 64×64 sắc nét gấp 4 lần 32×32."
       },
       {
-        idx:"05", name:"FPN Spatial Head & Per-Class α_c", sub:"1×1 → DW3×3 → 1×1 → GN → GELU → σ(logits)",
-        shape:"15 × 64 × 64", act:"Sigmoid · α_c", actClass:"cyan",
-        op:"MaskedBoxDiceFocalLoss (Focal γ=2.0 + Soft Dice w=0.5); box_mask=0 on NIH/CheXpert; val-only per-class α_c ∈ [0.30, 0.90]",
-        formula:"IoU: 0.3318 (32²) → 0.3802 (α=0.75) → 0.3945 (α_c)",
+        idx:"05", name:"FPN Spatial Head & Per-Class αᶜ", sub:"1×1 → DW3×3 → 1×1 → GN → GELU → σ(logits)",
+        shape:"15 × 64 × 64", act:"Sigmoid · αᶜ", actClass:"cyan",
+        op:"MaskedBoxDiceFocalLoss (Focal γ=2.0 + Soft Dice w=0.5); box_mask=0 on NIH/CheXpert; val-only per-class αᶜ ∈ [0.30, 0.90]",
+        formula:"IoU: 0.3318 (32²) → 0.3802 (α=0.75) → 0.3945 (αᶜ)",
         desc:"Raises pair-weighted Box-IoU to 0.3945 (+18.9% vs 32×32), Macro-6 to 0.3290, and recovers Pneumothorax to 0.2763 (0/16 empty). Nodule falls back to α=0.90 (41/174 empty).",
         descVi:"Nâng Box-IoU lên 0.3945 (+18.9% so với 32×32), Macro-6 lên 0.3290, và hồi phục Pneumothorax lên 0.2763 (0/16 hộp rỗng). Nodule dùng ngưỡng dự phòng α=0.90 (41/174 rỗng)."
       },
@@ -1951,7 +1987,7 @@ var ARCHS = {
         idx:"06", name:"15-Class Head & Platt-L2 Calibration", sub:"GAP + LayerNorm + Linear → σ(a·z + b)",
         shape:"[15] Calibrated p", act:"Platt-L2 (λ=0.05)", actClass:"warn",
         op:"GlobalAvgPool2d → LayerNorm(768) → Linear(768→15); source-specific Platt-L2 (a>0) + dual Triage/Confirm cutoffs",
-        formula:"p_cal = σ(a_src · z + b_src)  [AUROC unchanged]",
+        formula:"pᶜᵃˡ = σ(aₛ · z + bₛ),  aₛ > 0",
         desc:"Preserves holdout AUROC (VinDr Maj. 0.9825, VinDr Union 0.9685, CheXpert-8 0.8610, NIH-14 0.8276) while cutting 15-bin ECE by 44.3%–68.8%.",
         descVi:"Giữ nguyên AUROC (VinDr Maj. 0.9825, VinDr Union 0.9685, CheXpert-8 0.8610, NIH-14 0.8276) và giảm sai số hiệu chuẩn 15-bin ECE từ 44.3% đến 68.8%."
       }
@@ -1960,6 +1996,7 @@ var ARCHS = {
   denseunet: {
     name: "Dense-UNet Anatomical Gate",
     badge: "Anatomical Pre-Gate · Val Dice 0.9630 · Val IoU 0.9300 · 3,014 paired pool",
+    badgeVi: "Cổng giải phẫu phổi · Val Dice 0.9630 · Val IoU 0.9300 · 3.014 cặp ảnh",
     meta: [
       ["Input", "3 × 256 × 256"],
       ["Paired Pool", "3,014 pairs (256×256)"],
@@ -1968,6 +2005,7 @@ var ARCHS = {
     ],
     legend: [
       { type:"swatch", c:"#60A5FA", l:"DenseBlock Encoder" },
+      { type:"swatch", c:"#475569", l:"Bridge (512×8²)" },
       { type:"swatch", c:"#A78BFA", l:"ConvTranspose2d Decoder" },
       { type:"swatch", c:"#F59E0B", l:"Sigmoid Mask Head" },
       { type:"swatch", c:"#2DD4BF", l:"Dilated Soft Gate" },
@@ -1975,26 +2013,26 @@ var ARCHS = {
     ],
     layers: [
       {
-        idx:"01", name:"Contracting Encoder", sub:"DenseNet-121 Backbone (DB1 → DB4)",
-        shape:"64×128² → 256×64² → 512×32² → 1024×16²; DB4 1024×8²", act:"BN + ReLU", actClass:"cyan",
-        op:"Hierarchical dense feature extraction with 4 multi-scale skip taps",
-        formula:"Skip taps: [init_relu, DB1, DB2, DB3] → Bottleneck DB4",
-        desc:"Reuses DenseNet-121 contracting path to extract sharp ribcage, diaphragm, and cardiac boundary features.",
-        descVi:"Tái sử dụng nhánh mã hóa DenseNet-121 để trích xuất đường biên lồng ngực, cơ hoành và bóng tim sắc nét."
+        idx:"01", name:"Contracting Encoder + Bridge", sub:"s0 (64×128²) → DB1–DB3 → DB4 (1024×8²) → Bridge (512×8²)",
+        shape:"1024×8² → Bridge 512×8²", act:"BN + ReLU", actClass:"cyan",
+        op:"4 skip taps [s0: 64×128², DB1: 256×64², DB2: 512×32², DB3: 1024×16²] → DB4 (1024×8²) → Bridge Conv3×3(1024→512)",
+        formula:"b = ReLU(BN(Conv₃ₓ₃(DB4))) ∈ ℝ⁵¹²ˣ⁸ˣ⁸",
+        desc:"Reuses DenseNet-121 contracting path and reduces bottleneck channels 1024→512 via the Bridge block before decoding.",
+        descVi:"Tái sử dụng nhánh mã hóa DenseNet-121 và nén nút thắt cổ chai 1024→512 kênh qua khối Bridge trước khi giải mã."
       },
       {
-        idx:"02", name:"Decoder Blocks 1–4", sub:"ConvTranspose2d + Skip Concat + Double Conv",
-        shape:"Bridge 512×8² → 256×16² → 128×32² → 64×64² → 32×128²", act:"BN + ReLU", actClass:"purple",
-        op:"Bridge Conv3×3(1024→512) → BN → ReLU; each decoder: ConvTranspose2d(in→in/2, k=2, s=2) → Concat(Skip) → 2× [Conv3×3 → BN → ReLU]",
-        formula:"d_i = [ReLU(BN(Conv3×3))]²(Concat(Up(d_(i-1)), skip_i))",
-        desc:"Fuses four skip pathways (1024, 512, 256, 64 channels) to reconstruct exact left and right lung contours.",
-        descVi:"Gộp bốn nhánh skip (1024, 512, 256, 64 kênh) để tái tạo chính xác biên phổi trái và phải."
+        idx:"02", name:"Decoder Blocks (Dec4 → Dec1)", sub:"Up(prev) © skip → Double Conv3×3 + BN + ReLU",
+        shape:"256×16² → 128×32² → 64×64² → 32×128²", act:"BN + ReLU", actClass:"purple",
+        op:"Each decoder: ConvTranspose2d(in→in/2, s=2) → Concat(skip_i) → 2×[Conv3×3→BN→ReLU]; skips: 1024, 512, 256, 64",
+        formula:"dᵢ = [ReLU(BN(Conv₃ₓ₃))]²(Concat(Up(dᵢ₋₁), skipᵢ))",
+        desc:"Every decoder stage concatenates its matching encoder skip BEFORE applying the double 3×3 convolutions to recover crisp lung contours.",
+        descVi:"Mỗi tầng giải mã đều nối kênh (©) với nhánh skip tương ứng TRƯỚC khi qua hai lớp tích chập 3×3 để khôi phục chính xác biên phổi."
       },
       {
         idx:"03", name:"Binary Mask Head", sub:"Final Upsample + 3×3 + 1×1 Projection",
         shape:"1 × 256 × 256", act:"Sigmoid", actClass:"warn",
         op:"ConvTranspose2d(32→16, k=2, s=2) → Conv3×3(16→16) → BN → ReLU → Conv1×1(16→1) → Sigmoid; threshold ≥ 0.50",
-        formula:"M_lung = 𝟙[forward(x) ≥ 0.50], Val Dice 0.9630",
+        formula:"M_lung = 𝟙[σ(logits) ≥ 0.50]  (Val Dice 0.9630)",
         desc:"Achieves 0.9630 validation Dice and 0.9300 IoU at 256×256 across the 3,014 paired lung-mask pool.",
         descVi:"Đạt Dice 0.9630 và IoU 0.9300 trên tập kiểm định 256×256 từ kho 3.014 cặp ảnh–mặt nạ phổi."
       },
@@ -2002,7 +2040,7 @@ var ARCHS = {
         idx:"04", name:"Dilated Soft Masking & White-Out Bypass", sub:"Anatomical Pre-Gate (Frozen)",
         shape:"3 × 512 × 512", act:"Fail-Safe Gate", actClass:"warn",
         op:"6% shorter-side elliptical dilation (31 px at 512) → Gaussian blur; 10% outside residual; bypasses <5% hard / <18% soft or symmetry <0.20",
-        formula:"x̃ = x · (0.10 + 0.90 · GaussianBlur(dilate(M_lung)))",
+        formula:"x̃ = x · (0.10 + 0.90 · Blur(dilate₆%(M_lung)))",
         desc:"Attenuates background markers and edges to 10% rather than hard-zeroing them, preserving costophrenic context.",
         descVi:"Làm dịu vùng nền và ký tự ngoài phổi xuống 10% thay vì cắt đen hoàn toàn, giữ nguyên ngữ cảnh góc sườn hoành."
       }
@@ -2011,6 +2049,7 @@ var ARCHS = {
   densenet: {
     name: "DenseNet-121 Baseline",
     badge: "Reference Baseline · 6,970,256 params · 27.14 MiB · 256×256 eval",
+    badgeVi: "Mô hình nền đối chiếu · 6.970.256 tham số · 27.14 MiB · đánh giá 256×256",
     meta: [
       ["Input / Eval", "3 × 512 × 512 (serve) · 256 px (base)"],
       ["Parameters", "6,970,256 params (27.14 MiB)"],
@@ -2037,7 +2076,7 @@ var ARCHS = {
         idx:"02", name:"DenseBlock 1 + Transition 1", sub:"6 Dense Layers · Growth Rate k=32",
         shape:"128 × 64 × 64", act:"BN + ReLU", actClass:"",
         op:"6× [BN → ReLU → Conv1×1 → BN → ReLU → Conv3×3] → Trans(256→128) → AvgPool2×2",
-        formula:"x_l = H_l([x_0, x_1, ..., x_(l-1)])",
+        formula:"xₗ = Hₗ([x₀, x₁, …, xₗ₋₁])",
         desc:"Dense concatenation preserves fine interstitial textures with compact parameter count.",
         descVi:"Nối đặc trưng dày đặc giúp bảo toàn kết cấu mô kẽ mịn với số tham số gọn nhẹ."
       },
@@ -2045,7 +2084,7 @@ var ARCHS = {
         idx:"03", name:"DenseBlock 2 + Transition 2", sub:"12 Dense Layers · Compression 0.5",
         shape:"256 × 32 × 32", act:"BN + ReLU", actClass:"",
         op:"12× Bottleneck Dense Layers → Conv1×1(512→256) → AvgPool2×2",
-        formula:"F_2 ∈ ℝ^(256×32×32)",
+        formula:"F₂ ∈ ℝ²⁵⁶ˣ³²ˣ³²",
         desc:"Captures mid-level parenchymal opacities and vascular congestion patterns.",
         descVi:"Thu nhận các đám mờ nhu mô trung bình và dấu hiệu ứ huyết mạch máu phổi."
       },
@@ -2053,7 +2092,7 @@ var ARCHS = {
         idx:"04", name:"DenseBlock 3 · CAM++ Tap 1", sub:"24 Dense Layers · 32×32 Tap (0.40)",
         shape:"1024 × 32 × 32 → 512 × 16 × 16", act:"BN + ReLU", actClass:"purple",
         op:"24× Dense Layers (32×32 tap, weight 0.40) → Trans(1024→512) → AvgPool2×2",
-        formula:"CAM_fuse = 0.40·CAM(DB3_32×32) + 0.60·CAM(DB4_16×16)",
+        formula:"CAM_fuse = 0.40·CAM(DB3₃₂ₓ₃₂) + 0.60·CAM(DB4₁₆ₓ₁₆)",
         desc:"Provides mid-resolution gradient maps fused with DB4 for multi-scale localization.",
         descVi:"Cung cấp bản đồ gradient độ phân giải trung bình kết hợp cùng DB4 cho định vị đa tỉ lệ."
       },
@@ -2069,7 +2108,7 @@ var ARCHS = {
         idx:"06", name:"Projection Neck & Linear Heads", sub:"GAP + LayerNorm + Dropout → Linear",
         shape:"[14] · [1] · [1]", act:"Logits → Sigmoid", actClass:"warn",
         op:"GlobalAvgPool2d → LayerNorm(1024, affine=False) → Dropout(0.20) → Linear heads (legacy baseline)",
-        formula:"p = σ(z_logit) · NIH-14 Baseline AUROC 0.7508",
+        formula:"p = σ(z)  ·  NIH-14 Baseline AUROC 0.7508",
         desc:"Reference CNN baseline used to benchmark gains from ConvNeXt-Tiny + FPN-64 (+0.0768 NIH Macro AUROC).",
         descVi:"Mô hình nền CNN dùng để đối chiếu mức cải thiện của ConvNeXt-Tiny + FPN-64 (+0.0768 NIH Macro AUROC)."
       }
@@ -2095,7 +2134,10 @@ function isoSlab(opts){
   return '<g class="iso-node'+(active?' active':'')+'" data-idx="'+idx+'" role="button" tabindex="0" aria-label="'+(opts.aria||opts.label||("Layer "+idx))+'">'+top+side+front+inner+lbl+sub+'</g>';
 }
 function isoConcat(cx, cy){
-  return '<g><circle cx="'+cx+'" cy="'+cy+'" r="9" fill="var(--surface)" stroke="var(--ink)" stroke-width="1.3"/><text x="'+cx+'" y="'+(cy+3.5)+'" text-anchor="middle" font-family="var(--mono)" font-size="10" font-weight="700" fill="var(--ink)">C</text></g>';
+  return '<g><circle cx="'+cx+'" cy="'+cy+'" r="9.5" fill="var(--surface)" stroke="var(--ink)" stroke-width="1.35"/><text x="'+cx+'" y="'+(cy+3.5)+'" text-anchor="middle" font-family="var(--mono)" font-size="10" font-weight="700" fill="var(--ink)">C</text></g>';
+}
+function isoAdd(cx, cy){
+  return '<g><circle cx="'+cx+'" cy="'+cy+'" r="9.5" fill="var(--surface)" stroke="#0D9488" stroke-width="1.4"/><text x="'+cx+'" y="'+(cy+3.8)+'" text-anchor="middle" font-family="var(--mono)" font-size="12" font-weight="700" fill="#0D9488">+</text></g>';
 }
 function isoArrow(x1,y1,x2,y2,dash,col){
   return '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+(col||'var(--ink-soft)')+'" stroke-width="1.4"'+(dash?' stroke-dasharray="4 3"':'')+' marker-end="url(#iso-arr)"/>';
@@ -2106,119 +2148,123 @@ function isoPath(d,dash,col){
 function renderArchDiagram(archKey, activeIdx){
   var defs='<defs><marker id="iso-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--ink-soft)"/></marker></defs>';
   var inputSize=archKey==="denseunet"?"256×256 CXR":"512×512 CXR";
-  var cxr='<g><rect x="22" y="132" width="76" height="92" rx="4" fill="#0F172A" stroke="var(--ink-soft)" stroke-width="1.4"/>'+
-    '<image href="/demo_samples/02_effusion_cardiomegaly.png" x="26" y="136" width="68" height="68" preserveAspectRatio="xMidYMid slice"/>'+
-    '<text x="60" y="217" text-anchor="middle" font-family="var(--mono)" font-size="8.6" font-weight="600" fill="#F8FAFC">'+inputSize+'</text>'+
-    '<text x="60" y="241" text-anchor="middle" font-family="var(--mono)" font-size="9.5" fill="var(--muted)">Input</text></g>';
+  var cxr='<g><rect x="20" y="138" width="76" height="92" rx="4" fill="#0F172A" stroke="var(--ink-soft)" stroke-width="1.4"/>'+
+    '<image href="/demo_samples/02_effusion_cardiomegaly.png" x="24" y="142" width="68" height="68" preserveAspectRatio="xMidYMid slice"/>'+
+    '<text x="58" y="223" text-anchor="middle" font-family="var(--mono)" font-size="8.6" font-weight="600" fill="#F8FAFC">'+inputSize+'</text>'+
+    '<text x="58" y="247" text-anchor="middle" font-family="var(--mono)" font-size="9.5" fill="var(--muted)">Input</text></g>';
   if(archKey==="convnext"){
-    return '<svg viewBox="0 0 1040 365" role="img" aria-label="3D isometric ConvNeXt-Tiny + FPN-64 architecture">'+defs+cxr+
-      isoArrow(98,178,128,178,false)+
-      isoSlab({x:130,y:106,w:18,h:144,d:22,c:"#E879F9",idx:0,active:activeIdx===0,label:"Stem",sub:"96×128²"})+
-      isoArrow(165,178,195,178,false)+
-      isoSlab({x:198,y:116,w:24,h:126,d:24,c:"#5B8FD9",idx:1,active:activeIdx===1,label:"S1",sub:"96×128²"})+
-      isoArrow(240,178,266,178,false)+
-      isoSlab({x:268,y:132,w:28,h:96,d:26,c:"#4F83CC",idx:1,active:activeIdx===1,label:"S2",sub:"192×64²"})+
-      isoArrow(316,178,342,178,false)+
-      isoSlab({x:344,y:146,w:34,h:68,d:28,c:"#3B82F6",idx:2,active:activeIdx===2,label:"S3",sub:"384×32²"})+
-      isoArrow(398,178,424,178,false)+
-      isoSlab({x:426,y:158,w:42,h:44,d:30,c:"#2563EB",idx:2,active:activeIdx===2,label:"S4",sub:"768×16²"})+
-      /* Upper Top-Down FPN Branch */
-      '<text x="720" y="34" text-anchor="middle" font-family="var(--mono)" font-size="10.5" font-weight="700" fill="var(--accent-ink)">TOP-DOWN MULTISCALE FPN (64×64)</text>'+
-      isoPath("M 458 142 L 458 98 L 516 98",true,"#0D9488")+
-      isoPath("M 372 132 L 372 72 L 584 72 L 584 90",true,"#0D9488")+
-      isoPath("M 294 118 L 294 56 L 664 56 L 664 80",true,"#0D9488")+
-      isoPath("M 218 102 L 218 42 L 732 42 L 732 78",true,"#0D9488")+
-      isoSlab({x:518,y:86,w:22,h:46,d:18,c:"#6EE7B7",idx:3,active:activeIdx===3,label:"P5",sub:"16²"})+
-      isoArrow(554,108,576,108,false)+'<text x="565" y="100" text-anchor="middle" font-family="var(--mono)" font-size="8.5" fill="var(--accent-ink)">↑2×</text>'+
-      isoSlab({x:578,y:78,w:22,h:62,d:18,c:"#34D399",idx:3,active:activeIdx===3,label:"P4",sub:"32²"})+
-      isoArrow(614,108,638,108,false)+'<text x="626" y="100" text-anchor="middle" font-family="var(--mono)" font-size="8.5" fill="var(--accent-ink)">↑2×</text>'+
-      isoSlab({x:640,y:68,w:24,h:82,d:18,c:"#10B981",idx:3,active:activeIdx===3,label:"P3",sub:"64²"})+
-      isoConcat(694,108)+isoArrow(678,108,684,108,false)+
-      isoSlab({x:714,y:68,w:24,h:82,d:18,c:"#059669",idx:3,active:activeIdx===3,label:"P2↓",sub:"64²"})+
-      isoArrow(703,108,712,108,false)+isoArrow(752,108,782,108,false)+
-      isoSlab({x:784,y:66,w:34,h:86,d:22,c:"#F59E0B",idx:4,active:activeIdx===4,label:"Refine",sub:"DW3×3→GN"})+
-      isoArrow(836,108,870,108,false)+
-      isoSlab({x:872,y:62,w:30,h:94,d:20,c:"#2DD4BF",idx:4,active:activeIdx===4,inner:"64²",label:"15×64×64",sub:"IoU 0.3945"})+
-      /* Output mini heatmap overlay */
-      '<rect x="936" y="68" width="76" height="76" rx="4" fill="#0F172A" stroke="#0D9488" stroke-width="1.4"/>'+
-      '<image href="/demo_samples/02_effusion_cardiomegaly.png" x="939" y="71" width="70" height="70" preserveAspectRatio="xMidYMid slice" opacity="0.82"/>'+
-      '<rect x="955" y="96" width="38" height="32" rx="4" fill="rgba(45,212,191,0.34)" stroke="#2DD4BF" stroke-width="1.5"/>'+
-      isoArrow(916,108,934,108,false)+
-      '<text x="974" y="158" text-anchor="middle" font-family="var(--mono)" font-size="9" font-weight="600" fill="var(--accent-ink)">Per-Class α_c</text>'+
+    return '<svg viewBox="0 0 1080 390" role="img" aria-label="3D isometric ConvNeXt-Tiny + FPN-64 architecture">'+defs+cxr+
+      isoArrow(96,184,124,184,false)+
+      isoSlab({x:126,y:112,w:18,h:144,d:22,c:"#E879F9",idx:0,active:activeIdx===0,label:"Stem",sub:"96×128²"})+
+      isoArrow(161,184,189,184,false)+
+      isoSlab({x:192,y:122,w:24,h:124,d:24,c:"#5B8FD9",idx:1,active:activeIdx===1,label:"S1",sub:"96×128²"})+
+      isoArrow(234,184,260,184,false)+
+      isoSlab({x:262,y:138,w:28,h:94,d:26,c:"#4F83CC",idx:1,active:activeIdx===1,label:"S2",sub:"192×64²"})+
+      isoArrow(310,184,336,184,false)+
+      isoSlab({x:338,y:152,w:32,h:66,d:28,c:"#3B82F6",idx:2,active:activeIdx===2,label:"S3",sub:"384×32²"})+
+      isoArrow(392,184,418,184,false)+
+      isoSlab({x:420,y:164,w:40,h:42,d:28,c:"#2563EB",idx:2,active:activeIdx===2,label:"S4",sub:"768×16²"})+
+      /* Upper Top-Down FPN Branch matching MultiscaleFPNSpatialHead */
+      '<text x="720" y="24" text-anchor="middle" font-family="var(--mono)" font-size="10.5" font-weight="700" fill="var(--accent-ink)">TOP-DOWN MULTISCALE FPN (64×64)</text>'+
+      isoPath("M 450 150 L 450 100 L 496 100",true,"#0D9488")+
+      isoPath("M 366 138 L 366 64 L 580 64 L 580 88",true,"#0D9488")+
+      isoPath("M 290 124 L 290 48 L 680 48 L 680 88",true,"#0D9488")+
+      isoPath("M 212 108 L 212 34 L 748 34 L 748 118",true,"#0D9488")+
+      isoSlab({x:498,y:82,w:20,h:42,d:16,c:"#6EE7B7",idx:3,active:activeIdx===3,label:"P5",sub:"16²"})+
+      isoArrow(531,100,568,100,false)+'<text x="550" y="92" text-anchor="middle" font-family="var(--mono)" font-size="8.2" fill="var(--accent-ink)">↑2×</text>'+
+      isoAdd(580,100)+
+      isoArrow(590,100,606,100,false)+
+      isoSlab({x:608,y:72,w:22,h:58,d:16,c:"#34D399",idx:3,active:activeIdx===3,label:"Fuse32",sub:"128×32²"})+
+      isoArrow(643,100,668,100,false)+'<text x="655" y="92" text-anchor="middle" font-family="var(--mono)" font-size="8.2" fill="var(--accent-ink)">↑2×</text>'+
+      isoAdd(680,100)+
+      isoArrow(690,100,706,100,false)+
+      isoSlab({x:708,y:62,w:20,h:44,d:14,c:"#10B981",idx:3,active:activeIdx===3,label:"P3",sub:"128×64²"})+
+      isoSlab({x:738,y:120,w:20,h:44,d:14,c:"#059669",idx:3,active:activeIdx===3,label:"P2↓",sub:"128×64²"})+
+      /* Both P3 and P2↓ converge into Concat C -> Refine -> Spatial Head */
+      isoPath("M 740 84 L 784 84 L 784 102",false,"#0D9488")+
+      isoPath("M 770 142 L 784 142 L 784 124",false,"#0D9488")+
+      isoConcat(784,113)+
+      isoArrow(794,113,816,113,false)+
+      isoSlab({x:818,y:70,w:32,h:86,d:20,c:"#F59E0B",idx:4,active:activeIdx===4,label:"Refine",sub:"DW3×3→GN"})+
+      isoArrow(866,113,894,113,false)+
+      isoSlab({x:896,y:66,w:28,h:94,d:18,c:"#2DD4BF",idx:4,active:activeIdx===4,inner:"64²",label:"15×64×64",sub:"IoU 0.3945"})+
+      '<rect x="960" y="72" width="78" height="78" rx="4" fill="#0F172A" stroke="#0D9488" stroke-width="1.4"/>'+
+      '<image href="/demo_samples/02_effusion_cardiomegaly.png" x="963" y="75" width="72" height="72" preserveAspectRatio="xMidYMid slice" opacity="0.82"/>'+
+      '<rect x="980" y="100" width="38" height="32" rx="4" fill="rgba(45,212,191,0.34)" stroke="#2DD4BF" stroke-width="1.5"/>'+
+      isoArrow(939,113,958,113,false)+
+      '<text x="999" y="164" text-anchor="middle" font-family="var(--mono)" font-size="9" font-weight="600" fill="var(--accent-ink)">Per-Class αᶜ</text>'+
       /* Lower Classification & Platt-L2 Branch */
-      '<text x="720" y="218" text-anchor="middle" font-family="var(--mono)" font-size="10.5" font-weight="700" fill="#BE123C">CLASSIFICATION &amp; PLATT-L2 CALIBRATION</text>'+
-      isoPath("M 468 188 L 494 188 L 494 268 L 526 268",false,"#BE123C")+
-      isoSlab({x:528,y:236,w:26,h:64,d:20,c:"#F472B6",idx:5,active:activeIdx===5,inner:"GAP",label:"768-d",sub:"LayerNorm"})+
-      isoArrow(570,268,616,268,false)+
-      isoSlab({x:618,y:236,w:32,h:64,d:22,c:"#FB7185",idx:5,active:activeIdx===5,inner:"15",label:"Linear",sub:"15 Labels"})+
-      isoArrow(668,268,714,268,false)+
-      isoSlab({x:716,y:234,w:42,h:68,d:20,c:"#FDA4AF",idx:5,active:activeIdx===5,inner:"σ(az+b)",label:"Platt-L2",sub:"λ = 0.05"})+
-      isoArrow(776,268,818,268,false)+
-      '<rect x="820" y="230" width="192" height="76" rx="8" fill="var(--surface-subtle)" stroke="var(--accent-border)" stroke-width="1.4"/>'+
-      '<text x="916" y="252" text-anchor="middle" font-family="var(--mono)" font-size="9.8" font-weight="700" fill="var(--ink)">Holdout AUROC (Preserved)</text>'+
-      '<text x="916" y="270" text-anchor="middle" font-family="var(--mono)" font-size="9.5" fill="var(--accent-ink)">VinDr 0.9825 · CheXpert 0.8610</text>'+
-      '<text x="916" y="286" text-anchor="middle" font-family="var(--mono)" font-size="9.5" fill="var(--ink-soft)">NIH-14 0.8276 · ECE −44%–69%</text>'+
+      '<text x="720" y="232" text-anchor="middle" font-family="var(--mono)" font-size="10.5" font-weight="700" fill="#BE123C">CLASSIFICATION &amp; PLATT-L2 CALIBRATION</text>'+
+      isoPath("M 460 194 L 492 194 L 492 284 L 526 284",false,"#BE123C")+
+      isoSlab({x:528,y:252,w:28,h:64,d:20,c:"#F472B6",idx:5,active:activeIdx===5,inner:"GAP",label:"768-d",sub:"LayerNorm"})+
+      isoArrow(572,284,616,284,false)+
+      isoSlab({x:618,y:252,w:32,h:64,d:22,c:"#FB7185",idx:5,active:activeIdx===5,inner:"15",label:"Linear",sub:"15 Labels"})+
+      isoArrow(668,284,712,284,false)+
+      isoSlab({x:714,y:250,w:44,h:68,d:20,c:"#FDA4AF",idx:5,active:activeIdx===5,inner:"σ(az+b)",label:"Platt-L2",sub:"λ = 0.05"})+
+      isoArrow(774,284,818,284,false)+
+      '<rect x="820" y="246" width="218" height="76" rx="8" fill="var(--surface-subtle)" stroke="var(--accent-border)" stroke-width="1.4"/>'+
+      '<text x="929" y="268" text-anchor="middle" font-family="var(--mono)" font-size="9.8" font-weight="700" fill="var(--ink)">Holdout AUROC (Preserved)</text>'+
+      '<text x="929" y="286" text-anchor="middle" font-family="var(--mono)" font-size="9.5" fill="var(--accent-ink)">VinDr 0.9825 · CheXpert 0.8610</text>'+
+      '<text x="929" y="302" text-anchor="middle" font-family="var(--mono)" font-size="9.5" fill="var(--ink-soft)">NIH-14 0.8276 · ECE −44%–69%</text>'+
     '</svg>';
   }
   if(archKey==="denseunet"){
-    return '<svg viewBox="0 0 1040 340" role="img" aria-label="3D isometric Dense-UNet anatomical lung gate">'+defs+cxr+
-      isoArrow(98,178,120,178,false)+
-      /* Contracting path descending (init_relu + DB1 + DB2 + DB3 -> DB4 bottleneck) */
-      isoSlab({x:122,y:54,w:18,h:132,d:18,c:"#BFDBFE",idx:0,active:activeIdx===0,label:"s0",sub:"64×128²"})+
-      isoArrow(152,126,174,142,false)+
-      isoSlab({x:176,y:76,w:20,h:112,d:20,c:"#93C5FD",idx:0,active:activeIdx===0,label:"DB1",sub:"256×64²"})+
-      isoArrow(210,142,232,158,false)+
-      isoSlab({x:234,y:100,w:24,h:90,d:22,c:"#60A5FA",idx:0,active:activeIdx===0,label:"DB2",sub:"512×32²"})+
-      isoArrow(272,158,294,174,false)+
-      isoSlab({x:296,y:126,w:28,h:68,d:24,c:"#3B82F6",idx:0,active:activeIdx===0,label:"DB3",sub:"1024×16²"})+
-      isoArrow(342,174,366,192,false)+
-      isoSlab({x:368,y:154,w:34,h:50,d:24,c:"#1D4ED8",idx:0,active:activeIdx===0,label:"DB4",sub:"512×8²"})+
-      /* 4 horizontal dashed skip connections (s0, DB1, DB2, DB3) */
-      isoPath("M 142 64 L 748 64",true,"#0D9488")+
-      isoPath("M 198 88 L 664 88",true,"#0D9488")+
-      isoPath("M 260 112 L 580 112",true,"#0D9488")+
-      isoPath("M 326 138 L 496 138",true,"#0D9488")+
-      /* Expanding decoder path ascending (dec4 -> dec3 -> dec2 -> dec1) */
-      isoArrow(420,180,452,164,false)+
-      isoSlab({x:454,y:126,w:26,h:70,d:22,c:"#C4B5FD",idx:1,active:activeIdx===1,label:"Dec4",sub:"256×16²"})+
-      isoConcat(496,138)+
-      isoArrow(506,136,536,126,false)+
-      isoSlab({x:538,y:100,w:24,h:92,d:20,c:"#A78BFA",idx:1,active:activeIdx===1,label:"Dec3",sub:"128×32²"})+
-      isoConcat(580,112)+
-      isoArrow(590,110,620,100,false)+
-      isoSlab({x:622,y:76,w:22,h:114,d:18,c:"#8B5CF6",idx:1,active:activeIdx===1,label:"Dec2",sub:"64×64²"})+
-      isoConcat(664,88)+
-      isoArrow(674,86,704,76,false)+
-      isoSlab({x:706,y:54,w:20,h:134,d:16,c:"#7C3AED",idx:1,active:activeIdx===1,label:"Dec1",sub:"32×128²"})+
-      isoConcat(748,64)+
-      isoArrow(758,122,806,122,false)+
-      isoSlab({x:808,y:76,w:26,h:104,d:18,c:"#F59E0B",idx:2,active:activeIdx===2,inner:"σ",label:"Mask",sub:"1×256²"})+
-      isoArrow(850,126,888,126,false)+
-      isoSlab({x:890,y:68,w:32,h:120,d:20,c:"#2DD4BF",idx:3,active:activeIdx===3,inner:"Gate",label:"Soft Mask",sub:"Dice 0.9630"})+
-      '<text x="520" y="302" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="var(--muted)">4 skip connections (s0/DB1/DB2/DB3) · 6% dilation · 10% residual · bypass &lt;5% hard / &lt;18% soft</text>'+
+    return '<svg viewBox="0 0 1100 350" role="img" aria-label="3D isometric Dense-UNet anatomical lung gate">'+defs+cxr+
+      isoArrow(96,184,116,184,false)+
+      /* Contracting path: s0 -> DB1 -> DB2 -> DB3 -> DB4 (1024x8^2) -> Bridge (512x8^2) */
+      isoSlab({x:118,y:62,w:16,h:126,d:16,c:"#BFDBFE",idx:0,active:activeIdx===0,label:"s0",sub:"64×128²"})+
+      isoArrow(146,126,166,142,false)+
+      isoSlab({x:168,y:84,w:18,h:106,d:18,c:"#93C5FD",idx:0,active:activeIdx===0,label:"DB1",sub:"256×64²"})+
+      isoArrow(199,142,219,158,false)+
+      isoSlab({x:221,y:106,w:20,h:86,d:20,c:"#60A5FA",idx:0,active:activeIdx===0,label:"DB2",sub:"512×32²"})+
+      isoArrow(255,158,275,174,false)+
+      isoSlab({x:277,y:130,w:24,h:66,d:22,c:"#3B82F6",idx:0,active:activeIdx===0,label:"DB3",sub:"1024×16²"})+
+      isoArrow(317,174,338,190,false)+
+      isoSlab({x:340,y:156,w:28,h:48,d:22,c:"#1D4ED8",idx:0,active:activeIdx===0,label:"DB4",sub:"1024×8²"})+
+      isoArrow(384,180,404,180,false)+
+      isoSlab({x:406,y:158,w:24,h:44,d:18,c:"#475569",idx:0,active:activeIdx===0,label:"Bridge",sub:"512×8²"})+
+      /* 4 horizontal dashed skips entering Concat C BEFORE each Decoder block */
+      isoPath("M 136 72 L 774 72",true,"#0D9488")+
+      isoPath("M 188 94 L 678 94",true,"#0D9488")+
+      isoPath("M 244 118 L 580 118",true,"#0D9488")+
+      isoPath("M 304 144 L 478 144",true,"#0D9488")+
+      /* Expanding decoder path: C -> Dec4 -> C -> Dec3 -> C -> Dec2 -> C -> Dec1 */
+      isoConcat(478,144)+isoArrow(444,174,470,152,false)+isoArrow(488,144,504,144,false)+
+      isoSlab({x:506,y:126,w:24,h:68,d:20,c:"#C4B5FD",idx:1,active:activeIdx===1,label:"Dec4",sub:"256×16²"})+
+      isoConcat(580,118)+isoArrow(546,144,572,126,false)+isoArrow(590,118,606,118,false)+
+      isoSlab({x:608,y:100,w:22,h:90,d:18,c:"#A78BFA",idx:1,active:activeIdx===1,label:"Dec3",sub:"128×32²"})+
+      isoConcat(678,94)+isoArrow(644,122,670,102,false)+isoArrow(688,94,704,94,false)+
+      isoSlab({x:706,y:76,w:20,h:112,d:16,c:"#8B5CF6",idx:1,active:activeIdx===1,label:"Dec2",sub:"64×64²"})+
+      isoConcat(774,72)+isoArrow(740,102,766,80,false)+isoArrow(784,72,800,72,false)+
+      isoSlab({x:802,y:54,w:18,h:132,d:14,c:"#7C3AED",idx:1,active:activeIdx===1,label:"Dec1",sub:"32×128²"})+
+      isoArrow(832,124,874,124,false)+
+      isoSlab({x:876,y:76,w:24,h:104,d:16,c:"#F59E0B",idx:2,active:activeIdx===2,inner:"σ",label:"Mask",sub:"1×256²"})+
+      isoArrow(914,128,954,128,false)+
+      isoSlab({x:956,y:68,w:30,h:120,d:18,c:"#2DD4BF",idx:3,active:activeIdx===3,inner:"Gate",label:"Soft Mask",sub:"Dice 0.9630"})+
+      '<text x="550" y="312" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="var(--muted)">Bridge (1024→512) · 4 skip © BEFORE each decoder (Dec4→Dec1) · 6% dilation · 10% residual</text>'+
     '</svg>';
   }
-  return '<svg viewBox="0 0 1040 320" role="img" aria-label="3D isometric DenseNet-121 baseline architecture">'+defs+cxr+
-    isoArrow(98,178,134,178,false)+
-    isoSlab({x:138,y:106,w:22,h:142,d:22,c:"#E879F9",idx:0,active:activeIdx===0,label:"Stem",sub:"64×128²"})+
-    isoArrow(178,178,218,178,false)+
-    isoSlab({x:222,y:118,w:26,h:118,d:24,c:"#93C5FD",idx:1,active:activeIdx===1,label:"DB1",sub:"128×64²"})+
-    isoArrow(268,178,308,178,false)+
-    isoSlab({x:312,y:132,w:30,h:90,d:26,c:"#60A5FA",idx:2,active:activeIdx===2,label:"DB2",sub:"256×32²"})+
-    isoArrow(362,178,402,178,false)+
-    isoSlab({x:406,y:136,w:38,h:82,d:28,c:"#A78BFA",idx:3,active:activeIdx===3,inner:"0.40",label:"DB3 (Tap 1)",sub:"1024×32²"})+
-    isoArrow(466,178,506,178,false)+
-    isoSlab({x:510,y:150,w:42,h:54,d:30,c:"#8B5CF6",idx:4,active:activeIdx===4,inner:"0.60",label:"DB4 (Tap 2)",sub:"1024×16²"})+
-    isoArrow(576,178,616,178,false)+
-    isoSlab({x:620,y:140,w:28,h:74,d:22,c:"#F59E0B",idx:5,active:activeIdx===5,inner:"GAP",label:"1024-d",sub:"LayerNorm"})+
-    isoArrow(668,178,708,178,false)+
-    isoSlab({x:712,y:138,w:34,h:78,d:22,c:"#FB7185",idx:5,active:activeIdx===5,inner:"σ",label:"Heads",sub:"[14]·[1]·[1]"})+
-    isoArrow(766,178,804,178,false)+
-    '<rect x="808" y="136" width="196" height="82" rx="8" fill="var(--surface-subtle)" stroke="var(--line-strong)" stroke-width="1.3"/>'+
-    '<text x="906" y="160" text-anchor="middle" font-family="var(--mono)" font-size="9.8" font-weight="700" fill="var(--ink)">Reference Baseline</text>'+
-    '<text x="906" y="179" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--muted)">NIH-14 Test: 0.7508 AUROC</text>'+
-    '<text x="906" y="197" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--accent-ink)">vs FPN-64: 0.8276 (+0.0768)</text>'+
-    '<text x="520" y="286" text-anchor="middle" font-family="var(--mono)" font-size="9.8" fill="var(--muted)">Multi-Scale Grad-CAM++ = 0.40·CAM(DB3 32×32) + 0.60·CAM(DB4 16×16)</text>'+
+  return '<svg viewBox="0 0 1040 325" role="img" aria-label="3D isometric DenseNet-121 baseline architecture">'+defs+cxr+
+    isoArrow(96,184,134,184,false)+
+    isoSlab({x:138,y:112,w:22,h:142,d:22,c:"#E879F9",idx:0,active:activeIdx===0,label:"Stem",sub:"64×128²"})+
+    isoArrow(178,184,218,184,false)+
+    isoSlab({x:222,y:124,w:26,h:118,d:24,c:"#93C5FD",idx:1,active:activeIdx===1,label:"DB1",sub:"128×64²"})+
+    isoArrow(268,184,308,184,false)+
+    isoSlab({x:312,y:138,w:30,h:90,d:26,c:"#60A5FA",idx:2,active:activeIdx===2,label:"DB2",sub:"256×32²"})+
+    isoArrow(362,184,402,184,false)+
+    isoSlab({x:406,y:142,w:38,h:82,d:28,c:"#A78BFA",idx:3,active:activeIdx===3,inner:"0.40",label:"DB3 (Tap 1)",sub:"1024×32²"})+
+    isoArrow(466,184,506,184,false)+
+    isoSlab({x:510,y:156,w:42,h:54,d:30,c:"#8B5CF6",idx:4,active:activeIdx===4,inner:"0.60",label:"DB4 (Tap 2)",sub:"1024×16²"})+
+    isoArrow(576,184,616,184,false)+
+    isoSlab({x:620,y:146,w:28,h:74,d:22,c:"#F59E0B",idx:5,active:activeIdx===5,inner:"GAP",label:"1024-d",sub:"LayerNorm"})+
+    isoArrow(668,184,708,184,false)+
+    isoSlab({x:712,y:144,w:34,h:78,d:22,c:"#FB7185",idx:5,active:activeIdx===5,inner:"σ",label:"Heads",sub:"[14]·[1]·[1]"})+
+    isoArrow(766,184,804,184,false)+
+    '<rect x="808" y="142" width="196" height="82" rx="8" fill="var(--surface-subtle)" stroke="var(--line-strong)" stroke-width="1.3"/>'+
+    '<text x="906" y="166" text-anchor="middle" font-family="var(--mono)" font-size="9.8" font-weight="700" fill="var(--ink)">Reference Baseline</text>'+
+    '<text x="906" y="185" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--muted)">NIH-14 Test: 0.7508 AUROC</text>'+
+    '<text x="906" y="203" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--accent-ink)">vs FPN-64: 0.8276 (+0.0768)</text>'+
+    '<text x="520" y="294" text-anchor="middle" font-family="var(--mono)" font-size="9.8" fill="var(--muted)">Multi-Scale Grad-CAM++ = 0.40·CAM(DB3 32×32) + 0.60·CAM(DB4 16×16)</text>'+
   '</svg>';
 }
 
@@ -2233,7 +2279,7 @@ function renderArch(){
   if(curLayer>=A.layers.length) curLayer=0;
   var lang=atlasLang;
   var titleEl=$("#arch-diagram-title");
-  if(titleEl) titleEl.textContent=A.name+" · "+A.badge;
+  if(titleEl) titleEl.textContent=A.name+" · "+((lang==="vi"&&A.badgeVi)?A.badgeVi:A.badge);
   var svgWrap=$("#arch-svg-wrap");
   if(svgWrap){
     svgWrap.innerHTML=renderArchDiagram(curArch, curLayer);
@@ -2247,6 +2293,7 @@ function renderArch(){
   if(legendEl){
     legendEl.innerHTML=A.legend.map(function(item){
       if(item.type==="circle") return '<span class="arch-legend-item"><span class="arch-legend-circle">C</span>'+item.l+'</span>';
+      if(item.type==="add") return '<span class="arch-legend-item"><span class="arch-legend-circle" style="border-color:#0D9488;color:#0D9488">+</span>'+item.l+'</span>';
       return '<span class="arch-legend-item"><span class="arch-legend-swatch" style="background:'+item.c+'"></span>'+item.l+'</span>';
     }).join("");
   }

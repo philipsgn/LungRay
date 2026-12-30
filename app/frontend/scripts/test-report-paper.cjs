@@ -129,38 +129,54 @@ test("Atlas renders 3D isometric SVG architecture diagrams and latest FPN-64/Pla
     });
     assert.ok(svg, "renderArchDiagram parsed");
   }
-  // Extract diagram SVG checks directly via exposed DOM after running script with patched switchers
-  for (const [k, expectedVbH] of [["convnext", 365], ["denseunet", 340], ["densenet", 320]]) {
+  for (const [k, expectedVbW, expectedVbH] of [["convnext", 1080, 390], ["denseunet", 1100, 350], ["densenet", 1040, 325]]) {
+    const btns = [];
     const testCtx = {
       ...ctx,
       document: {
         ...ctx.document,
-        querySelectorAll: (sel) => sel === "#arch-switcher button" ? [{ dataset: { model: k }, addEventListener(_e, fn) { this._click = fn; }, setAttribute() {} }] : [],
+        querySelectorAll: (sel) => {
+          if (sel === "#arch-switcher button") {
+            if (btns.length === 0) btns.push({ dataset: { model: k }, addEventListener(_e, fn) { this._click = fn; }, setAttribute() {} });
+            return btns;
+          }
+          return [];
+        },
       },
-    };
-    const btns = [];
-    testCtx.document.querySelectorAll = (sel) => {
-      if (sel === "#arch-switcher button") {
-        if (btns.length === 0) btns.push({ dataset: { model: k }, addEventListener(_e, fn) { this._click = fn; }, setAttribute() {} });
-        return btns;
-      }
-      return [];
     };
     vm.runInNewContext(archScript, testCtx);
     btns[0]._click();
     const rendered = elements.get("#arch-svg-wrap").innerHTML;
     assert.doesNotMatch(rendered, /\bNaN\b|\bundefined\b/, `${k} SVG contains NaN/undefined`);
-    assert.match(rendered, new RegExp(`viewBox="0 0 1040 ${expectedVbH}"`), `${k} SVG viewBox mismatch`);
+    assert.match(rendered, new RegExp(`viewBox="0 0 ${expectedVbW} ${expectedVbH}"`), `${k} SVG viewBox mismatch`);
     for (const m of rendered.matchAll(/\by="(-?[\d.]+)"/g)) {
       const yVal = Number(m[1]);
       assert.ok(yVal >= 0 && yVal <= expectedVbH, `${k} SVG has out-of-bounds y="${yVal}" (viewBox height ${expectedVbH})`);
     }
+    if (k === "convnext") {
+      const addCount = (rendered.match(/>\+<\/text>/g) || []).length;
+      const concatCount = (rendered.match(/>C<\/text>/g) || []).length;
+      assert.equal(addCount, 2, `ConvNeXt FPN SVG must show 2 Elementwise Add (+) nodes, got ${addCount}`);
+      assert.equal(concatCount, 1, `ConvNeXt FPN SVG must show 1 Concat (C) node, got ${concatCount}`);
+    }
     if (k === "denseunet") {
       assert.match(rendered, /256×256 CXR/, "Dense-UNet SVG must show 256×256 CXR input");
-      const concatCount = (rendered.match(/>C<\/text>/g) || []).length;
-      assert.equal(concatCount, 4, `Dense-UNet SVG must show 4 skip Concat nodes, got ${concatCount}`);
+      assert.match(rendered, />Bridge</, "Dense-UNet SVG must show Bridge (512×8²) block");
+      assert.match(rendered, />1024×8²</, "Dense-UNet DB4 must show 1024×8² channels");
+      const concatXs = [...rendered.matchAll(/<circle cx="([\d.]+)" cy="[\d.]+" r="9\.5"[^>]*><text[^>]*>C<\/text>/g)].map((m) => Number(m[1]));
+      const decXs = [...rendered.matchAll(/<text x="([\d.]+)"[^>]*>Dec[1-4]<\/text>/g)].map((m) => Number(m[1]));
+      assert.equal(concatXs.length, 4, `Dense-UNet SVG must show 4 skip Concat nodes, got ${concatXs.length}`);
+      assert.equal(decXs.length, 4, `Dense-UNet SVG must show 4 Decoder blocks, got ${decXs.length}`);
+      for (let i = 0; i < 4; i++) {
+        assert.ok(concatXs[i] < decXs[i], `Dense-UNet Concat node ${i} (x=${concatXs[i]}) must precede Decoder (x=${decXs[i]})`);
+      }
     }
   }
+  // Ensure exact FPN fusion formula (no double-counting ↑2×(P32)) and clean Unicode math
+  assert.match(atlasHtml, /Fᶠᵘˢᵉ = Concat\(P₃, P₂↓\)/, "FPN formula must not double-add ↑2×(P32) to P3");
+  assert.doesNotMatch(atlasHtml, /x_\(l-1\)|d_\(i-1\)|ℝ\^\(|F_fuse|α_c|p_cal|a_src|b_src/, "Raw ASCII math notation should be converted to clean Unicode");
+  assert.match(atlasHtml, /semi-supervised box-guided supervision/, "Chapter 02 Step 6 must accurately reflect box-guided FPN-64");
+  assert.match(atlasHtml, /Historical baseline note:.*confounded by dataset source separation/, "Chapter 04 must consistently explain historical DenseNet TB/COVID baseline");
 
   // Verify live EN switching
   win.__atlasSyncLang("en");
