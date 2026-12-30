@@ -75,12 +75,65 @@ export interface ReferenceItem {
   url: string;
 }
 
+export interface SafetyGateRow {
+  tier: string;
+  mechanism: string;
+  configuration: string;
+  measuredOutcome: string;
+}
+
+export const SAFETY_GATE_TABLE: SafetyGateRow[] = [
+  {
+    tier: "Anatomical Gate",
+    mechanism: "Dense-UNet Lung Segmentation + Soft Dilation",
+    configuration: "256×256 · 6% dilation · 10% outer residual",
+    measuredOutcome: "Val Dice 0.9630 · Val IoU 0.9300 (3,014 paired pool)",
+  },
+  {
+    tier: "OOD Lockout",
+    mechanism: "Helmholtz Free Energy + Scanline Integrity",
+    configuration: "S_E ∈ [5.50, 24.00] · Mean entropy H ≤ 0.6800",
+    measuredOutcome: "Routes rejected inputs to BLOCKED_OOD (0 findings, 0 citations)",
+  },
+  {
+    tier: "Dual Cutoffs",
+    mechanism: "Platt-L2 Calibration + Triage / Confirm Modes",
+    configuration: "λ = 0.05 (per-source, a > 0; AUROC preserved)",
+    measuredOutcome: "Normal false alerts: 31.74% → 11.66% (Triage) / 1.80% (Confirm)",
+  },
+  {
+    tier: "Grounded Q&A",
+    mechanism: "Hybrid 384D Dense+Lexical Citation Verifier",
+    configuration: "16 clinical guideline documents · abstention gate",
+    measuredOutcome: "Golden 40 (36 ret.): R@3 1.00, CP 0.90 · Adv. 24 (5 ret.): R@3 0.90, CP 1.00",
+  },
+];
+
+export const KEY_CONTRIBUTIONS = [
+  {
+    label: "Multi-Hospital Generalization",
+    metric: "239,451",
+    detail: "Unified training pool across NIH, CheXpert, and VinDr-CXR with patient-disjoint splits and masked partial-label loss.",
+  },
+  {
+    label: "High-Resolution Localization",
+    metric: "0.3945 IoU",
+    detail: "Semi-supervised box-guided 64×64 FPN head (+18.9% vs 32×32) recovering Pneumothorax to 0.2763 (0/16 empty).",
+  },
+  {
+    label: "Calibrated Fail-Safe Deployment",
+    metric: "−44% to −69%",
+    detail: "Source-specific Platt-L2 15-bin ECE reduction (AUROC preserved) paired with Helmholtz OOD lockout and citation grounding.",
+  },
+];
+
 export const PAPER_META = {
-  monographTag: "LungRay Technical Monograph · Research Preprint",
+  monographTag: "Research Preprint · Medical Imaging & Computer Vision (cs.CV)",
   statusBadge: "Multi-Hospital Holdout · Seed 42",
   date: "30 December 2026",
-  affiliation: "FPT University · AI Engineering · Ho Chi Minh City",
+  affiliation: "FPT University · Department of Artificial Intelligence · Ho Chi Minh City, Vietnam",
   authors: "Phan Tấn Phát",
+  keywords: "Chest Radiography, Multi-Label Classification, Feature Pyramid Network, Weakly/Semi-Supervised Localization, Probability Calibration, Out-of-Distribution Detection, Evidence-Grounded Clinical Retrieval",
   codeUrl: "https://github.com/philipsgn/LungRay",
   liveDemoUrl: "/",
   atlasUrl: "/pipeline-atlas.html",

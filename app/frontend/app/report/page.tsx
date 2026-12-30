@@ -16,6 +16,7 @@ import {
   BOOTSTRAP_LOC_DELTAS,
   CALIBRATION_TABLE,
   DEMO_CASES,
+  KEY_CONTRIBUTIONS,
   LOC_PER_CLASS_TABLE,
   LOC_VARIANTS_TABLE,
   MANDATORY_DISCLOSURES,
@@ -23,6 +24,7 @@ import {
   PAPER_META,
   PATHOLOGY_APPENDIX,
   REFERENCES,
+  SAFETY_GATE_TABLE,
   SPLIT_TABLE,
 } from "./data/paperData";
 import { Stage1ArchitectureDiagram, Stage2SafetyRagDiagram } from "./components/PaperDiagrams";
@@ -247,10 +249,30 @@ export default function ReportPage() {
             <p className="text-[15.5px] leading-[1.72] text-slate-800 text-justify font-serif">
               {copy.abstractBody}
             </p>
+            <p className="mt-3 text-[12.5px] leading-relaxed text-slate-600 font-serif">
+              <strong className="text-slate-900">Keywords:</strong> {PAPER_META.keywords}
+            </p>
             <PlainSummaryBox label={copy.plainLabel} text={copy.abstractPlain} />
 
+            {/* Exhibition Key Contributions Strip (15-second overview) */}
+            <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {KEY_CONTRIBUTIONS.map((item) => (
+                <div key={item.label} className="rounded-md border border-slate-300 bg-white px-4 py-3.5 text-left">
+                  <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#0F766E]">
+                    {item.label}
+                  </div>
+                  <div className="font-serif text-xl font-bold text-[#1E3A5F] mt-1 tabular-nums">
+                    {item.metric}
+                  </div>
+                  <p className="text-[12px] leading-snug text-slate-600 mt-1">
+                    {item.detail}
+                  </p>
+                </div>
+              ))}
+            </div>
+
             {/* Compact Headline Metric Strip */}
-            <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
               {[
                 { k: "Pair-Weighted Box-IoU", v: "0.3945", sub: "+18.9% vs 32×32 (0.3318)" },
                 { k: "Macro-6 Box-IoU", v: "0.3290", sub: "Per-class calibrated α" },
@@ -348,6 +370,37 @@ export default function ReportPage() {
             >
               <Stage2SafetyRagDiagram />
             </PaperFigureLightbox>
+
+            {/* Booktabs Table 1b: Safety Gate & Retrieval Parameters */}
+            <div className="mt-6 overflow-x-auto">
+              <p className="text-[13px] font-serif text-slate-700 mb-2">
+                <strong>Table 1b.</strong>{" "}
+                Consolidated clinical safety gates, anatomical pre-processing, dual operating points, and offline citation verifier results.
+              </p>
+              <table className="w-full text-[13px] border-collapse">
+                <thead>
+                  <tr className="border-t-2 border-b border-[#0F172A] text-left">
+                    <th className="py-2 pr-3 font-semibold">Tier</th>
+                    <th className="py-2 px-3 font-semibold">Mechanism</th>
+                    <th className="py-2 px-3 font-semibold">Configuration</th>
+                    <th className="py-2 pl-3 font-semibold">Verified Outcome</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {SAFETY_GATE_TABLE.map((row, idx) => (
+                    <tr
+                      key={row.tier}
+                      className={idx === SAFETY_GATE_TABLE.length - 1 ? "border-b-2 border-[#0F172A]" : ""}
+                    >
+                      <td className="py-2.5 pr-3 font-mono text-[12px] font-semibold text-[#1E3A5F] whitespace-nowrap">{row.tier}</td>
+                      <td className="py-2.5 px-3 font-medium text-slate-900">{row.mechanism}</td>
+                      <td className="py-2.5 px-3 font-mono text-[12px] text-slate-700">{row.configuration}</td>
+                      <td className="py-2.5 pl-3 text-slate-700 tabular-nums">{row.measuredOutcome}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </section>
 
           {/* Section 5: Experimental Results & 4 Real 300-DPI Figures */}

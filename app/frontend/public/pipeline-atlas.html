@@ -116,12 +116,20 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; line-height: 1.25; }
   transition: background-color .28s ease, border-color .22s ease;
 }
 .topbar-in {
-  max-width: 1460px; margin: 0 auto; padding: 12px 24px;
-  display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap;
+  max-width: 1460px; margin: 0 auto; padding: 10px 24px;
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: nowrap;
 }
-.brand-lockup { display: flex; align-items: center; gap: 11px; }
+@media (max-width: 1079px) {
+  .topbar-in { flex-wrap: wrap; gap: 10px 14px; }
+}
+.brand-lockup { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .brand-mark {
-  width: 32px; height: 32px; object-fit: contain;
+  width: 34px; height: 34px; object-fit: contain; padding: 4px;
+  background: #0D1520; border-radius: 9px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+}
+[data-theme="dark"] .brand-mark {
+  background: transparent; padding: 0; box-shadow: none;
   filter: drop-shadow(var(--brand-shadow));
 }
 .brand-title {
@@ -217,6 +225,23 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; line-height: 1.25; }
 .atlas-lang-pill button[aria-pressed="true"] {
   background: var(--accent); color: var(--accent-on);
 }
+
+.report-handoff {
+  margin-top: 32px; padding: 18px 24px;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap;
+  box-shadow: var(--shadow-sm);
+}
+.report-handoff h3 { font: 600 1.02rem/1.3 var(--serif); color: var(--ink); margin: 0 0 4px; }
+.report-handoff p { font-size: 13px; color: var(--muted); margin: 0; max-width: 68ch; line-height: 1.55; }
+.report-handoff .cta-report {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 10px 18px; border-radius: 999px;
+  background: var(--accent); color: var(--accent-on);
+  font: 600 12.5px/1 var(--sans); white-space: nowrap;
+  transition: transform .18s, box-shadow .18s;
+}
+.report-handoff .cta-report:hover { transform: translateY(-1px); box-shadow: var(--shadow-sm); }
 
 /* Cinematic Chapter Container */
 .screen-wrap { max-width: 1460px; margin: 0 auto; padding: 30px 24px 56px; }
@@ -781,12 +806,10 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
       <a href="/report">Report</a>
     </nav>
 
-    <nav class="tabbar" role="tablist" aria-label="Atlas Chapters">
+    <nav class="tabbar" role="tablist" aria-label="Atlas Labs">
       <button type="button" class="tabbtn" role="tab" data-tab="arch" aria-selected="true"><span class="ch">01</span><span data-vi="Kiến trúc" data-en="Architecture">Architecture</span></button>
-      <button type="button" class="tabbtn" role="tab" data-tab="wsol" aria-selected="false"><span class="ch">02</span><span data-vi="Mô hình 3D" data-en="3D Thoracic Stage">3D Thoracic Stage</span></button>
-      <button type="button" class="tabbtn" role="tab" data-tab="atlas" aria-selected="false"><span class="ch">03</span><span data-vi="Bệnh lý" data-en="Pathology Guide">Pathology Guide</span></button>
-      <button type="button" class="tabbtn" role="tab" data-tab="metrics" aria-selected="false"><span class="ch">04</span><span data-vi="Đối chiếu" data-en="Benchmark">Benchmark</span></button>
-      <button type="button" class="tabbtn" role="tab" data-tab="safety" aria-selected="false"><span class="ch">05</span><span data-vi="An toàn" data-en="Clinical Safety">Clinical Safety</span></button>
+      <button type="button" class="tabbtn" role="tab" data-tab="wsol" aria-selected="false"><span class="ch">02</span><span data-vi="Mô hình 3D" data-en="3D Lab">3D Lab</span></button>
+      <button type="button" class="tabbtn" role="tab" data-tab="atlas" aria-selected="false"><span class="ch">03</span><span data-vi="Bệnh lý" data-en="Pathologies">Pathologies</span></button>
     </nav>
 
     <div class="topbar-actions">
@@ -947,73 +970,14 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
     </div>
   </section>
 
-  <!-- ==================== CHAPTER 04: VERIFIED BENCHMARKS ==================== -->
-  <section id="screen-metrics" class="screen" role="tabpanel">
-    <div class="chapter-head">
-      <div>
-        <div class="chapter-kicker" data-vi="Chương 04 · Đối chiếu Thực nghiệm Độc lập" data-en="Chapter 04 · Independent Test Evidence">Chapter 04 · Independent Test Evidence</div>
-        <h2 data-vi="Phân tích So sánh Đa Kiến trúc &amp; Hiệu chuẩn" data-en="Multi-Architecture Benchmark &amp; Calibration">Multi-Architecture Benchmark &amp; Calibration</h2>
-        <p class="chapter-lead" data-vi="Số liệu mới nhất của mô hình hợp nhất ConvNeXt-Tiny 512 + Multiscale FPN-64 trên tập kiểm tra độc lập 3 bệnh viện (239.451 ảnh huấn luyện, Platt-L2 λ = 0.05), đối chiếu cùng mô hình nền DenseNet-121 và cổng giải phẫu Dense-UNet." data-en="Latest verified results for the unified ConvNeXt-Tiny 512 + Multiscale FPN-64 model across three hospital cohorts (239,451 training radiographs, Platt-L2 λ = 0.05), alongside the DenseNet-121 baseline and Dense-UNet anatomical lung gate.">Latest verified results for the unified ConvNeXt-Tiny 512 + Multiscale FPN-64 model across three hospital cohorts (239,451 training radiographs, Platt-L2 λ = 0.05), alongside the DenseNet-121 baseline and Dense-UNet anatomical lung gate.</p>
-      </div>
+  <!-- ==================== REPORT HANDOFF BANNER ==================== -->
+  <aside class="report-handoff" aria-label="Scientific report link">
+    <div>
+      <h3 data-vi="Cần số liệu đối chiếu đa bệnh viện, khoảng tin cậy &amp; kiểm soát an toàn?" data-en="Looking for multi-hospital benchmarks, confidence intervals &amp; safety evidence?">Looking for multi-hospital benchmarks, confidence intervals &amp; safety evidence?</h3>
+      <p data-vi="Atlas tập trung vào trực quan hóa tương tác (Kiến trúc 3D, Phòng lab WSOL và 16 bệnh lý). Toàn bộ bảng Booktabs, Bootstrap 95% CI, hiệu chuẩn Platt-L2, biểu đồ 300 DPI và 6 giới hạn khoa học nằm trong Báo cáo Khoa học." data-en="Atlas focuses on interactive visual exploration (3D Architecture, WSOL Lab, and 16 pathologies). All Booktabs tables, 95% bootstrap CIs, Platt-L2 calibration, 300-DPI figures, and the six disclosures live in the Technical Report.">Atlas focuses on interactive visual exploration (3D Architecture, WSOL Lab, and 16 pathologies). All Booktabs tables, 95% bootstrap CIs, Platt-L2 calibration, 300-DPI figures, and the six disclosures live in the Technical Report.</p>
     </div>
-
-    <div class="bench-hero">
-      <div class="bench-kpi">
-        <div class="k" data-vi="Định vị FPN-64 · Pair-Wt IoU" data-en="FPN-64 · Pair-Weighted IoU">FPN-64 · Pair-Weighted IoU</div>
-        <div class="v cyan">0.3945</div>
-        <div class="s" data-vi="+18.9% so với 32×32 (0.3318) · Macro-6 0.3290" data-en="+18.9% vs 32×32 (0.3318) · Macro-6 0.3290">+18.9% vs 32×32 (0.3318) · Macro-6 0.3290</div>
-      </div>
-      <div class="bench-kpi">
-        <div class="k" data-vi="AUROC Đa bệnh viện (Holdout)" data-en="Multi-Hospital AUROC">Multi-Hospital AUROC</div>
-        <div class="v cyan">0.9825</div>
-        <div class="s" data-vi="VinDr Maj. 0.9825 · CheXpert-8 0.8610 · NIH-14 0.8276" data-en="VinDr Maj. 0.9825 · CheXpert-8 0.8610 · NIH-14 0.8276">VinDr Maj. 0.9825 · CheXpert-8 0.8610 · NIH-14 0.8276</div>
-      </div>
-      <div class="bench-kpi">
-        <div class="k" data-vi="Giảm sai số ECE (Platt-L2)" data-en="Platt-L2 ECE Reduction">Platt-L2 ECE Reduction</div>
-        <div class="v">−44%–69%</div>
-        <div class="s" data-vi="Giữ nguyên AUROC · 12/12 CI 95% dưới 0" data-en="AUROC preserved · 12/12 95% CIs strictly &lt; 0">AUROC preserved · 12/12 95% CIs strictly &lt; 0</div>
-      </div>
-      <div class="bench-kpi">
-        <div class="k" data-vi="Quy mô Dữ liệu Huấn luyện" data-en="Unified Training Cohort">Unified Training Cohort</div>
-        <div class="v">239,451</div>
-        <div class="s" data-vi="3 nguồn bệnh viện · 15 nhãn thống nhất · bỏ COVID-19" data-en="3 cohorts · 15 unified labels · COVID-19 retired">3 cohorts · 15 unified labels · COVID-19 retired</div>
-      </div>
-    </div>
-
-    <div class="metrics-grid">
-      <div class="metric-col">
-        <h3>ConvNeXt-Tiny 512 · FPN-64</h3>
-        <span class="sub" data-vi="Hợp nhất 3 nguồn · 64×64 Box-Guided · Platt-L2 λ = 0.05" data-en="Unified 3-Cohort · 64×64 Box-Guided · Platt-L2 λ = 0.05">Unified 3-Cohort · 64×64 Box-Guided · Platt-L2 λ = 0.05</span>
-        <div id="bars-convnext"></div>
-      </div>
-
-      <div class="metric-col">
-        <h3>DenseNet-121 Tri-Head</h3>
-        <span class="sub" data-vi="6.970.256 tham số · 27.14 MiB · Mô hình nền 256×256" data-en="6,970,256 params · 27.14 MiB · 256×256 Baseline">6,970,256 params · 27.14 MiB · 256×256 Baseline</span>
-        <div id="bars-densenet"></div>
-        <p class="note" style="margin-top:10px;font-size:11.5px;line-height:1.5;color:var(--muted);" data-vi="Lưu ý đối chiếu lịch sử: TB 1.0000 chịu ảnh hưởng chênh lệch nguồn dữ liệu (hai lớp đến từ các bệnh viện khác nhau) và COVID-19 chỉ là mốc nền cũ; mô hình hợp nhất hiện hành đã loại bỏ COVID-19 và tách riêng TB." data-en="Historical baseline note: TB 1.0000 is confounded by dataset source separation (positive and negative classes drawn from different hospitals), and COVID-19 is a legacy benchmark only; the unified flagship retires COVID-19 and separates TB.">Historical baseline note: TB 1.0000 is confounded by dataset source separation (positive and negative classes drawn from different hospitals), and COVID-19 is a legacy benchmark only; the unified flagship retires COVID-19 and separates TB.</p>
-      </div>
-
-      <div class="metric-col">
-        <h3 data-vi="Cổng Giải phẫu Dense-UNet" data-en="Dense-UNet Anatomical Gate">Dense-UNet Anatomical Gate</h3>
-        <span class="sub" data-vi="Tầng 1 · 3.014 cặp ảnh @ 256×256 · giãn 6% · giữ 10% nền" data-en="Stage 1 · 3,014 paired pool @ 256×256 · 6% dilation · 10% residual">Stage 1 · 3,014 paired pool @ 256×256 · 6% dilation · 10% residual</span>
-        <div id="bars-denseunet"></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ==================== CHAPTER 05: CLINICAL SAFETY ==================== -->
-  <section id="screen-safety" class="screen" role="tabpanel">
-    <div class="chapter-head">
-      <div>
-        <div class="chapter-kicker" data-vi="Chương 05 · Hàng rào An toàn Lâm sàng" data-en="Chapter 05 · Trustworthy Clinical Guardrails">Chapter 05 · Trustworthy Clinical Guardrails</div>
-        <h2 data-vi="Từ chối Ảnh Ngoại lai (OOD), Kiểm soát Lối tắt &amp; Tra cứu có Kiểm chứng" data-en="Fail-Safe OOD Rejection, Guardrails &amp; Evidence-Grounded Retrieval">Fail-Safe OOD Rejection, Guardrails &amp; Evidence-Grounded Retrieval</h2>
-        <p class="chapter-lead" data-vi="Cơ chế phòng vệ đa tầng giúp chặn ảnh ngoài phân phối, nhiễu sọc ngang, dự đoán dựa trên lối tắt và thông tin thiếu dẫn chứng trước khi xuất báo cáo tham khảo." data-en="Multi-tier defense ensuring out-of-distribution uploads, directional synthetic banding corruption, shortcut-driven predictions, and ungrounded language outputs are intercepted before reporting.">Multi-tier defense ensuring out-of-distribution uploads, directional synthetic banding corruption, shortcut-driven predictions, and ungrounded language outputs are intercepted before reporting.</p>
-      </div>
-    </div>
-
-    <div class="safety-grid" id="safety-strip"></div>
-  </section>
+    <a href="/report" class="cta-report"><span data-vi="Đọc Báo cáo Khoa học (EN)" data-en="Read Technical Report">Read Technical Report</span> <span aria-hidden="true">→</span></a>
+  </aside>
 
 </main>
 

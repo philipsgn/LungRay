@@ -97,7 +97,7 @@ test("Atlas renders 3D isometric SVG architecture diagrams and latest FPN-64/Pla
     };
     return el;
   };
-  for (const id of ["arch-diagram-title", "arch-svg-wrap", "arch-legend", "arch-inspector", "bars-convnext", "bars-densenet", "bars-denseunet", "safety-strip", "theme-toggle", "theme-toggle-txt"]) {
+  for (const id of ["arch-diagram-title", "arch-svg-wrap", "arch-legend", "arch-inspector", "theme-toggle", "theme-toggle-txt"]) {
     elements.set("#" + id, makeEl(id));
   }
   const store = { "lungray.ui.locale": "vi" };
@@ -106,7 +106,8 @@ test("Atlas renders 3D isometric SVG architecture diagrams and latest FPN-64/Pla
     window: win,
     document: {
       documentElement: { lang: "vi", dataset: { theme: "light" } },
-      querySelector: (s) => elements.get(s) || makeEl(s),
+      // Return null for removed #bars-* / #safety-strip containers so null-guards are genuinely tested
+      querySelector: (s) => elements.get(s) || null,
       querySelectorAll: () => [],
     },
     localStorage: {
@@ -119,7 +120,6 @@ test("Atlas renders 3D isometric SVG architecture diagrams and latest FPN-64/Pla
   vm.runInNewContext(archScript, ctx);
   assert.equal(typeof win.__atlasSyncLang, "function", "window.__atlasSyncLang must be registered without error");
   assert.match(elements.get("#arch-inspector").innerHTML, /Kích thước tensor/, "Initial VI inspector label missing");
-  assert.match(elements.get("#safety-strip").innerHTML, /Cổng Năng lượng Tự do/, "Initial VI safety card missing");
   assert.equal(elements.get("#theme-toggle-txt").textContent, "Tối", "Initial VI theme label missing");
 
   // Validate all 3 isometric SVGs for bounds, NaN/undefined, and Dense-UNet 256px + 4 skips
@@ -176,12 +176,24 @@ test("Atlas renders 3D isometric SVG architecture diagrams and latest FPN-64/Pla
   assert.match(atlasHtml, /Fᶠᵘˢᵉ = Concat\(P₃, P₂↓\)/, "FPN formula must not double-add ↑2×(P32) to P3");
   assert.doesNotMatch(atlasHtml, /x_\(l-1\)|d_\(i-1\)|ℝ\^\(|F_fuse|α_c|p_cal|a_src|b_src/, "Raw ASCII math notation should be converted to clean Unicode");
   assert.match(atlasHtml, /semi-supervised box-guided supervision/, "Chapter 02 Step 6 must accurately reflect box-guided FPN-64");
-  assert.match(atlasHtml, /Historical baseline note:.*confounded by dataset source separation/, "Chapter 04 must consistently explain historical DenseNet TB/COVID baseline");
+  assert.doesNotMatch(atlasHtml, /id="screen-metrics"|id="screen-safety"/, "Atlas Option A must remove redundant Benchmark/Safety chapters");
+  assert.equal((atlasHtml.match(/class="tabbtn"/g) || []).length, 3, "Atlas Option A must keep exactly 3 interactive lab tabs");
+  assert.match(atlasHtml, /class="report-handoff"[\s\S]*?<a href="\/report" class="cta-report">/, "Atlas handoff banner must link directly to /report");
+  assert.match(atlasHtml, /\.topbar-in\s*\{[^}]*flex-wrap:\s*nowrap/, "Atlas desktop topbar must stay single-row");
+  assert.match(atlasHtml, /@media\s*\(max-width:\s*1079px\)/, "Atlas wrap breakpoint must allow single-row at exactly 1080px");
+  const reportData = readUtf8("data/paperData.ts");
+  const reportPage = readUtf8("page.tsx");
+  assert.match(reportData, /Research Preprint · Medical Imaging & Computer Vision \(cs\.CV\)/);
+  assert.equal((reportData.match(/detail:\s*"/g) || []).length, 3, "Expected exactly 3 Key Contributions cards");
+  assert.match(reportData, /Golden 40 \(36 ret\.\): R@3 1\.00, CP 0\.90/);
+  assert.match(reportData, /Adv\. 24 \(5 ret\.\): R@3 0\.90, CP 1\.00/);
+  for (const val of ["Keywords:", "KEY_CONTRIBUTIONS", "SAFETY_GATE_TABLE", "Table 1b.", "0.9630", "0.9300", "5.50", "24.00", "0.6800", "31.74%", "11.66%", "1.80%"]) {
+    assert.ok(`${reportData}\n${reportPage}`.includes(val), `Missing exhibition /report element: ${val}`);
+  }
 
-  // Verify live EN switching
+  // Verify live EN switching (no error when removed containers are null)
   win.__atlasSyncLang("en");
   assert.match(elements.get("#arch-inspector").innerHTML, /Output Tensor/, "EN inspector label missing after switch");
-  assert.match(elements.get("#safety-strip").innerHTML, /Helmholtz Free Energy/, "EN safety card missing after switch");
   assert.equal(elements.get("#theme-toggle-txt").textContent, "Dark", "EN theme label missing after switch");
 });
 
