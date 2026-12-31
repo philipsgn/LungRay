@@ -5,6 +5,7 @@ import { Activity, AlertTriangle, ArrowRight, ChevronDown, ChevronUp, Lock, Sear
 import { NIH_THRESHOLDS, classifyOperatingTier, countOperatingFindings, resolveOperatingThreshold } from "../lib/pacsUtils";
 import { useLocale } from "../lib/locale";
 import { OperatingMode, PredictionResponse } from "../types";
+import PlainSummaryCallout from "./PlainSummaryCallout";
 
 export type ClinicalTier = "core" | "airspace" | "research";
 
@@ -78,7 +79,7 @@ function ScoreMeter({ score, threshold, label, active = false }: { score: number
 }
 
 export default function DiagnosisDashboard({ prediction, selectedHead, selectedClass, onSelectPathology, onNavigateToScan, isExplaining = false, query, onQueryChange }: DiagnosisDashboardProps) {
-  const { tr } = useLocale();
+  const { locale, tr } = useLocale();
   const [localQuery, setLocalQuery] = useState("");
   const [tierFilter, setTierFilter] = useState<"all" | ClinicalTier>("all");
   const [operatingMode, setOperatingMode] = useState<OperatingMode>("confirm");
@@ -129,6 +130,7 @@ export default function DiagnosisDashboard({ prediction, selectedHead, selectedC
         <div className="flex items-center gap-4"><span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[var(--accent)]/20 bg-[var(--accent)]/10 text-[var(--accent)]"><Activity aria-hidden="true" className="h-5 w-5" /></span><div><p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">{tr("Kết quả mô hình", "Model findings")}</p><h2 className="mt-1 text-lg font-semibold tracking-tight text-[var(--ink)]">{calibrated ? tr("Đọc kết quả theo ngưỡng đã hiệu chuẩn", "Review calibrated model outputs") : tr("Đọc kết quả theo ngưỡng gốc của mô hình", "Review model-native threshold outputs")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{tr("14 nhãn NIH phân tầng · Sàng lọc Lao phổi", "14 tiered NIH labels · TB screening")}</p></div></div>
         <span aria-live="polite" className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-sm font-medium ${blocked ? "border-rose-500/30 bg-rose-500/10 text-rose-300" : "border-[var(--line)] bg-[var(--panel-card)] text-[var(--accent)]"}`}>{blocked ? <Lock aria-hidden="true" className="h-4 w-4" /> : null}{!prediction ? tr("Chờ phân tích", "Awaiting analysis") : blocked ? tr("Đã khóa · 0 phát hiện", "Blocked · 0 findings") : `${positiveCount} ${tr("nhãn vượt ngưỡng", "threshold-positive findings")}`}</span>
       </header>
+      <PlainSummaryCallout tab="findings" prediction={prediction} locale={locale ?? "en"} operatingMode={operatingMode} fallbackThresholds={NIH_THRESHOLDS} />
       {blocked && <section role="alert" className="flex gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-5 text-sm text-rose-100"><AlertTriangle aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0" /><div><h3 className="font-semibold">{tr("Không phát hành kết luận tự động", "Automated conclusions withheld")}</h3><p className="mt-1 text-rose-200/90">{tr("Dữ liệu bị từ chối hoặc chưa có kết quả an toàn đã xác nhận.", "Input was rejected or a verified safety decision is unavailable.")}</p>{prediction?.safety?.rejection_reasons?.length ? <ul className="mt-3 list-disc space-y-1 pl-4 text-xs leading-relaxed">{prediction.safety.rejection_reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul> : null}</div></section>}
       <section className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--panel)]">
         <button type="button" onClick={() => setExpanded(v => !v)} aria-expanded={expanded} aria-controls="nih-findings-grid" className="flex min-h-16 w-full items-center justify-between gap-4 px-5 py-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] sm:px-6"><div><h3 className="font-semibold text-[var(--ink)]">{tr("Phân hệ NIH-14", "NIH-14 thoracic panel")}</h3><p className="mt-1 text-xs text-[var(--muted)]">{tr("Mốc vàng là ngưỡng phân loại; không phải giới hạn bình thường.", "The amber marker is the classification cutoff, not a normal-range limit.")}</p></div>{expanded ? <ChevronUp aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--muted)]" /> : <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--muted)]" />}</button>

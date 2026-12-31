@@ -8,6 +8,7 @@ import { useLocale } from "../lib/locale";
 import { resolveDiseaseThreshold } from "../lib/pacsUtils";
 import { PredictionResponse } from "../types";
 import { NIH_14_DISEASES, NIH_THRESHOLDS } from "./DiagnosisDashboard";
+import PlainSummaryCallout from "./PlainSummaryCallout";
 
 export interface ClinicalReportPanelProps {
   prediction: PredictionResponse | null;
@@ -37,7 +38,7 @@ const sourceText = (value: string | undefined) => value?.replace(/<[^>]*>/g, "")
 
 /** The shared case controller owns safety/action policy; this panel only presents it. */
 export default function ClinicalReportPanel({ prediction, filename, selectedModel, previewUrl, heatmapUrl, targetDiseaseName, inLungRatio, maskWarning, isExplaining, customImpression, onImpressionChange, signedOffAt, canSignOff: allowReview, canExport: allowExport, withheldReason: reason, onSignOff, onOpenRag, onReopenReview, reportRevision, alpha = 45, heatmapHasAlpha = true }: ClinicalReportPanelProps) {
-  const { tr } = useLocale();
+  const { locale, tr } = useLocale();
   const [hitlAgreement, setHitlAgreement] = useState<"AGREE" | "FALSE_POSITIVE">("AGREE");
   const [syncMessage, setSyncMessage] = useState<string>("");
   const [syncError, setSyncError] = useState<string>("");
@@ -128,6 +129,7 @@ export default function ClinicalReportPanel({ prediction, filename, selectedMode
       </header>
 
       <div className="space-y-7 p-5 sm:p-8">
+        <PlainSummaryCallout tab="report" prediction={prediction} locale={locale ?? "en"} withheldReason={withheldReason} canShowImpression={canExport} fallbackThresholds={NIH_THRESHOLDS} />
         <section aria-labelledby="report-impression-title" className={`rounded-xl border p-4 sm:p-5 ${withheldReason ? "border-amber-500/30 bg-amber-500/10" : "border-[var(--line)] bg-[var(--panel-card)]"} print:border-black print:bg-white`}>
           <div className="mb-3 flex items-center justify-between gap-3"><h3 id="report-impression-title" className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--muted)] print:text-black">{tr("Kết luận tự động", "Automated impression")}</h3>{withheldReason && <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-200 print:text-black"><Lock aria-hidden="true" className="h-3.5 w-3.5" />{tr("Tạm giữ", "Withheld")}</span>}</div>
           <p data-testid="report-impression" className="text-sm leading-7">{withheldReason || (isExplaining ? tr("Đang tạo bản đồ kích hoạt…", "Generating activation map…") : sourceText(prediction.report?.impression) || tr("Chưa có kết luận cho ca này.", "No impression is available for this study."))}</p>
