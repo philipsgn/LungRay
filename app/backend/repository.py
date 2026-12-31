@@ -21,6 +21,7 @@ from app.backend.database import (
     StudyRecord,
     utc_now,
 )
+from app.backend.v5_serving import V5_ID
 
 DEFAULT_OPERATING_THRESHOLDS_PATH = Path("configs/operating_thresholds_v2.json")
 FALLBACK_OPERATING_THRESHOLDS_PATH = Path("eval_results/phase_a_calibration/calibrated_thresholds_v2.json")
@@ -266,6 +267,9 @@ class ClinicalRepository:
                     if calibrated
                     else {}
                 )
+                if model_id == V5_ID:
+                    model_cal_version = model["calibration_version"]
+                    resolved_pairs = model["operating_thresholds"]
                 entry = session.execute(
                     select(ModelRegistryEntry).where(ModelRegistryEntry.model_id == model_id)
                 ).scalar_one_or_none()
@@ -307,11 +311,14 @@ class ClinicalRepository:
 
         calibrated = is_model_calibrated_v2(model_id)
         effective_cal_version = calibration_version if calibrated else UNCALIBRATED_VERSION
-        resolved_map = build_operating_threshold_map(
-            model_thresholds,
-            operating_thresholds,
-            is_calibrated_model=calibrated,
-        )
+        if model_id == V5_ID:
+            # Already verified and calibrated by the unified adapter. Preserve nulls and precision.
+            effective_cal_version = prediction_payload["calibration_version"]
+            resolved_map = prediction_payload["operating_thresholds"]
+        else:
+            resolved_map = build_operating_threshold_map(
+                model_thresholds, operating_thresholds, is_calibrated_model=calibrated,
+            )
 
         # Fail closed on missing/ambiguous safety or bypassed decisions
         ood_decision = str(safety.get("decision") or "UNKNOWN")
@@ -347,24 +354,22 @@ class ClinicalRepository:
             session.add(record)
             for pathology, raw_prob in sorted(head_a_probs.items()):
                 prob_val = float(raw_prob)
-                triage_thr, confirm_thr, provenance = resolve_dual_thresholds(
-                    pathology,
-                    model_thresholds,
-                    operating_thresholds,
-                    is_calibrated_model=calibrated,
-                )
-                tier = (
-                    "NORMAL"
-                    if not strict_safe
-                    else classify_operating_tier(prob_val, triage_thr, confirm_thr)
-                )
+                pair = resolved_map.get(pathology, {})
+                triage_thr, confirm_thr = pair.get("triage"), pair.get("confirm")
+                provenance = pair.get("provenance", "model_native_threshold")
+                fitted = calibrated or (model_id == V5_ID and pair.get("fitted")
+                                        and prediction_payload.get("passes_executed", 0) > 0)
+                if model_id == V5_ID and triage_thr is None and confirm_thr is None:
+                    tier = "UNAVAILABLE"
+                else:
+                    tier = classify_operating_tier(prob_val, triage_thr, confirm_thr) if strict_safe else "NORMAL"
                 session.add(
                     StudyPredictionRecord(
                         study_id=study_id,
                         head="head_a",
                         pathology=pathology,
-                        raw_prob=prob_val,
-                        calibrated_prob=prob_val if calibrated else None,
+                        raw_prob=prediction_payload.get("head_a_raw", {}).get(pathology, prob_val),
+                        calibrated_prob=prob_val if fitted else None,
                         triage_threshold=triage_thr,
                         confirm_threshold=confirm_thr,
                         threshold_provenance=provenance,
@@ -385,9 +390,10 @@ class ClinicalRepository:
                         calibrated_prob=None,
                         triage_threshold=None,
                         confirm_threshold=tb_thr,
-                        threshold_provenance="model_native_threshold",
+                        threshold_provenance="unfitted" if model_id == V5_ID else "model_native_threshold",
                         operating_tier=(
-                            "NORMAL" if not strict_safe else classify_operating_tier(tb_prob, None, tb_thr)
+                            "UNAVAILABLE" if model_id == V5_ID else
+                            classify_operating_tier(tb_prob, None, tb_thr) if strict_safe else "NORMAL"
                         ),
                     )
                 )

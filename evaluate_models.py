@@ -32,7 +32,11 @@ import torch
 from sklearn.metrics import roc_auc_score
 
 from app.backend.services import LungRayService, NIH_14_DISEASES
-from src.data.transforms import get_val_transforms
+from src.data.transforms import (
+    apply_20_11_morphology_mask as _apply_20_11_morphology_mask,
+    evaluation_three_views as _three_view_tensor,
+    get_val_transforms,
+)
 from src.explainability.shortcut_audit import LungSegmenter
 from src.models.dense_unet import DenseUNet, apply_dilated_soft_mask
 from src.models.multi_task_net import MultiTaskChestXrayNet
@@ -944,42 +948,6 @@ def _calibrated(raw: np.ndarray) -> np.ndarray:
     clipped = np.clip(raw, eps, 1.0 - eps)
     logits = np.log(clipped / (1.0 - clipped)) / 1.20
     return (1.0 / (1.0 + np.exp(-logits))).astype(float)
-
-
-def _three_view_tensor(image: np.ndarray, transform: Any) -> torch.Tensor:
-    """Build the same deterministic three views used by the serving endpoint."""
-    first = transform(image=image)["image"]
-    try:
-        lab = cv2.cvtColor(image, cv2.COLOR_RGB2LAB)
-        clahe = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
-        lab[:, :, 0] = clahe.apply(lab[:, :, 0])
-        contrast = cv2.cvtColor(lab, cv2.COLOR_LAB2RGB)
-        second = transform(image=contrast)["image"]
-    except Exception:
-        second = first.clone()
-    try:
-        h, w = image.shape[:2]
-        scaled_w, scaled_h = int(w * 1.03), int(h * 1.03)
-        scaled = cv2.resize(image, (scaled_w, scaled_h), interpolation=cv2.INTER_LINEAR)
-        x0, y0 = (scaled_w - w) // 2, (scaled_h - h) // 2
-        crop = scaled[y0 : y0 + h, x0 : x0 + w]
-        third = transform(image=crop)["image"]
-    except Exception:
-        third = first.clone()
-    return torch.stack((first, second, third), dim=0)
-
-
-def _apply_20_11_morphology_mask(image: np.ndarray, dilation_kernel: int = 25) -> np.ndarray:
-    """Reproduce the training-time CLAHE/Otsu/ellipse mask for the 20_11 model."""
-    image = np.asarray(image, dtype=np.uint8)
-    gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY) if image.ndim == 3 else image
-    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
-    enhanced = clahe.apply(gray)
-    _, binary = cv2.threshold(enhanced, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (dilation_kernel, dilation_kernel))
-    dilated = cv2.dilate(binary, kernel, iterations=1)
-    keep = dilated > 0
-    return image * keep[:, :, None].astype(image.dtype) if image.ndim == 3 else image * keep.astype(image.dtype)
 
 
 def run_evaluation(args: argparse.Namespace) -> int:

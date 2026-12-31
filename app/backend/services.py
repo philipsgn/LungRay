@@ -9,6 +9,7 @@ import logging
 import math
 import os
 import time
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -29,7 +30,8 @@ except ImportError:
     apply_voi_lut = None
     convert_color_space = None
 
-from src.data.transforms import get_val_transforms
+from app.backend.v5_serving import UnifiedServing, V5_ID, V5_NAME
+from src.data.transforms import apply_20_11_morphology_mask, evaluation_three_views, get_val_transforms
 from src.explainability import (
     GradCAMExplainer,
     LungSegmenter,
@@ -92,7 +94,10 @@ class LungRayService:
         self.dense_unet: DenseUNet | None = None
         self._dense_unet_sha256: str | None = None
         self.convnext_gate_preprocessor: FrozenAnatomicalGatePreprocessor | None = None
-        self.models: dict[str, MultiTaskChestXrayNet] = {}
+        self.models: dict[str, torch.nn.Module] = {}
+        self.registry = self._load_registry()
+        self.v5: UnifiedServing | None = None
+        self.standard_transform = get_val_transforms(img_size=256)
         self.model_info: dict[str, dict[str, Any]] = {}
         self._load_hybrid_models()
         self.model = self.models.get("standard") or next(iter(self.models.values()))
@@ -109,7 +114,11 @@ class LungRayService:
             and os.getenv("LUNGRAY_ANATOMICAL_GATE", "0") == "1"
         )
         self.audit_engine = ShortcutAuditEngine(self.segmenter)
-        self.safety_policy = SafetyPolicy()
+        self.policies = {
+            key: SafetyPolicy(ood_policy_profile=self.registry.get(key, {}).get("ood_policy_profile", key))
+            for key in self.registry or self.model_info
+        }
+        self.safety_policy = self.policies["standard"]
         self.report_generator = ClinicalReportGenerator()
         self._initialized = True
 
@@ -353,7 +362,7 @@ class LungRayService:
         model = MultiTaskChestXrayNet(
             backbone_name=backbone_name,
             pretrained=False,
-            img_size=self.img_size,
+            img_size=256 if Path(checkpoint_path).name == "best_model_20_11.pth" else self.img_size,
             num_classes_a=14,
             num_classes_b=1,
             num_classes_c=num_classes_c,
@@ -495,7 +504,6 @@ class LungRayService:
                 else "single_view_raw_sigmoid_T1_no_anatomical_gate"
             ),
             "clinical_use": "not_validated",
-            "ood_policy_status": "shared_thresholds_not_validated_for_convnext",
         }
         if is_gated:
             metrics["anatomical_gate"] = "dense_unet_pixel_space_tensor_v1"
@@ -520,6 +528,45 @@ class LungRayService:
         }
         return True
 
+    @staticmethod
+    def _load_registry() -> dict[str, Any]:
+        try:
+            registry = json.loads(Path("configs/model_registry.json").read_bytes())["models"]
+            required = {"standard", "convnext_tiny", V5_ID, "wsol", "resnet50", "ag_mtcnet", "ensemble"}
+            if set(registry) != required or any(
+                item["model_id"] != key or not item["ood_policy_profile"] for key, item in registry.items()
+            ):
+                raise ValueError("Invalid registry entries")
+            return registry
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            logger.warning("Serving registry unavailable: %s", exc)
+            return {}
+
+    def _load_optional_v5(self) -> bool:
+        """Publish only a fully verified adapter. Invalidate stale state on failed reload."""
+        self.models.pop(V5_ID, None)
+        self.model_info.pop(V5_ID, None)
+        self.v5 = None
+        contract = self.registry.get(V5_ID)
+        if not contract:
+            return False
+        try:
+            adapter = UnifiedServing(contract, self.device)
+        except Exception as exc:
+            logger.warning("Unified FPN-64 unavailable: %s", exc)
+            return False
+        self.v5 = adapter
+        self.models[V5_ID] = adapter.model
+        self.model_info[V5_ID] = {
+            "id": V5_ID, "name": V5_NAME,
+            "role": "Research candidate with native 64?64 lesion localization",
+            "checkpoint": contract["checkpoint_path"],
+            "calibration_version": adapter.version,
+            "operating_thresholds": adapter.thresholds,
+            "metrics": {"clinical_use": "not_validated", "localization_method": "fpn_64x64_native"},
+        }
+        return True
+
     def _load_hybrid_models(self) -> None:
         configured_standard = os.getenv("CHECKPOINT_PATH")
         if configured_standard and os.path.isfile(configured_standard):
@@ -530,6 +577,8 @@ class LungRayService:
             self.standard_path = "checkpoints/best_model.pth"
         self.wsol_path = "checkpoints/best_wsol_finetune.pth"
         self.resnet_path = "checkpoints/best_resnet50.pth"
+
+        self.standard_256 = Path(self.standard_path).name == "best_model_20_11.pth"
 
         # 1. Standard CADx model (SOTA Asymmetric Net)
         self.models["standard"] = self._instantiate_and_load(self.standard_path, backbone_name="densenet121", strict=True)
@@ -553,6 +602,8 @@ class LungRayService:
         self._load_optional_convnext()
         if self.serving_profile == "standard_convnext":
             return
+
+        self._load_optional_v5()
 
         # 2. WSOL Specialist model (Attention-Regularized WSOL Net)
         if os.path.exists(self.wsol_path):
@@ -634,7 +685,7 @@ class LungRayService:
             },
         }
 
-    def check_and_reload_checkpoints(self) -> dict[str, Any]:
+    def check_and_reload_checkpoints(self, *, refresh_v5: bool = False) -> dict[str, Any]:
         """
         Dynamically detects new or updated checkpoints (e.g., best_resnet50.pth)
         and reloads them into the running inference service with zero downtime.
@@ -644,6 +695,8 @@ class LungRayService:
         reloaded = ["convnext_tiny"] if self._load_optional_convnext() else []
         if self.serving_profile == "standard_convnext":
             return {"status": "success", "active_models": list(self.models), "reloaded": reloaded, "triple_consensus_ready": False}
+        if refresh_v5 and self._load_optional_v5():
+            reloaded.append(V5_ID)
         if os.path.exists(self.resnet_path) and "resnet50" not in self.models:
             logger.info("New ResNet-50 checkpoint detected at %s. Hot-reloading...", self.resnet_path)
             self.models["resnet50"] = self._instantiate_and_load(self.resnet_path, backbone_name="resnet50")
@@ -689,7 +742,7 @@ class LungRayService:
             calibrated_logits = logits / temperature
             return 1.0 / (1.0 + math.exp(-calibrated_logits))
 
-    def get_model(self, model_name: str = "standard") -> MultiTaskChestXrayNet:
+    def get_model(self, model_name: str = "standard") -> torch.nn.Module:
         name_lower = model_name.lower()
         if self._is_convnext(model_name):
             if "convnext_tiny" not in self.model_info:
@@ -697,6 +750,8 @@ class LungRayService:
             return self.models["convnext_tiny"]
         if model_name not in self.model_info:
             raise ValueError(f"Model unavailable: {model_name}. Select a model returned by /api/v1/models.")
+        if model_name == V5_ID:
+            return self.models[V5_ID]
         if "ag_mtcnet" in name_lower or "ag-mtcnet" in name_lower:
             return self.models.get("ag_mtcnet", self.models.get("standard", self.model))
         elif "wsol" in name_lower:
@@ -707,11 +762,19 @@ class LungRayService:
             return self.models.get("standard", self.model)
         return self.models.get("standard", self.model)
 
+    def _policy_for(self, key: str) -> SafetyPolicy:
+        if key == "standard":
+            return self.safety_policy
+        return getattr(self, "policies", {}).get(key) or SafetyPolicy(model_id=key)
+
     def list_models(self) -> list[dict[str, Any]]:
         models = []
         for model_info in self.model_info.values():
             public_info = dict(model_info)
             public_info["metrics"] = dict(public_info.get("metrics", {}))
+            policy = self._policy_for(public_info["id"])
+            public_info["ood_policy_profile"] = policy.ood_policy_profile
+            public_info["ood_policy_status"] = policy.ood_policy_status
             models.append(public_info)
         return models
 
@@ -810,6 +873,13 @@ class LungRayService:
                 f"Cannot decode uploaded image as PNG/JPEG (error: {raster_error})."
             ) from raster_error
 
+    def _standard_batch(self, image: np.ndarray, tta: bool = False) -> torch.Tensor:
+        """Match the dated DenseNet evaluator, including native-resolution morphology."""
+        masked = apply_20_11_morphology_mask(image)
+        if tta:
+            return evaluation_three_views(masked, self.standard_transform).to(self.device)
+        return self.standard_transform(image=masked)["image"].unsqueeze(0).to(self.device)
+
     def preprocess(self, image_bytes: bytes, ag_mtcnet: bool = False, bypass_gate: bool = False) -> torch.Tensor:
         """Convert uploaded raster or DICOM bytes to the selected model's input size."""
         image = self._decode_uploaded_image(image_bytes)
@@ -835,7 +905,7 @@ class LungRayService:
         # derived from the already-masked image for geometric consistency.
         image_np = self._anatomical_gate(image_np, force=force_gate)
 
-        # All selected diagnostic checkpoints are served at 512 px.
+        # The dated 256px DenseNet has its own evaluation views.
         transform = self.ag_transform if force_gate else self.transform
 
         # Pass 1: Original
@@ -888,6 +958,10 @@ class LungRayService:
     def _resolve_model_selection(
         self, model_name: str, for_explain: bool = False
     ) -> tuple[str, dict[str, Any], bool, bool]:
+        if model_name == V5_ID:
+            if self.v5 is None or V5_ID not in self.models:
+                raise ValueError(f"Model unavailable: {model_name}")
+            return V5_ID, {}, False, False
         is_ag_mtcnet = self._is_ag_mtcnet(model_name)
         is_convnext = self._is_convnext(model_name)
         if "convnext" in model_name.lower() and not is_convnext:
@@ -934,6 +1008,86 @@ class LungRayService:
         numeric_values = [item for item in value.values() if isinstance(item, (int, float))]
         return {"threshold": float(numeric_values[0])} if len(numeric_values) == 1 else value
 
+    def _v5_metadata(self) -> dict[str, Any]:
+        return {"calibration_version": self.v5.version, "operating_thresholds": self.v5.thresholds}
+
+    def _predict_v5(
+        self, image: np.ndarray, policy: SafetyPolicy, failsafe_enabled: bool, started: float
+    ) -> dict[str, Any]:
+        logits, probs, _, _ = self.v5.forward(image)
+        decision = policy.evaluate(
+            float(compute_sigmoid_energy(logits[:, :14]).item()),
+            float(compute_shannon_entropy(probs[None, :14]).item()),
+            failsafe_enabled=failsafe_enabled,
+        )
+        scores = dict(zip(NIH_14_DISEASES, probs[:14].tolist()))
+        triage = {k: self.v5.thresholds[k]["triage"] for k in scores}
+        # Exclude unsupported labels entirely from the legacy report's default-cutoff logic.
+        supported = {k: v for k, v in triage.items() if v is not None}
+        report = self.report_generator.generate(
+            {k: scores[k] for k in supported}, supported, safety_decision=decision
+        )
+        if not report.is_blocked:
+            report.disclaimer = "Research triage only. Unfitted labels and TB are not assessed. " + report.disclaimer
+            if not report.active_findings:
+                report.findings = ["No fitted triage threshold was exceeded."]
+                report.impression = "Independent review required. Unsupported conditions remain unassessed."
+        return {
+            "active_model": V5_ID, "model_display_name": V5_NAME, **self._v5_metadata(),
+            "head_a_prediction": scores, "head_a_thresholds": triage,
+            "head_a_raw": dict(zip(NIH_14_DISEASES, torch.sigmoid(logits[0, :14]).tolist())),
+            "head_b_tb_screening": {
+                "tb_probability": float(probs[14]), "threshold": None, "is_positive": None,
+                **self.v5.thresholds["Tuberculosis"],
+            },
+            "head_c_covidx": {"available": False, "status": "RETIRED"},
+            "inference_time_ms": round((time.perf_counter() - started) * 1000, 2),
+            "tta_enabled": False, "passes_executed": 1, "calibration_temperature": 1.0,
+            "safety": decision.to_dict(), "report": report.to_dict(),
+        }
+
+    def _explain_v5(self, image: np.ndarray, head: str, index: int, label: str) -> dict[str, Any]:
+        prob, heat, binary = self.v5.localize(image, label)
+        threshold = self.v5.thresholds[label]["triage"]
+        alpha = self.v5.alphas.get(label)
+        ratio = None
+        if self.dense_unet is not None and heat.sum() > 0:
+            try:
+                mask = self.segmenter._dense_predict_masks([image])[0]
+                if mask.shape == heat.shape and 0.01 <= np.mean(mask > 0) <= 0.85:
+                    ratio = float(self.audit_engine.compute_in_lung_ratio(heat, mask))
+            except Exception as exc:
+                logger.warning("Unified lung audit unavailable: %s", exc)
+        warning = "" if ratio is not None else "No valid Dense-UNet mask. Lung-energy audit unavailable."
+        if alpha is None:
+            warning = (warning + " No fitted spatial threshold. Contour withheld.").strip()
+
+        # Keep the native spatial probabilities intact. Segmentation is for audit only.
+        intensity = np.rint(heat * 255).astype(np.uint8)
+        color = cv2.cvtColor(cv2.applyColorMap(intensity, cv2.COLORMAP_JET), cv2.COLOR_BGR2RGB)
+        overlay = image + (color.astype(np.float32) - image) * (0.4 * heat[..., None])
+        contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        outline = np.zeros((*heat.shape, 4), dtype=np.uint8)
+        cv2.drawContours(outline, contours, -1, (255, 215, 0, 255), 2)
+        composite = np.where(outline[:, :, 3:] > 0, outline[:, :, :3], image)
+        return {
+            "active_model": V5_ID, "localization_method": "fpn_64x64_native",
+            "cam_resolution": "64x64 native FPN", "spatial_alpha": alpha,
+            "target_head": head, "target_class": index, "target_disease_name": label,
+            "target_probability": prob, "target_threshold": threshold,
+            "is_target_positive": prob >= threshold if threshold is not None else None,
+            "heatmap_base64": self._image_to_base64(color),
+            "heatmap_rgba_base64": self._image_to_base64(np.dstack((color, intensity))),
+            "heatmap_has_activation": bool(intensity.any()),
+            "overlay_base64": self._image_to_base64(overlay),
+            "contour_base64": self._image_to_base64(composite),
+            "contour_rgba_base64": self._image_to_base64(outline),
+            "lesion_area_ratio": float(binary.mean()),
+            "in_lung_energy_ratio": ratio, "audit_pass": ratio >= 0.80 if ratio is not None else None,
+            "is_grounded": False, "mask_source": "dense_unet" if ratio is not None else "unavailable",
+            "mask_warning": warning,
+        }
+
     def predict(
         self,
         image_bytes: bytes,
@@ -955,17 +1109,22 @@ class LungRayService:
         # Validation Youden thresholds were fitted to single-view raw sigmoid scores.
         # ConvNeXt therefore uses that exact score protocol, including when UI TTA is on.
         tta_enabled = bool(tta_enabled and not is_convnext)
-        temperature = 1.0 if is_convnext else 1.20
+        temperature = 1.0 if is_convnext or selected_key == V5_ID else 1.20
+        policy = self._policy_for(selected_key)
         source_image = np.asarray(self._decode_uploaded_image(image_bytes))
         quality_reasons = self._input_quality_reasons(source_image)
         retired = {"available": False, "status": "RETIRED"}
         if quality_reasons:
             # Input-quality rejects remain active even when the optional OOD
             # bypass is requested; blank/noise images never receive predictions.
-            safety_decision = self.safety_policy.evaluate(0.0, 0.0, failsafe_enabled=True)
+            safety_decision = policy.evaluate(0.0, 0.0, failsafe_enabled=True)
+            safety_decision.is_safe = False
+            safety_decision.decision = "REJECT"
             safety_decision.rejection_reasons.extend(quality_reasons)
             head_a = {disease: 0.0 for disease in NIH_14_DISEASES}
             head_b = {"tb_probability": 0.0, "is_positive": False}
+            if selected_key == V5_ID:
+                head_b = {"tb_probability": 0.0, "is_positive": None, "threshold": None, "fitted": False}
             head_c = {
                 "available": True,
                 "status": "REJECTED_INPUT",
@@ -982,7 +1141,8 @@ class LungRayService:
                 "model_display_name": self.model_info.get(selected_key, {}).get("name", selected_key),
                 "head_a_prediction": head_a,
                 "head_b_tb_screening": head_b,
-                "head_c_covidx": retired if demo else head_c,
+                "head_c_covidx": retired if demo or selected_key == V5_ID else head_c,
+                **(self._v5_metadata() if selected_key == V5_ID else {}),
                 "inference_time_ms": round((time.perf_counter() - request_started_at) * 1000.0, 2),
                 "tta_enabled": False,
                 "passes_executed": 0,
@@ -991,9 +1151,14 @@ class LungRayService:
                 "report": report.to_dict(),
             }
 
+        if selected_key == V5_ID:
+            return self._predict_v5(source_image, policy, failsafe_enabled, request_started_at)
+
         convnext_gate = getattr(self, "convnext_gate_preprocessor", None) if is_convnext else None
         # 3-Pass Medical TTA Tensor Generation (applies anatomical gate automatically if AG-MTCNet or AG-ConvNeXt)
-        if convnext_gate is not None:
+        if selected_key == "standard" and getattr(self, "standard_256", False):
+            batch_tensor = self._standard_batch(source_image, tta_enabled)
+        elif convnext_gate is not None:
             batch_tensor = convnext_gate(self.preprocess(image_bytes, ag_mtcnet=False, bypass_gate=True))
         else:
             batch_tensor = (
@@ -1013,8 +1178,10 @@ class LungRayService:
 
             participating_models = ["DenseNet-121 (Standard)", "DenseNet-121 (WSOL Specialist)"]
             with torch.no_grad():
-                out_dense = dense_model.predict(batch_tensor)
-                logits_dense = dense_model(standard_tensor)["head_a"]
+                dense_batch = (self._standard_batch(source_image, tta_enabled)
+                               if getattr(self, "standard_256", False) else batch_tensor)
+                out_dense = dense_model.predict(dense_batch)
+                logits_dense = dense_model(dense_batch[:1])["head_a"]
                 out_wsol = wsol_model.predict(batch_tensor)
 
                 if resnet_model is not None:
@@ -1093,7 +1260,7 @@ class LungRayService:
 
             energy_val = float(compute_sigmoid_energy(combined_logits_a).item())
             entropy_val = float(compute_shannon_entropy(torch.from_numpy(prob_a).unsqueeze(0).to(self.device)).item())
-            safety_decision = self.safety_policy.evaluate(
+            safety_decision = policy.evaluate(
                 energy_val, entropy_val, failsafe_enabled=failsafe_enabled
             )
 
@@ -1178,7 +1345,7 @@ class LungRayService:
         # 2. Fail-Safe OOD & Uncertainty Evaluation
         energy_val = float(compute_sigmoid_energy(logits_a).item())
         entropy_val = float(compute_shannon_entropy(torch.from_numpy(prob_a).unsqueeze(0).to(self.device)).item())
-        safety_decision = self.safety_policy.evaluate(
+        safety_decision = policy.evaluate(
             energy_val, entropy_val, failsafe_enabled=failsafe_enabled
         )
 
@@ -1309,12 +1476,6 @@ class LungRayService:
             model_name, for_explain=True
         )
         started_at = time.perf_counter()
-        convnext_gate = getattr(self, "convnext_gate_preprocessor", None) if is_convnext else None
-        tensor = self.preprocess(image_bytes, ag_mtcnet=is_ag_mtcnet, bypass_gate=(is_convnext or convnext_gate is not None))
-        if convnext_gate is not None:
-            tensor = convnext_gate(tensor)
-        active_model = self.get_model(active_key)
-
         image = self._decode_uploaded_image(image_bytes)
         image_np = np.array(image)
 
@@ -1326,6 +1487,20 @@ class LungRayService:
         if target_disease_name and target_disease_name != labels[target_class]:
             raise ValueError("Explanation target does not match class")
         target_disease_name = labels[target_class]
+
+        if active_key == V5_ID:
+            if target_head == "head_c":
+                raise ValueError("Head C is retired for this model")
+            return self._explain_v5(image_np, target_head, target_class, target_disease_name)
+
+        convnext_gate = getattr(self, "convnext_gate_preprocessor", None) if is_convnext else None
+        if active_key == "standard" and getattr(self, "standard_256", False):
+            tensor = self._standard_batch(image_np)
+        else:
+            tensor = self.preprocess(image_bytes, ag_mtcnet=is_ag_mtcnet, bypass_gate=(is_convnext or convnext_gate is not None))
+        if convnext_gate is not None:
+            tensor = convnext_gate(tensor)
+        active_model = self.get_model(active_key)
 
         # Compute forward pass probability and threshold for target pathology
         with torch.no_grad():
@@ -1518,6 +1693,8 @@ class LungRayService:
             "cam_resolution": (
                 "32x32 fused (stage3+stage4)"
                 if active_key == "convnext_tiny"
+                else "16x16 fused (denseblock3+denseblock4)"
+                if active_key == "standard" and getattr(self, "standard_256", False)
                 else "32x32 fused (denseblock3+denseblock4)"
             ),
             "target_head": target_head,
@@ -1534,9 +1711,9 @@ class LungRayService:
         }
 
     def audit(self, image_bytes: bytes) -> dict[str, Any]:
-        tensor = self.preprocess(image_bytes)
         image = self._decode_uploaded_image(image_bytes)
         image_np = np.array(image)
+        tensor = self._standard_batch(image_np) if self.standard_256 else self.preprocess(image_bytes)
 
         explainer = GradCAMExplainer(self.model)
         engine = ShortcutAuditEngine(self.segmenter)

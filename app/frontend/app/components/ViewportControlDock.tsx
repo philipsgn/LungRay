@@ -289,7 +289,7 @@ export default function ViewportControlDock({
                     ? "bg-[#0A7A74] text-white shadow-sm"
                     : "text-[var(--muted)] hover:text-[var(--ink)]"
                 } disabled:opacity-40`}
-                title={tr("Xem Grad-CAM toàn ảnh", "Show raw unmasked Grad-CAM")}
+                title={tr("Xem bản đồ toàn ảnh", "Show unmasked heatmap")}
               >
                 <ShieldAlert className="w-3 h-3" />
                 <span>{tr("Toàn ảnh", "Full Frame")}</span>
@@ -393,7 +393,7 @@ export default function ViewportControlDock({
               {tr("Bệnh lý cần giải thích", "Target Pathology")}
             </h3>
             <p className="text-[10px] text-[var(--muted)]">
-              {tr("Chọn để xem định vị Grad-CAM", "Select to inspect Grad-CAM localization")}
+              {tr("Chọn để xem định vị", "Select to inspect localization")}
             </p>
           </div>
           <span className="text-[10px] font-mono text-[var(--accent)]">{tr(`${classCount} nhãn bệnh`, `${classCount} Classes`)}</span>

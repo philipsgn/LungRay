@@ -4,7 +4,7 @@ LungRay Medical Image Transforms & Augmentations
 Defines clinically safe transformations using Albumentations.
 
 Rules & Inviolable Constraints:
-- Mandatory input spatial resolution: 512x512.
+- Default input resolution: 512x512. The 20_11 DenseNet uses 256x256.
 - Interpolation: cv2.INTER_AREA for downsampling.
 - STRICTLY PROHIBITED: Vertical flip (violates thoracic anatomical gravity/structure:
   lung apices always superior, diaphragmatic domes always inferior).
@@ -15,11 +15,13 @@ Rules & Inviolable Constraints:
 """
 import inspect
 import os
-from typing import Optional
+from typing import Any, Optional
 
 os.environ["NO_ALBUMENTATIONS_UPDATE"] = "1"
 import albumentations as A
 import cv2
+import numpy as np
+import torch
 from albumentations.pytorch import ToTensorV2
 
 
@@ -144,3 +146,39 @@ def get_val_transforms(
             ToTensorV2(),
         ]
     )
+
+
+def evaluation_three_views(image: np.ndarray, transform: Any) -> torch.Tensor:
+    """Build the same deterministic three views used by the serving endpoint."""
+    first = transform(image=image)["image"]
+    try:
+        lab = cv2.cvtColor(image, cv2.COLOR_RGB2LAB)
+        clahe = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
+        lab[:, :, 0] = clahe.apply(lab[:, :, 0])
+        contrast = cv2.cvtColor(lab, cv2.COLOR_LAB2RGB)
+        second = transform(image=contrast)["image"]
+    except Exception:
+        second = first.clone()
+    try:
+        h, w = image.shape[:2]
+        scaled_w, scaled_h = int(w * 1.03), int(h * 1.03)
+        scaled = cv2.resize(image, (scaled_w, scaled_h), interpolation=cv2.INTER_LINEAR)
+        x0, y0 = (scaled_w - w) // 2, (scaled_h - h) // 2
+        crop = scaled[y0 : y0 + h, x0 : x0 + w]
+        third = transform(image=crop)["image"]
+    except Exception:
+        third = first.clone()
+    return torch.stack((first, second, third), dim=0)
+
+
+def apply_20_11_morphology_mask(image: np.ndarray, dilation_kernel: int = 25) -> np.ndarray:
+    """Reproduce the training-time CLAHE/Otsu/ellipse mask for the 20_11 model."""
+    image = np.asarray(image, dtype=np.uint8)
+    gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY) if image.ndim == 3 else image
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    enhanced = clahe.apply(gray)
+    _, binary = cv2.threshold(enhanced, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (dilation_kernel, dilation_kernel))
+    dilated = cv2.dilate(binary, kernel, iterations=1)
+    keep = dilated > 0
+    return image * keep[:, :, None].astype(image.dtype) if image.ndim == 3 else image * keep.astype(image.dtype)

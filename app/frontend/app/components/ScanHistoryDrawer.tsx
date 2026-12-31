@@ -55,6 +55,7 @@ export const getHistoryModelLabel = (item: ScanHistoryItem): string => {
   const id = active || stored;
   const labels: Record<string, string> = {
     standard: "Standard CADx",
+    unified_convnext_v5_fpn64: "Unified ConvNeXt-Tiny FPN-64",
     convnext_tiny: "ConvNeXt-Tiny 512",
     ag_convnext_tiny: "AG-ConvNeXt-Tiny 512",
     convnext: "ConvNeXt-Tiny 512",

@@ -39,6 +39,8 @@ from app.backend.schemas import (
     StudyListResponse,
 )
 from app.backend.services import LungRayService
+from app.backend.v5_serving import V5_ID
+from src.safety.reject_policy import safety_bypass_allowed
 from src.safety.rag_knowledge import query_clinical_rag
 
 logging.basicConfig(level=logging.INFO)
@@ -166,9 +168,19 @@ def _require_clinician_write(request: Request) -> tuple[str, str]:
 
 
 @app.get("/health", response_model=HealthResponse)
-async def health() -> HealthResponse:
+def health() -> HealthResponse:
+    try:
+        with engine.connect() as connection:
+            database_ready = connection.exec_driver_sql("SELECT 1").scalar() == 1
+    except Exception:
+        database_ready = False
+    loaded = list(service.models)
     return HealthResponse(
-        status="healthy",
+        status="healthy" if database_ready and "standard" in loaded and service.registry else "degraded",
+        database_ready=database_ready,
+        models_loaded=loaded,
+        registry_loaded=bool(service.registry),
+        v5_available=V5_ID in loaded,
         device=str(service.device),
         version=service.version,
         active_checkpoint=getattr(service, "current_checkpoint", "checkpoints/best_model.pth"),
@@ -187,14 +199,14 @@ async def list_models() -> list[ModelInfo]:
             if calibrated
             else {}
         )
-        enriched.append(ModelInfo(**m, operating_thresholds=m.get("operating_thresholds") or op_map))
+        enriched.append(ModelInfo(**{"operating_thresholds": op_map, **m}))
     return enriched
 
 
 @app.post("/api/v1/models/reload")
 async def reload_models() -> dict[str, Any]:
     try:
-        result = await run_in_threadpool(execute_model, service.check_and_reload_checkpoints)
+        result = await run_in_threadpool(execute_model, service.check_and_reload_checkpoints, refresh_v5=True)
         await run_in_threadpool(
             repository.sync_model_registry,
             service.list_models(),
@@ -219,6 +231,8 @@ async def predict(
     failsafe_enabled: bool = Query(default=True, description="Whether OOD Fail-Safe policy is enforced"),
     tta_enabled: bool = Query(default=True, description="Use three test-time views"),
 ) -> PredictionResponse:
+    if not failsafe_enabled and not safety_bypass_allowed():
+        raise HTTPException(status_code=403, detail="Safety bypass is disabled in production.")
     try:
         image_bytes = await file.read()
         result = await run_in_threadpool(

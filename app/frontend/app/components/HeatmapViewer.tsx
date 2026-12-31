@@ -252,7 +252,7 @@ export default function HeatmapViewer({
               {heatmap && !isRejected && (
                 <Image
                   src={heatmap}
-                  alt={tr("Lớp giải thích Grad-CAM", "Grad-CAM Overlay")}
+                  alt={tr("Lớp giải thích", "Explanation overlay")}
                   fill
                   className="object-contain transition-opacity duration-150"
                   style={{ opacity: alpha / 100, mixBlendMode: heatmapHasAlpha ? "normal" : "screen", transform }}
@@ -270,7 +270,7 @@ export default function HeatmapViewer({
                 />
               )}
               <span className="absolute top-3 right-3 px-2 py-0.5 rounded bg-[#0A7A74]/80 border border-[var(--accent)]/40 text-[10px] font-mono text-white z-20">
-                {heatmap || contour ? "Grad-CAM" : tr("Chưa có định vị", "No overlay")}
+                {heatmap || contour ? tr("Định vị", "Localization") : tr("Chưa có định vị", "No overlay")}
               </span>
             </div>
           </div>
@@ -287,7 +287,7 @@ export default function HeatmapViewer({
             {heatmap && !isRejected && (viewMode === "both" || viewMode === "heatmap") && (
               <Image
                 src={heatmap}
-                alt={tr("Lớp kích hoạt Grad-CAM", "Grad-CAM activation overlay")}
+                alt={tr("Lớp kích hoạt", "Activation overlay")}
                 fill
                 className="object-contain transition-opacity duration-150"
                 style={{ opacity: alpha / 100, mixBlendMode: heatmapHasAlpha ? "normal" : "screen", transform }}

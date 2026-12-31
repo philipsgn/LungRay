@@ -81,9 +81,9 @@ export const NIH_THRESHOLDS: Record<string, number> = {
 export interface ThresholdAwarePrediction {
   active_model?: string;
   head_a_prediction?: Record<string, number>;
-  head_a_thresholds?: Record<string, number>;
+  head_a_thresholds?: Record<string, number | null>;
   operating_thresholds?: Record<string, { triage: number | null; confirm: number | null; provenance?: string }>;
-  head_b_tb_screening?: { is_positive?: boolean };
+  head_b_tb_screening?: { is_positive?: boolean | null };
   head_c_covidx?: { is_positive?: boolean };
   safety?: { decision?: string; is_safe?: boolean };
   inference_source?: string;
@@ -95,6 +95,7 @@ export function resolveDiseaseThreshold(
   fallbackThresholds: Record<string, number>
 ): number {
   // Only legacy records without model identity may use the legacy cutoffs.
+  if (prediction?.head_a_thresholds?.[diseaseId] === null) return Number.NaN;
   const threshold = prediction?.head_a_thresholds?.[diseaseId] ??
     (prediction?.active_model ? Number.NaN : fallbackThresholds[diseaseId] ?? NIH_THRESHOLDS[diseaseId]);
   return Number.isFinite(threshold) && threshold >= 0 && threshold <= 1 ? threshold : Number.NaN;
@@ -110,11 +111,7 @@ export function resolveOperatingThreshold(
   if (pair) {
     const val = mode === "triage" ? pair.triage : pair.confirm;
     if (typeof val === "number" && Number.isFinite(val)) return val;
-    // Never fabricate a heuristic 0.8× cutoff when the requested tier is null;
-    // fall back honestly to the paired confirm/model-native threshold.
-    if (mode === "triage" && typeof pair.confirm === "number" && Number.isFinite(pair.confirm)) {
-      return pair.confirm;
-    }
+    return Number.NaN;
   }
   return resolveDiseaseThreshold(prediction, diseaseId, fallbackThresholds);
 }
@@ -133,7 +130,7 @@ export function classifyOperatingTier(
     const orderedConfirm = triage !== null && confirm !== null ? Math.max(triage, confirm) : confirm;
     if (orderedConfirm !== null && probability >= orderedConfirm) return "CONFIRM";
     if (triage !== null && probability >= triage) return "TRIAGE";
-    if (orderedConfirm !== null || triage !== null) return "NORMAL";
+    return "NORMAL";
   }
   const fallback = resolveDiseaseThreshold(prediction, diseaseId, fallbackThresholds);
   return probability >= fallback ? "CONFIRM" : "NORMAL";

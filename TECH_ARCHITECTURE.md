@@ -657,7 +657,7 @@ Verification on 27 November 2026: 198 automated Python tests succeeded in 376.22
 
 ## Đối chiếu Atlas kiến trúc và nguồn số liệu — 27/11/2026
 
-Atlas kiến trúc đã đối chiếu với forward CPU: DenseNet-121 có 6.970.256 tham số, checkpoint best_model_20_11.pth có 28.462.839 byte (27,14 MiB). Checkpoint được huấn luyện/đánh giá ở 256×256; các shape trên Atlas mô tả phục vụ 512×512, không phải kết quả đánh giá mới. Dense-UNet dùng bridge 512 kênh, decoder 256→128→64→32, upsample 32→16 và projection 16→1; phép kích hoạt sigmoid tách biệt với loss huấn luyện. MaskedMultiTaskLoss mặc định BCE với trọng số 1,0/0,8/0,8; hai lớp ASL có gamma_pos mặc định khác nhau (1 trong losses.py; 0 trong asymmetric_loss.py).
+Atlas kiến trúc đã đối chiếu với forward CPU: DenseNet-121 có 6.970.256 tham số, checkpoint best_model_20_11.pth có 28.462.839 byte (27,14 MiB). Standard dùng 256×256 khi huấn luyện, đánh giá và suy luận. Sơ đồ DenseNet mô tả hai tầng đặc trưng 16×16 và 8×8. Dense-UNet dùng bridge 512 kênh, decoder 256→128→64→32, upsample 32→16 và projection 16→1; phép kích hoạt sigmoid tách biệt với loss huấn luyện. MaskedMultiTaskLoss mặc định BCE với trọng số 1,0/0,8/0,8; hai lớp ASL có gamma_pos mặc định khác nhau (1 trong losses.py; 0 trong asymmetric_loss.py).
 
 
 ## Kiểm toán độc lập phân hệ truy xuất lâm sàng — 28/11/2026
@@ -791,6 +791,6 @@ Nghiệm thu MVP 2D ngày 13-12-2026: Python xác nhận 456 bài qua lượt to
 | NIH-CXR14 test (`21.884` ảnh, 14 lớp) | `0.8276` | `0.1311 → 0.0497` | `0.4395 → 0.2083` | `0.2956 → 0.0921` |
 | CheXpert eval (`20.000` ảnh, 8 lớp U-Ignore) | `0.8610` | `0.1249 → 0.1040` | `0.3974 → 0.3399` | `0.1424 → 0.0793` |
 
-- **Trạng thái triển khai Serving**: `CALIBRATED_V2_MODEL_IDS` hiện giữ rỗng (`Conditional GO`); chỉ bật `unified_convnext_v5_fpn64` sau khi xây dựng adapter suy luận `v5` và hoàn tất kiểm thử parity (checkpoint SHA-256, tiền xử lý, thứ tự lớp, Platt-L2 và ngưỡng `null`).
+- **Hợp đồng suy luận**. Standard mặc định dùng CLAHE, Otsu và giãn mặt nạ elip 25 pixel ở độ phân giải gốc trước khi chuẩn hóa ảnh 256×256. AG-ConvNeXt giữ một ảnh 512×512 với Dense-UNet và T = 1. Trong cấu hình `auto`, bộ nạp đối chiếu SHA-256 của bốn tệp cấu hình và trọng số FPN-64. Ảnh xám được đệm giữa khung 512×512, chuẩn hóa ImageNet và suy luận một lần. Xác suất theo VinDr đa số là sigmoid(a·z + b). Áp dụng ngưỡng không gian trên lưới 64×64 trước khi bỏ phần đệm. Dense-UNet chỉ phục vụ kiểm toán bản đồ này. Ngưỡng OOD dùng chung chưa được xác nhận riêng cho FPN-64.
 - **5 giới hạn khoa học bắt buộc công bố**: (1) `Global`, `Cardiomegaly` và `Pleural Thickening` chạm biên trên `α = 0.90`; (2) `Nodule` không đạt ràng buộc `≤ 10%` hộp rỗng trên validation nên quay về `α = 0.90` (`23.6%` hộp rỗng trên holdout); (3) `Pneumothorax` chỉ có `n = 16` cặp hộp, phục hồi mạnh so với NB17 nhưng vẫn thấp hơn NB16; (4) tập holdout đã được tái kiểm tra sau phân tích lỗi NB17 nên kết quả NB18 mang tính khám phá và cần tập xác nhận độc lập; (5) nhánh định vị FPN-64 áp dụng **semi-supervised box-guided localization** dùng hộp huấn luyện VinDr-CXR, khác với quy ước WSOL thuần từ nhãn mức ảnh ban đầu (Ràng buộc 4) và cần được đối chiếu rõ trong báo cáo.
 - **Minh họa khoa học**: 4 hình chuẩn bài báo 300 DPI được sinh trực tiếp từ JSON thực nghiệm qua `scripts/generate_paper_figures.py` tại `results/paper_figures/`.

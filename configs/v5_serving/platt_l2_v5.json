@@ -1,0 +1,711 @@
+{
+  "model_id": "unified_convnext_v5_fpn64",
+  "calibration_version": "phase_b6_platt_l2_v5",
+  "checkpoint_sha256": "cac6c215431ea66898b3369004b761e681b6471d23352ef5681565e0f7b8ba98",
+  "l2_reg": 0.05,
+  "class_order": [
+    "Atelectasis",
+    "Cardiomegaly",
+    "Effusion",
+    "Infiltration",
+    "Mass",
+    "Nodule",
+    "Pneumonia",
+    "Pneumothorax",
+    "Consolidation",
+    "Edema",
+    "Emphysema",
+    "Fibrosis",
+    "Pleural_Thickening",
+    "Hernia",
+    "Tuberculosis"
+  ],
+  "primary_reference_split": "vindr_val_1500_majority",
+  "primary_platt_params": {
+    "Atelectasis": {
+      "a": 1.509531,
+      "b": -0.502018,
+      "val_n": 1500,
+      "val_positives": 3,
+      "val_nll_before": 0.158859,
+      "val_nll_after": 0.05941,
+      "fitted": true
+    },
+    "Cardiomegaly": {
+      "a": 1.114178,
+      "b": -0.54341,
+      "val_n": 1500,
+      "val_positives": 183,
+      "val_nll_before": 0.179216,
+      "val_nll_after": 0.137398,
+      "fitted": true
+    },
+    "Effusion": {
+      "a": 1.428342,
+      "b": -0.651079,
+      "val_n": 1500,
+      "val_positives": 68,
+      "val_nll_before": 0.211112,
+      "val_nll_after": 0.10216,
+      "fitted": true
+    },
+    "Infiltration": {
+      "a": 1.400392,
+      "b": -0.778963,
+      "val_n": 1500,
+      "val_positives": 21,
+      "val_nll_before": 0.244747,
+      "val_nll_after": 0.110088,
+      "fitted": true
+    },
+    "Mass": {
+      "a": 1.0,
+      "b": 0.0,
+      "val_n": 0,
+      "val_positives": 0,
+      "val_nll_before": null,
+      "val_nll_after": null,
+      "fitted": false
+    },
+    "Nodule": {
+      "a": 1.414736,
+      "b": -0.804341,
+      "val_n": 1500,
+      "val_positives": 41,
+      "val_nll_before": 0.288523,
+      "val_nll_after": 0.140803,
+      "fitted": true
+    },
+    "Pneumonia": {
+      "a": 1.0,
+      "b": 0.0,
+      "val_n": 0,
+      "val_positives": 0,
+      "val_nll_before": null,
+      "val_nll_after": null,
+      "fitted": false
+    },
+    "Pneumothorax": {
+      "a": 1.615805,
+      "b": -0.548769,
+      "val_n": 1500,
+      "val_positives": 6,
+      "val_nll_before": 0.207755,
+      "val_nll_after": 0.06754,
+      "fitted": true
+    },
+    "Consolidation": {
+      "a": 1.53757,
+      "b": -0.627881,
+      "val_n": 1500,
+      "val_positives": 15,
+      "val_nll_before": 0.216582,
+      "val_nll_after": 0.083664,
+      "fitted": true
+    },
+    "Edema": {
+      "a": 1.0,
+      "b": 0.0,
+      "val_n": 0,
+      "val_positives": 0,
+      "val_nll_before": null,
+      "val_nll_after": null,
+      "fitted": false
+    },
+    "Emphysema": {
+      "a": 1.0,
+      "b": 0.0,
+      "val_n": 0,
+      "val_positives": 0,
+      "val_nll_before": null,
+      "val_nll_after": null,
+      "fitted": false
+    },
+    "Fibrosis": {
+      "a": 1.266992,
+      "b": -0.85627,
+      "val_n": 1500,
+      "val_positives": 86,
+      "val_nll_before": 0.298111,
+      "val_nll_after": 0.164774,
+      "fitted": true
+    },
+    "Pleural_Thickening": {
+      "a": 1.18728,
+      "b": -0.908236,
+      "val_n": 1500,
+      "val_positives": 88,
+      "val_nll_before": 0.317867,
+      "val_nll_after": 0.181662,
+      "fitted": true
+    },
+    "Hernia": {
+      "a": 1.0,
+      "b": 0.0,
+      "val_n": 0,
+      "val_positives": 0,
+      "val_nll_before": null,
+      "val_nll_after": null,
+      "fitted": false
+    },
+    "Tuberculosis": {
+      "a": 1.0,
+      "b": 0.0,
+      "val_n": 0,
+      "val_positives": 0,
+      "val_nll_before": null,
+      "val_nll_after": null,
+      "fitted": false
+    }
+  },
+  "source_calibrators": {
+    "vindr_majority": {
+      "Atelectasis": {
+        "a": 1.509531,
+        "b": -0.502018,
+        "val_n": 1500,
+        "val_positives": 3,
+        "val_nll_before": 0.158859,
+        "val_nll_after": 0.05941,
+        "fitted": true
+      },
+      "Cardiomegaly": {
+        "a": 1.114178,
+        "b": -0.54341,
+        "val_n": 1500,
+        "val_positives": 183,
+        "val_nll_before": 0.179216,
+        "val_nll_after": 0.137398,
+        "fitted": true
+      },
+      "Effusion": {
+        "a": 1.428342,
+        "b": -0.651079,
+        "val_n": 1500,
+        "val_positives": 68,
+        "val_nll_before": 0.211112,
+        "val_nll_after": 0.10216,
+        "fitted": true
+      },
+      "Infiltration": {
+        "a": 1.400392,
+        "b": -0.778963,
+        "val_n": 1500,
+        "val_positives": 21,
+        "val_nll_before": 0.244747,
+        "val_nll_after": 0.110088,
+        "fitted": true
+      },
+      "Mass": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      },
+      "Nodule": {
+        "a": 1.414736,
+        "b": -0.804341,
+        "val_n": 1500,
+        "val_positives": 41,
+        "val_nll_before": 0.288523,
+        "val_nll_after": 0.140803,
+        "fitted": true
+      },
+      "Pneumonia": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      },
+      "Pneumothorax": {
+        "a": 1.615805,
+        "b": -0.548769,
+        "val_n": 1500,
+        "val_positives": 6,
+        "val_nll_before": 0.207755,
+        "val_nll_after": 0.06754,
+        "fitted": true
+      },
+      "Consolidation": {
+        "a": 1.53757,
+        "b": -0.627881,
+        "val_n": 1500,
+        "val_positives": 15,
+        "val_nll_before": 0.216582,
+        "val_nll_after": 0.083664,
+        "fitted": true
+      },
+      "Edema": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      },
+      "Emphysema": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      },
+      "Fibrosis": {
+        "a": 1.266992,
+        "b": -0.85627,
+        "val_n": 1500,
+        "val_positives": 86,
+        "val_nll_before": 0.298111,
+        "val_nll_after": 0.164774,
+        "fitted": true
+      },
+      "Pleural_Thickening": {
+        "a": 1.18728,
+        "b": -0.908236,
+        "val_n": 1500,
+        "val_positives": 88,
+        "val_nll_before": 0.317867,
+        "val_nll_after": 0.181662,
+        "fitted": true
+      },
+      "Hernia": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      },
+      "Tuberculosis": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      }
+    },
+    "vindr_union": {
+      "Atelectasis": {
+        "a": 1.523803,
+        "b": -0.445405,
+        "val_n": 1500,
+        "val_positives": 14,
+        "val_nll_before": 0.158959,
+        "val_nll_after": 0.06498,
+        "fitted": true
+      },
+      "Cardiomegaly": {
+        "a": 1.232058,
+        "b": -0.344631,
+        "val_n": 1500,
+        "val_positives": 226,
+        "val_nll_before": 0.154222,
+        "val_nll_after": 0.127657,
+        "fitted": true
+      },
+      "Effusion": {
+        "a": 1.501623,
+        "b": -0.488453,
+        "val_n": 1500,
+        "val_positives": 102,
+        "val_nll_before": 0.203854,
+        "val_nll_after": 0.110303,
+        "fitted": true
+      },
+      "Infiltration": {
+        "a": 1.466164,
+        "b": -0.645862,
+        "val_n": 1500,
+        "val_positives": 50,
+        "val_nll_before": 0.23819,
+        "val_nll_after": 0.121096,
+        "fitted": true
+      },
+      "Mass": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      },
+      "Nodule": {
+        "a": 1.48485,
+        "b": -0.599159,
+        "val_n": 1500,
+        "val_positives": 92,
+        "val_nll_before": 0.284681,
+        "val_nll_after": 0.170325,
+        "fitted": true
+      },
+      "Pneumonia": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      },
+      "Pneumothorax": {
+        "a": 1.624884,
+        "b": -0.51864,
+        "val_n": 1500,
+        "val_positives": 12,
+        "val_nll_before": 0.207826,
+        "val_nll_after": 0.070835,
+        "fitted": true
+      },
+      "Consolidation": {
+        "a": 1.571975,
+        "b": -0.531163,
+        "val_n": 1500,
+        "val_positives": 35,
+        "val_nll_before": 0.215152,
+        "val_nll_after": 0.092864,
+        "fitted": true
+      },
+      "Edema": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      },
+      "Emphysema": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      },
+      "Fibrosis": {
+        "a": 1.40844,
+        "b": -0.662977,
+        "val_n": 1500,
+        "val_positives": 133,
+        "val_nll_before": 0.274388,
+        "val_nll_after": 0.166774,
+        "fitted": true
+      },
+      "Pleural_Thickening": {
+        "a": 1.359293,
+        "b": -0.500965,
+        "val_n": 1500,
+        "val_positives": 201,
+        "val_nll_before": 0.287317,
+        "val_nll_after": 0.219896,
+        "fitted": true
+      },
+      "Hernia": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      },
+      "Tuberculosis": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      }
+    },
+    "nih_val_monitor": {
+      "Atelectasis": {
+        "a": 1.381256,
+        "b": -1.032664,
+        "val_n": 2000,
+        "val_positives": 197,
+        "val_nll_before": 0.553994,
+        "val_nll_after": 0.316351,
+        "fitted": true
+      },
+      "Cardiomegaly": {
+        "a": 1.569212,
+        "b": -0.836457,
+        "val_n": 2000,
+        "val_positives": 49,
+        "val_nll_before": 0.341707,
+        "val_nll_after": 0.141342,
+        "fitted": true
+      },
+      "Effusion": {
+        "a": 1.438656,
+        "b": -0.97444,
+        "val_n": 2000,
+        "val_positives": 218,
+        "val_nll_before": 0.517786,
+        "val_nll_after": 0.298278,
+        "fitted": true
+      },
+      "Infiltration": {
+        "a": 1.133597,
+        "b": -0.992492,
+        "val_n": 2000,
+        "val_positives": 358,
+        "val_nll_before": 0.676717,
+        "val_nll_after": 0.468827,
+        "fitted": true
+      },
+      "Mass": {
+        "a": 1.539182,
+        "b": -0.965524,
+        "val_n": 2000,
+        "val_positives": 117,
+        "val_nll_before": 0.475873,
+        "val_nll_after": 0.233223,
+        "fitted": true
+      },
+      "Nodule": {
+        "a": 1.459278,
+        "b": -1.02886,
+        "val_n": 2000,
+        "val_positives": 124,
+        "val_nll_before": 0.513877,
+        "val_nll_after": 0.261203,
+        "fitted": true
+      },
+      "Pneumonia": {
+        "a": 1.658062,
+        "b": -0.912313,
+        "val_n": 2000,
+        "val_positives": 28,
+        "val_nll_before": 0.391216,
+        "val_nll_after": 0.1366,
+        "fitted": true
+      },
+      "Pneumothorax": {
+        "a": 1.56426,
+        "b": -0.95999,
+        "val_n": 2000,
+        "val_positives": 103,
+        "val_nll_before": 0.455256,
+        "val_nll_after": 0.210725,
+        "fitted": true
+      },
+      "Consolidation": {
+        "a": 1.504655,
+        "b": -1.034246,
+        "val_n": 2000,
+        "val_positives": 85,
+        "val_nll_before": 0.475875,
+        "val_nll_after": 0.21545,
+        "fitted": true
+      },
+      "Edema": {
+        "a": 1.578028,
+        "b": -0.878332,
+        "val_n": 2000,
+        "val_positives": 31,
+        "val_nll_before": 0.345948,
+        "val_nll_after": 0.130585,
+        "fitted": true
+      },
+      "Emphysema": {
+        "a": 1.64848,
+        "b": -0.845884,
+        "val_n": 2000,
+        "val_positives": 38,
+        "val_nll_before": 0.361509,
+        "val_nll_after": 0.133114,
+        "fitted": true
+      },
+      "Fibrosis": {
+        "a": 1.646075,
+        "b": -0.907494,
+        "val_n": 2000,
+        "val_positives": 30,
+        "val_nll_before": 0.38802,
+        "val_nll_after": 0.138694,
+        "fitted": true
+      },
+      "Pleural_Thickening": {
+        "a": 1.570206,
+        "b": -0.966335,
+        "val_n": 2000,
+        "val_positives": 67,
+        "val_nll_before": 0.439868,
+        "val_nll_after": 0.189201,
+        "fitted": true
+      },
+      "Hernia": {
+        "a": 1.721481,
+        "b": -0.605618,
+        "val_n": 2000,
+        "val_positives": 5,
+        "val_nll_before": 0.25909,
+        "val_nll_after": 0.071216,
+        "fitted": true
+      },
+      "Tuberculosis": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      }
+    },
+    "chexpert_dev_monitor": {
+      "Atelectasis": {
+        "a": 1.369634,
+        "b": 0.156173,
+        "val_n": 325,
+        "val_positives": 316,
+        "val_nll_before": 0.157274,
+        "val_nll_after": 0.117612,
+        "fitted": true
+      },
+      "Cardiomegaly": {
+        "a": 1.499115,
+        "b": -0.201595,
+        "val_n": 349,
+        "val_positives": 273,
+        "val_nll_before": 0.317025,
+        "val_nll_after": 0.273375,
+        "fitted": true
+      },
+      "Effusion": {
+        "a": 1.367568,
+        "b": -0.370547,
+        "val_n": 1149,
+        "val_positives": 852,
+        "val_nll_before": 0.319427,
+        "val_nll_after": 0.282476,
+        "fitted": true
+      },
+      "Infiltration": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      },
+      "Mass": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      },
+      "Nodule": {
+        "a": 1.324903,
+        "b": 0.220759,
+        "val_n": 103,
+        "val_positives": 95,
+        "val_nll_before": 0.309009,
+        "val_nll_after": 0.267603,
+        "fitted": true
+      },
+      "Pneumonia": {
+        "a": 1.286257,
+        "b": -0.120677,
+        "val_n": 77,
+        "val_positives": 56,
+        "val_nll_before": 0.512314,
+        "val_nll_after": 0.499587,
+        "fitted": true
+      },
+      "Pneumothorax": {
+        "a": 1.167958,
+        "b": -0.865913,
+        "val_n": 763,
+        "val_positives": 193,
+        "val_nll_before": 0.681406,
+        "val_nll_after": 0.523226,
+        "fitted": true
+      },
+      "Consolidation": {
+        "a": 1.594189,
+        "b": -0.671299,
+        "val_n": 381,
+        "val_positives": 151,
+        "val_nll_before": 0.471778,
+        "val_nll_after": 0.34337,
+        "fitted": true
+      },
+      "Edema": {
+        "a": 1.383575,
+        "b": -0.302332,
+        "val_n": 724,
+        "val_positives": 537,
+        "val_nll_before": 0.404141,
+        "val_nll_after": 0.373361,
+        "fitted": true
+      },
+      "Emphysema": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      },
+      "Fibrosis": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      },
+      "Pleural_Thickening": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      },
+      "Hernia": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      },
+      "Tuberculosis": {
+        "a": 1.0,
+        "b": 0.0,
+        "val_n": 0,
+        "val_positives": 0,
+        "val_nll_before": null,
+        "val_nll_after": null,
+        "fitted": false
+      }
+    }
+  }
+}

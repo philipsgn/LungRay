@@ -1,0 +1,5 @@
+# Preserve byte-exact serving artifacts across Windows and Linux checkouts.
+configs/v5_serving/*.json -text
+configs/optimal_thresholds_20_11.json text eol=crlf
+configs/ag_mtcnet_thresholds.json text eol=crlf
+configs/optimal_thresholds_convnext.json text eol=lf

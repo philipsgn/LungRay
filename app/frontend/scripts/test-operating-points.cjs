@@ -34,7 +34,11 @@ test("resolveOperatingThreshold never fabricates 0.8x cutoffs when triage is nul
     operating_thresholds: { Mass: { triage: null, confirm: 0.40, provenance: "model_native_threshold" } },
   };
   assert.equal(resolveOperatingThreshold("Mass", "confirm", prediction, { Mass: 0.35 }), 0.40);
-  assert.equal(resolveOperatingThreshold("Mass", "triage", prediction, { Mass: 0.35 }), 0.40);
+  assert.ok(Number.isNaN(resolveOperatingThreshold("Mass", "triage", prediction, { Mass: 0.35 })));
+  prediction.operating_thresholds.Mass = { triage: 0.25, confirm: null };
+  assert.ok(Number.isNaN(resolveOperatingThreshold("Mass", "confirm", prediction, {})));
+  prediction.operating_thresholds.Mass = { triage: null, confirm: null };
+  assert.equal(classifyOperatingTier(0.99, "Mass", prediction, {}), "NORMAL");
   assert.equal(resolveOperatingThreshold("Edema", "triage", null, { Edema: 0.46 }), 0.46);
 });
 

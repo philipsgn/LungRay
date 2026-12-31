@@ -19,6 +19,12 @@ DEFAULT_ENERGY_UPPER_THRESHOLD = 24.0
 DEFAULT_ENTROPY_THRESHOLD = 0.6800
 
 
+def safety_bypass_allowed() -> bool:
+    """Production requires an explicit operator opt-in, including direct service calls."""
+    return (os.getenv("LUNGRAY_ENV", "").strip().lower() != "production"
+            or os.getenv("LUNGRAY_ALLOW_SAFETY_BYPASS") == "1")
+
+
 @dataclass
 class SafetyDecision:
     """Dataclass holding safety evaluation result."""
@@ -28,9 +34,14 @@ class SafetyDecision:
     entropy_score: float
     rejection_reasons: List[str] = field(default_factory=list)
 
+    ood_policy_profile: str = "standard"
+    ood_policy_status: str = "uncalibrated_shared_fallback"
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "decision": self.decision,
+            "ood_policy_profile": self.ood_policy_profile,
+            "ood_policy_status": self.ood_policy_status,
             "is_safe": self.is_safe,
             "energy_score": round(float(self.energy_score), 4),
             "entropy_score": round(float(self.entropy_score), 4),
@@ -50,11 +61,16 @@ class SafetyPolicy:
         energy_threshold: Optional[float] = None,
         energy_upper_threshold: Optional[float] = None,
         entropy_threshold: Optional[float] = None,
+        model_id: str = "standard",
+        *,
+        ood_policy_profile: Optional[str] = None,
     ):
         self.config_path = config_path or os.path.join("configs", "ood_thresholds.json")
         self.energy_threshold = DEFAULT_ENERGY_THRESHOLD
         self.energy_upper_threshold = DEFAULT_ENERGY_UPPER_THRESHOLD
         self.entropy_threshold = DEFAULT_ENTROPY_THRESHOLD
+        self.ood_policy_profile = ood_policy_profile or model_id
+        self.ood_policy_status = "uncalibrated_shared_fallback"
         self._load_config()
         if energy_threshold is not None:
             self.energy_threshold = energy_threshold
@@ -69,6 +85,10 @@ class SafetyPolicy:
             try:
                 with open(self.config_path, "r", encoding="utf-8") as fh:
                     cfg = json.load(fh)
+                # Profiles inherit the shared bounds unless independently calibrated.
+                profile = cfg.get("profiles", {}).get(self.ood_policy_profile, {})
+                for key in ("energy_score", "entropy_score"):
+                    cfg[key] = {**cfg.get(key, {}), **profile.get(key, {})}
                 if "energy_score" in cfg:
                     if "threshold" in cfg["energy_score"]:
                         self.energy_threshold = float(cfg["energy_score"]["threshold"])
@@ -76,6 +96,7 @@ class SafetyPolicy:
                         self.energy_upper_threshold = float(cfg["energy_score"]["upper_threshold"])
                 if "entropy_score" in cfg and "threshold" in cfg["entropy_score"]:
                     self.entropy_threshold = float(cfg["entropy_score"]["threshold"])
+                self.ood_policy_status = profile.get("status", self.ood_policy_status)
                 logger.info(
                     "Loaded OOD thresholds from %s (Energy: [%.2f, %.2f], Entropy: %.2f)",
                     self.config_path,
@@ -131,7 +152,7 @@ class SafetyPolicy:
                 "Mean Shannon entropy exceeds the calibrated clinical safety limit."
             )
 
-        if not failsafe_enabled:
+        if not failsafe_enabled and safety_bypass_allowed():
             is_safe = True
             decision = "ACCEPT (Bypassed)"
             if reasons:
@@ -146,4 +167,6 @@ class SafetyPolicy:
             energy_score=float(energy_score),
             entropy_score=float(entropy_score),
             rejection_reasons=reasons,
+            ood_policy_profile=self.ood_policy_profile,
+            ood_policy_status=self.ood_policy_status,
         )

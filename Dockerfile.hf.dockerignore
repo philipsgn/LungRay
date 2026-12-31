@@ -5,7 +5,14 @@
 !app/
 !app/backend/
 !app/backend/**
+!alembic.ini
+!alembic/
+!alembic/**
 !configs/
+!configs/model_registry.json
+!configs/v5_serving/
+!configs/v5_serving/**
+!configs/operating_thresholds_v2.json
 !configs/optimal_thresholds_20_11.json
 !configs/optimal_thresholds_convnext.json
 !configs/optimal_thresholds.json
@@ -16,5 +23,6 @@
 !checkpoints/
 !checkpoints/best_model_20_11.pth
 !checkpoints/best_convnext_tiny.pth
+!checkpoints/best_unified_convnext_v5_fpn64.pth
 **/__pycache__/**
 **/*.pyc

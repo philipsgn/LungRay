@@ -12,6 +12,7 @@ export interface OperatingThresholdPair {
   triage: number | null;
   confirm: number | null;
   provenance?: string;
+  fitted?: boolean;
 }
 
 export interface ModelInfo {
@@ -47,8 +48,9 @@ export interface ClinicalReport {
 
 export interface HeadBScreening {
   tb_probability: number;
-  threshold?: number;
-  is_positive: boolean;
+  threshold?: number | null;
+  fitted?: boolean;
+  is_positive: boolean | null;
 }
 
 export interface HeadCScreening {
@@ -70,7 +72,7 @@ export interface PredictionResponse {
   operating_thresholds?: Record<string, OperatingThresholdPair>;
   inference_source?: "backend" | "unavailable";
   head_a_prediction: Record<string, number>;
-  head_a_thresholds?: Record<string, number>;
+  head_a_thresholds?: Record<string, number | null>;
   head_b_tb_screening: HeadBScreening;
   head_c_covidx: HeadCScreening;
   inference_time_ms: number;
@@ -122,9 +124,11 @@ export interface ExplainResponse {
   target_class: number;
   target_disease_name?: string;
   target_probability?: number;
-  target_threshold?: number;
-  is_target_positive?: boolean;
-  in_lung_energy_ratio?: number;
+  target_threshold?: number | null;
+  is_target_positive?: boolean | null;
+  in_lung_energy_ratio?: number | null;
+  spatial_alpha?: number | null;
+  localization_method?: string;
   audit_pass?: boolean | null;
   is_grounded?: boolean;
 }

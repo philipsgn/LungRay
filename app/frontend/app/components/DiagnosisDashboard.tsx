@@ -59,7 +59,7 @@ function validScore(value: unknown): value is number {
   return typeof value === "number" && value >= 0 && value <= 1;
 }
 
-function ScoreMeter({ score, threshold, label, active = false }: { score: number | null; threshold: number | undefined; label: string; active?: boolean }) {
+function ScoreMeter({ score, threshold, label, active = false }: { score: number | null; threshold: number | null | undefined; label: string; active?: boolean }) {
   const { tr } = useLocale();
   const value = validScore(score) ? score : null;
   const cutoff = validScore(threshold) ? threshold : null;
@@ -85,7 +85,8 @@ export default function DiagnosisDashboard({ prediction, selectedHead, selectedC
   const [expanded, setExpanded] = useState(true);
   const searchQuery = query ?? localQuery;
   const blocked = Boolean(prediction && (prediction.safety?.is_safe !== true || prediction.safety?.decision !== "ACCEPT" || prediction.inference_source === "unavailable"));
-  const calibrated = prediction?.calibration_version === "phase_a_platt_l2_v2";
+  const calibrated = prediction?.calibration_version === "phase_a_platt_l2_v2" ||
+    Object.values(prediction?.operating_thresholds ?? {}).some(pair => pair.fitted === true);
   const positiveCount = blocked ? 0 : countOperatingFindings(prediction, operatingMode, NIH_THRESHOLDS);
   const diseases = useMemo(() => {
     const term = searchQuery.trim().toLowerCase();
@@ -107,16 +108,16 @@ export default function DiagnosisDashboard({ prediction, selectedHead, selectedC
     const data = prediction && !blocked ? prediction : null;
     const score = data?.head_b_tb_screening?.tb_probability;
     const threshold = data?.head_b_tb_screening?.threshold;
-    const hasResult = validScore(score) && typeof data?.head_b_tb_screening?.is_positive === "boolean";
+    const hasResult = validScore(score) && validScore(threshold) && typeof data?.head_b_tb_screening?.is_positive === "boolean";
     const positive = hasResult && data?.head_b_tb_screening?.is_positive === true;
     return (
       <article className="min-w-0 rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-5 sm:p-6" data-testid="tb-screening-card">
         <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
           <div><p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">HEAD B · TB</p><h3 className="text-lg font-semibold text-[var(--ink)]">{tr("Lao phổi", "Tuberculosis")}</h3><p className="mt-1 text-xs text-[var(--muted)]">ICD-10 A15.0 / A16.2</p></div>
-          <span className={`rounded-full border px-3 py-1.5 text-xs font-medium ${blocked ? "border-rose-500/30 bg-rose-500/10 text-rose-300" : positive ? "border-amber-500/30 bg-amber-500/10 text-amber-200" : "border-[var(--line)] text-[var(--muted)]"}`}>{blocked ? tr("Đã khóa", "Blocked") : !hasResult ? tr("Chưa có kết quả", "Pending") : positive ? tr("Vượt ngưỡng", "Above cutoff") : tr("Dưới ngưỡng", "Below cutoff")}</span>
+          <span className={`rounded-full border px-3 py-1.5 text-xs font-medium ${blocked ? "border-rose-500/30 bg-rose-500/10 text-rose-300" : positive ? "border-amber-500/30 bg-amber-500/10 text-amber-200" : "border-[var(--line)] text-[var(--muted)]"}`}>{blocked ? tr("Đã khóa", "Blocked") : data?.head_b_tb_screening?.fitted === false ? tr("Chưa hiệu chuẩn", "Uncalibrated") : !hasResult ? tr("Chưa có kết quả", "Pending") : positive ? tr("Vượt ngưỡng", "Above cutoff") : tr("Dưới ngưỡng", "Below cutoff")}</span>
         </div>
         <ScoreMeter score={typeof score === "number" ? score : null} threshold={threshold} label={tr("Điểm mô hình", "Model score")} active={positive} />
-        <p className="mt-4 text-xs leading-relaxed text-[var(--muted)]">{tr("Huấn luyện từ bộ Tawsifur Rahman TB (đa nguồn Normal/TB; cần kiểm chứng độc lập external holdout).", "Trained on Tawsifur Rahman TB dataset (multi-source normal/TB; external holdout pending).")}</p>
+        <p className="mt-4 text-xs leading-relaxed text-[var(--muted)]">{data?.head_b_tb_screening?.fitted === false ? tr("Điểm nghiên cứu chưa có ngưỡng phân loại lao.", "Research score only. No TB cutoff is available.") : tr("Huấn luyện từ bộ Tawsifur Rahman TB (đa nguồn Normal/TB; cần kiểm chứng độc lập external holdout).", "Trained on Tawsifur Rahman TB dataset (multi-source normal/TB; external holdout pending).")}</p>
         <button type="button" onClick={() => inspect("head_b", 0, "Tuberculosis")} disabled={!hasResult || isExplaining} className="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--panel-card)] px-4 py-2 text-sm font-medium text-[var(--ink)] transition hover:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-40">{tr("Xem bản đồ kích hoạt", "View heatmap")}<ArrowRight aria-hidden="true" className="h-4 w-4" /></button>
       </article>
     );

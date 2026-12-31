@@ -421,7 +421,7 @@ Verification on 27 November 2026: 198 automated Python tests succeeded in 376.22
 
 ## Đối chiếu Atlas kiến trúc và nguồn số liệu — 27/11/2026
 
-Khi trình diễn Atlas, nêu rõ shape DenseNet dùng đầu vào phục vụ 512×512 nhưng AUROC baseline thuộc phiên 256×256. Tab 3 hiển thị 16 ngưỡng Standard từ optimal_thresholds_20_11.json (COVID-19: 0,3644), còn ảnh và IoU là minh họa tổng hợp. TTA backend gồm ảnh gốc, lật ngang và CLAHE LAB (clipLimit 2,5; lưới 8×8); lấy trung bình xác suất rồi temperature scaling T=1,20. Hàng rào báo cáo tự động áp dụng cho dự đoán COVID dương tính của AG-MTCNet; Standard-only dùng mặt nạ hình thái xấp xỉ. Không diễn giải tỷ lệ năng lượng minh họa như kết quả kiểm toán bệnh nhân. Nút Reset khôi phục Stack sáu lớp và góc nghiêng mặc định.
+Khi trình diễn Atlas, phân biệt sơ đồ 512×512 trước đây với Standard hiện dùng đầu vào 256×256 sau CLAHE, Otsu và giãn mặt nạ elip 25 pixel. Tab 3 hiển thị 16 ngưỡng Standard từ optimal_thresholds_20_11.json (COVID-19: 0,3644), còn ảnh và IoU là minh họa tổng hợp. TTA backend gồm ảnh gốc, lật ngang và CLAHE LAB (clipLimit 2,5; lưới 8×8); lấy trung bình xác suất rồi temperature scaling T=1,20. Hàng rào báo cáo tự động áp dụng cho dự đoán COVID dương tính của AG-MTCNet; Standard-only dùng mặt nạ hình thái xấp xỉ. Không diễn giải tỷ lệ năng lượng minh họa như kết quả kiểm toán bệnh nhân. Nút Reset khôi phục Stack sáu lớp và góc nghiêng mặc định.
 
 
 ## Kiểm toán độc lập phân hệ truy xuất lâm sàng — 28/11/2026
@@ -535,6 +535,6 @@ Nghiệm thu MVP 2D ngày 13-12-2026: Python xác nhận 456 bài qua lượt to
 3. **Định vị `0.3945` có còn là WSOL thuần từ nhãn mức ảnh không?**
    - *Trả lời*: Không. Trong khi NB14/NB15 là WSOL thuần (`0.1728 → 0.1960`), nhánh NB16/NB17/NB18 là **semi-supervised box-guided localization** sử dụng hộp huấn luyện của VinDr-CXR. Hai chế độ giám sát được báo cáo tách biệt rõ ràng trong luận văn và biểu đồ `fig4_localization_iou_progression.png`.
 4. **Vì sao chưa bật ngay `unified_convnext_v5_fpn64` làm mặc định trên bản Serving hiện tại?**
-   - *Trả lời*: Kết quả NB18 đạt `6/6` tiêu chí số học và được Codex CLI xếp loại **Conditional GO**. Để đảm bảo an toàn phần mềm, cần hoàn tất adapter suy luận `v5` và kiểm thử parity (SHA-256 checkpoint, tiền xử lý, thứ tự lớp, Platt-L2 và xử lý `null`) trước khi thêm ID vào `CALIBRATED_V2_MODEL_IDS`.
+   - Standard 256×256 vẫn là mặc định để duy trì tương thích. Trong cấu hình `auto`, kiểm tra `v5_available` sau khi khởi động hoặc nạp lại mô hình. Chọn **Unified ConvNeXt-Tiny FPN-64** trong trình đơn và so sánh hai chế độ sàng lọc và xác nhận. Dấu gạch ngang biểu thị thiếu ngưỡng. Điểm lao chưa hiệu chuẩn. Bản đồ định vị sử dụng trực tiếp lưới 64×64. Mô hình chỉ phục vụ nghiên cứu vì ngưỡng OOD riêng và hiệu năng trên tập độc lập vẫn cần được xác nhận.
 5. **Những hạn chế định lượng nào còn tồn tại ở NB18-B?**
    - *Trả lời*: (a) `Global`, `Cardiomegaly` và `Pleural Thickening` chạm biên trên `α = 0.90`; (b) `Nodule` không đạt ràng buộc `≤ 10%` hộp rỗng trên validation nên quay về `α = 0.90` (`23.6%` hộp rỗng trên holdout); (c) cỡ mẫu `Pneumothorax` nhỏ (`n = 16` cặp) nên khoảng tin cậy rộng và vẫn thấp hơn NB16 (`0.3428`); (d) một số điểm vận hành Confirm trên holdout có PPV thấp hơn mục tiêu validation (như `Nodule` majority Confirm) nên cần tiếp tục hiệu chuẩn theo bối cảnh bệnh viện.

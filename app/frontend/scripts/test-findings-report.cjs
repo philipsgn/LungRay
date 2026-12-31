@@ -111,3 +111,14 @@ test("Findings dashboard stratifies 14 NIH labels into 6 core, 3 airspace, 5 res
   assert.match(html, /Airspace \(3\)/);
   assert.match(html, /Research-Only \(5\)/);
 });
+
+
+test("Unfitted TB and missing confirm cutoffs remain undecided", () => {
+  const data = prediction();
+  data.active_model = "unified_convnext_v5_fpn64";
+  data.head_b_tb_screening = { tb_probability: .98, threshold: null, is_positive: null, fitted: false };
+  data.operating_thresholds = { Cardiomegaly: { triage: .37, confirm: null, fitted: true } };
+  const html = render(Dashboard, dashboardProps(data));
+  assert.match(html, /No TB cutoff is available/);
+  assert.doesNotMatch(html, /37\.0%|NaN|Above cutoff|Below cutoff/);
+});

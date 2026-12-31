@@ -2029,9 +2029,9 @@ var ARCHS = {
     badge: "Reference Baseline · 6,970,256 params · 27.14 MiB · 256×256 eval",
     badgeVi: "Mô hình nền đối chiếu · 6.970.256 tham số · 27.14 MiB · đánh giá 256×256",
     meta: [
-      ["Input / Eval", "3 × 512 × 512 (serve) · 256 px (base)"],
+      ["Input / Eval", "3 × 256 × 256"],
       ["Parameters", "6,970,256 params (27.14 MiB)"],
-      ["Grad-CAM++", "32×32 (0.40) + 16×16 (0.60)"],
+      ["Grad-CAM++", "16×16 (0.40) + 8×8 (0.60)"],
       ["NIH-14 Test", "0.7508 Macro AUROC (baseline)"]
     ],
     legend: [
@@ -2044,7 +2044,7 @@ var ARCHS = {
     layers: [
       {
         idx:"01", name:"Stem Block", sub:"conv0 · norm0 · relu0 · pool0",
-        shape:"64 × 128 × 128", act:"BN + ReLU", actClass:"",
+        shape:"64 × 64 × 64", act:"BN + ReLU", actClass:"",
         op:"Conv2d(3→64, k=7, s=2, p=3) → BatchNorm2d → ReLU → MaxPool2d(3, s=2)",
         formula:"y = MaxPool(ReLU(BN(Conv₇ₓ₇(x))))",
         desc:"Classical 7×7 stride-2 stem extracting initial rib, diaphragm, and mediastinal contours.",
@@ -2052,7 +2052,7 @@ var ARCHS = {
       },
       {
         idx:"02", name:"DenseBlock 1 + Transition 1", sub:"6 Dense Layers · Growth Rate k=32",
-        shape:"128 × 64 × 64", act:"BN + ReLU", actClass:"",
+        shape:"128 × 32 × 32", act:"BN + ReLU", actClass:"",
         op:"6× [BN → ReLU → Conv1×1 → BN → ReLU → Conv3×3] → Trans(256→128) → AvgPool2×2",
         formula:"xₗ = Hₗ([x₀, x₁, …, xₗ₋₁])",
         desc:"Dense concatenation preserves fine interstitial textures with compact parameter count.",
@@ -2060,23 +2060,23 @@ var ARCHS = {
       },
       {
         idx:"03", name:"DenseBlock 2 + Transition 2", sub:"12 Dense Layers · Compression 0.5",
-        shape:"256 × 32 × 32", act:"BN + ReLU", actClass:"",
+        shape:"256 × 16 × 16", act:"BN + ReLU", actClass:"",
         op:"12× Bottleneck Dense Layers → Conv1×1(512→256) → AvgPool2×2",
-        formula:"F₂ ∈ ℝ²⁵⁶ˣ³²ˣ³²",
+        formula:"F₂ ∈ ℝ²⁵⁶ˣ¹⁶ˣ¹⁶",
         desc:"Captures mid-level parenchymal opacities and vascular congestion patterns.",
         descVi:"Thu nhận các đám mờ nhu mô trung bình và dấu hiệu ứ huyết mạch máu phổi."
       },
       {
-        idx:"04", name:"DenseBlock 3 · CAM++ Tap 1", sub:"24 Dense Layers · 32×32 Tap (0.40)",
-        shape:"1024 × 32 × 32 → 512 × 16 × 16", act:"BN + ReLU", actClass:"purple",
-        op:"24× Dense Layers (32×32 tap, weight 0.40) → Trans(1024→512) → AvgPool2×2",
-        formula:"CAM_fuse = 0.40·CAM(DB3₃₂ₓ₃₂) + 0.60·CAM(DB4₁₆ₓ₁₆)",
+        idx:"04", name:"DenseBlock 3 · CAM++ Tap 1", sub:"24 Dense Layers · 16×16 Tap (0.40)",
+        shape:"1024 × 16 × 16 → 512 × 8 × 8", act:"BN + ReLU", actClass:"purple",
+        op:"24× Dense Layers (16×16 tap, weight 0.40) → Trans(1024→512) → AvgPool2×2",
+        formula:"CAM_fuse = 0.40·CAM(DB3₁₆ₓ₁₆) + 0.60·CAM(DB4₈ₓ₈)",
         desc:"Provides mid-resolution gradient maps fused with DB4 for multi-scale localization.",
         descVi:"Cung cấp bản đồ gradient độ phân giải trung bình kết hợp cùng DB4 cho định vị đa tỉ lệ."
       },
       {
         idx:"05", name:"DenseBlock 4 · CAM++ Tap 2", sub:"16 Dense Layers · Norm5 (0.60)",
-        shape:"1024 × 16 × 16", act:"BN + ReLU", actClass:"purple",
+        shape:"1024 × 8 × 8", act:"BN + ReLU", actClass:"purple",
         op:"16× Bottleneck Dense Layers → BatchNorm2d(1024) → ReLU",
         formula:"1 spatial cell = 32×32 input pixels",
         desc:"Deepest semantic abstraction encoding global cardiopulmonary findings.",
@@ -2125,7 +2125,7 @@ function isoPath(d,dash,col){
 }
 function renderArchDiagram(archKey, activeIdx){
   var defs='<defs><marker id="iso-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--ink-soft)"/></marker></defs>';
-  var inputSize=archKey==="denseunet"?"256×256 CXR":"512×512 CXR";
+  var inputSize=(archKey==="denseunet" || archKey==="densenet")?"256×256 CXR":"512×512 CXR";
   var cxr='<g><rect x="20" y="138" width="76" height="92" rx="4" fill="#0F172A" stroke="var(--ink-soft)" stroke-width="1.4"/>'+
     '<image href="/demo_samples/02_effusion_cardiomegaly.png" x="24" y="142" width="68" height="68" preserveAspectRatio="xMidYMid slice"/>'+
     '<text x="58" y="223" text-anchor="middle" font-family="var(--mono)" font-size="8.6" font-weight="600" fill="#F8FAFC">'+inputSize+'</text>'+
@@ -2337,7 +2337,7 @@ renderBars($("#bars-denseunet"), DENSEUNET_BARS);
 var SAFETY = [
   {tag:"TIER 1 · OOD & INTEGRITY", warn:true, name:"Helmholtz Free Energy + Scanline Gate", nameVi:"Cổng Năng lượng Tự do Helmholtz & Kiểm tra Nhiễu", code:"S_E ∈ [5.50, 24.00] · H ≤ 0.6800 · Banding Guard", desc:"Configured sigmoid-energy/mean binary-entropy rejection thresholds; not a guarantee of OOD detection. Input-quality checks also reject blank/noisy uploads and directional scanline/banding corruption before inference. OOD bypass may disable score rejection.", descVi:"Ngưỡng từ chối theo năng lượng sigmoid và entropy nhị phân trung bình, kết hợp phát hiện ảnh trắng, nhiễu mạnh hoặc sọc ngang trước khi suy luận. Không đảm bảo phát hiện mọi mẫu ngoài phân phối."},
   {tag:"TIER 2 · ANATOMY", warn:false, name:"Anatomical Grounding", nameVi:"Khóa Giải phẫu Phế trường", code:"6% kernel · 10% residual · hard <5% / soft <18%", desc:"Optional Dense-UNet has coverage/symmetry bypasses; Standard-only serving uses an approximate morphology mask and does not validate the in-lung ratio.", descVi:"Mặt nạ giãn mềm 6% giữ 10% nền ngoài phổi, kèm cơ chế bỏ qua tự động khi độ phủ quá thấp (<5% cứng / <18% mềm) hoặc mất đối xứng."},
-  {tag:"TIER 3 · TTA & CALIBRATION", warn:false, name:"3-Pass Clinical TTA (Standard) · 1-Pass (ConvNeXt)", nameVi:"Suy luận Đa góc nhìn (Standard) · Hiệu chuẩn Platt-L2", code:"Original + HFlip + CLAHE · T = 1.20 (Std) / T = 1.00 (ConvNeXt)", desc:"With TTA enabled: original, horizontal flip, LAB CLAHE (clipLimit=2.5, tileGridSize=8×8). Average probabilities first, then logit temperature scaling T=1.20. TTA disabled uses the original only; failed view preprocessing clones the original. No measured improvement is asserted.", descVi:"Chế độ đa góc nhìn (Standard) lấy trung bình xác suất trên ảnh gốc, lật ngang và tăng tương phản CLAHE trước khi chia nhiệt độ T=1.20. ConvNeXt FPN-64 dùng 1 lượt hiệu chuẩn Platt-L2 (λ=0.05)."},
+  {tag:"TIER 3 · TTA & CALIBRATION", warn:false, name:"3-Pass Clinical TTA (Standard) · 1-Pass (ConvNeXt)", nameVi:"Suy luận Đa góc nhìn (Standard) · Hiệu chuẩn Platt-L2", code:"Standard · Original + CLAHE + Crop · T = 1.20 | WSOL · Original + HFlip + CLAHE", desc:"Standard uses a 25-pixel dilated Otsu mask after CLAHE. Its three views are the masked image, LAB CLAHE (clipLimit=2.5, tileGridSize=8×8) and a center crop after 1.03× resizing. Average probabilities first, then logit temperature scaling T=1.20. AG-ConvNeXt uses one gated view at T=1. FPN-64 uses one view with Platt-L2 calibration.", descVi:"Chế độ đa góc nhìn (Standard) lấy trung bình xác suất trên ảnh đã che theo Otsu, ảnh tăng tương phản CLAHE và ảnh cắt giữa trước khi chia nhiệt độ T=1.20. ConvNeXt FPN-64 dùng 1 lượt hiệu chuẩn Platt-L2 (λ=0.05)."},
   {tag:"TIER 4 · GUARDRAIL", warn:true, name:"COVID Smart Guardrail", nameVi:"Hàng rào Kiểm soát Lối tắt", code:"In-Lung Energy ≥ 80% + Head A Parenchymal Check", desc:"For positive AG-MTCNet COVID predictions: down-flag when the audit is unavailable, in-lung energy <80%, or Infiltration/Consolidation/Pneumonia are all below their thresholds. Probabilities remain visible. Standard does not run this automatic guardrail.", descVi:"Với dự đoán dương tính từ mô hình AG-MTCNet cũ, hệ thống hạ cờ cảnh báo nếu năng lượng trong phổi <80% hoặc cả 3 dấu hiệu nhu mô đều dưới ngưỡng."},
   {tag:"TIER 5 · CRAG", warn:false, name:"Evidence-Grounded Retrieval", nameVi:"Tra cứu Hướng dẫn có Kiểm chứng Bằng chứng", code:"Hybrid BM25 + TF-IDF RRF · BLOCKED_OOD Lockout", desc:"Deterministic reference cards with ICD-10/Fleischner/WHO citations; not validated diagnoses. Returns BLOCKED_OOD with zero retrieval cards whenever is_safe is false; clinician review remains mandatory.", descVi:"Truy xuất thẻ tham chiếu kèm trích dẫn ICD-10/Fleischner/WHO trên 16 hướng dẫn y khoa. Tự động trả BLOCKED_OOD (0 thẻ) khi ảnh không an toàn; bác sĩ luôn giữ quyền quyết định cuối."}
 ];

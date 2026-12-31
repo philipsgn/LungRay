@@ -14,5 +14,28 @@
     "direction": "lower_is_id",
     "description": "Reject if H(x) > 0.6800 (Pure Random Ambiguity)"
   },
-  "policy": "reject_if_energy_out_of_bounds_or_entropy_high"
+  "policy": "reject_if_energy_out_of_bounds_or_entropy_high",
+  "profiles": {
+    "standard": {
+      "status": "calibrated_legacy_densenet"
+    },
+    "convnext_tiny": {
+      "status": "uncalibrated_shared_fallback"
+    },
+    "unified_convnext_v5_fpn64": {
+      "status": "uncalibrated_shared_fallback"
+    },
+    "wsol": {
+      "status": "uncalibrated_shared_fallback"
+    },
+    "resnet50": {
+      "status": "uncalibrated_shared_fallback"
+    },
+    "ag_mtcnet": {
+      "status": "uncalibrated_shared_fallback"
+    },
+    "ensemble": {
+      "status": "uncalibrated_shared_fallback"
+    }
+  }
 }

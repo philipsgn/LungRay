@@ -1,4 +1,5 @@
 """Verify published atlas dimensions against real CPU model forwards."""
+import json
 from pathlib import Path
 
 import torch
@@ -32,17 +33,20 @@ def _forward_shapes(model, modules, size):
 
 def test_atlas_densenet_dimensions_and_exact_checkpoint_size():
     html = ATLAS.read_text(encoding="utf-8")
-    model = MultiTaskChestXrayNet(pretrained=False).eval()
+    registry = json.loads((ROOT / "configs/model_registry.json").read_bytes())
+    size = registry["models"]["standard"]["input_resolution"]
+    assert size == 256 and f"3 × {size} × {size}" in html
+    model = MultiTaskChestXrayNet(pretrained=False, img_size=size).eval()
     checkpoint = ROOT / "checkpoints/best_model_20_11.pth"
     if checkpoint.exists():
         payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
         model.load_state_dict(payload["model_state_dict"], strict=True)
-        assert payload["architecture"]["img_size"] == 256
+        assert payload["architecture"]["img_size"] == size
         assert f"{checkpoint.stat().st_size / 1024**2:.2f} MiB" in html
     assert f"{sum(p.numel() for p in model.parameters()):,} params" in html
     features = model.backbone.features
     names = ("pool0", "transition1", "transition2", "denseblock3", "transition3", "denseblock4")
-    shapes, output = _forward_shapes(model, {n: getattr(features, n) for n in names}, 512)
+    shapes, output = _forward_shapes(model, {n: getattr(features, n) for n in names}, size)
     for shape in shapes.values():
         assert " × ".join(map(str, shape)) in html
     assert [tuple(t.shape) for t in output.values()] == [(1, 14), (1, 1), (1, 1)]

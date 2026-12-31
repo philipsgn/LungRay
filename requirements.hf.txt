@@ -11,3 +11,6 @@ uvicorn>=0.23,<1
 python-multipart>=0.0.18
 pydantic>=2,<3
 huggingface_hub>=0.24,<2
+sqlalchemy>=1.4.0,<3.0.0
+alembic>=1.13.0
+psycopg2-binary>=2.9.0

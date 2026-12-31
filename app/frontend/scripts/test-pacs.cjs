@@ -505,6 +505,19 @@ test("Header exposes only available models and disables model buttons during inf
   }
 });
 
+test("FPN-64 is explicitly selectable only when discovered and stays single-view", () => {
+  const id = "unified_convnext_v5_fpn64";
+  const label = "Unified ConvNeXt-Tiny FPN-64";
+  const selected = [];
+  const buttons = headerButtons(headerWithOpenSettings({ selectedModel: id, availableModels: ["standard", id],
+    ttaEnabled: true, onSelectModel: model => selected.push(model) }));
+  buttons.find(button => button.props.children === label).props.onClick();
+  assert.deepEqual(selected, [id]);
+  assert.ok(buttons.some(button => button.props.role === "switch" && button.props.disabled && !button.props["aria-checked"]));
+  const absent = headerButtons(headerWithOpenSettings({ availableModels: ["standard"] }));
+  assert.ok(!absent.some(button => button.props.children === label));
+});
+
 test("A restored unavailable ConvNeXt study can switch to a Standard-only server model", () => {
   const selected = [];
   const buttons = headerButtons(headerWithOpenSettings({ selectedModel: "convnext_tiny", availableModels: ["standard"],

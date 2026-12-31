@@ -7,6 +7,10 @@ from pydantic import BaseModel, Field
 
 
 class HealthResponse(BaseModel):
+    database_ready: bool = False
+    models_loaded: list[str] = Field(default_factory=list)
+    registry_loaded: bool = False
+    v5_available: bool = False
     status: str = Field(..., description="Service health status")
     device: str = Field(..., description="torch device used for inference")
     version: str = Field(..., description="API version")
@@ -15,6 +19,8 @@ class HealthResponse(BaseModel):
 
 
 class SafetyDecisionSchema(BaseModel):
+    ood_policy_profile: str | None = None
+    ood_policy_status: str | None = None
     decision: str = Field(..., description="ACCEPT or REJECT")
     is_safe: bool = Field(..., description="True if accepted, False if rejected")
     energy_score: float = Field(..., description="Sigmoid energy score")
@@ -35,6 +41,9 @@ class ReportResponse(BaseModel):
 
 
 class ModelInfo(BaseModel):
+    ood_policy_profile: str | None = None
+    ood_policy_status: str | None = None
+    calibration_version: str | None = None
     id: str = Field(..., description="Model identifier ('standard', 'wsol', 'resnet50', 'ensemble', 'ag_mtcnet')")
     name: str = Field(..., description="Human-readable model name")
     role: str = Field(..., description="Clinical specialization and primary domain")
@@ -58,7 +67,7 @@ class PredictionResponse(BaseModel):
     head_a_prediction: dict[str, float] = Field(
         ..., description="Map of 14 NIH pathology names to predicted probabilities"
     )
-    head_a_thresholds: dict[str, float] = Field(
+    head_a_thresholds: dict[str, float | None] = Field(
         default_factory=dict,
         description="Calibrated per-pathology decision thresholds used by the active model",
     )
@@ -87,6 +96,8 @@ class PredictionResponse(BaseModel):
 
 
 class ExplainResponse(BaseModel):
+    localization_method: str | None = None
+    spatial_alpha: float | None = None
     active_model: str = Field(default="standard", description="Model variant used for explanation")
     heatmap_base64: str = Field(..., description="Base64-encoded Grad-CAM heatmap PNG")
     heatmap_rgba_base64: str | None = Field(default=None, description="Grad-CAM PNG with activation-weighted alpha")
@@ -103,9 +114,9 @@ class ExplainResponse(BaseModel):
     target_class: int = Field(..., description="Class index used for explanation")
     target_disease_name: str = Field(default="", description="Name of the pathology explained")
     target_probability: float = Field(default=1.0, ge=0.0, le=1.0, description="Model predicted probability for target")
-    target_threshold: float = Field(default=0.5, ge=0.0, le=1.0, description="Decision threshold for target")
-    is_target_positive: bool = Field(default=True, description="Whether target probability exceeds decision threshold")
-    in_lung_energy_ratio: float = Field(default=1.0, ge=0.0, le=1.0, description="Activation energy inside anatomy ratio [0, 1]")
+    target_threshold: float | None = Field(default=None, ge=0.0, le=1.0, description="Decision threshold for target")
+    is_target_positive: bool | None = Field(default=None, description="Whether target probability exceeds decision threshold")
+    in_lung_energy_ratio: float | None = Field(default=None, ge=0.0, le=1.0, description="Activation energy inside anatomy ratio [0, 1]")
     audit_pass: bool | None = Field(default=None, description="Whether in-lung energy ratio is >= 80%; null for an approximate mask")
     is_grounded: bool = Field(default=True, description="Whether clinical anatomical grounding was applied")
 
