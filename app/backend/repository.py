@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload, sessionmaker
 
@@ -58,6 +58,53 @@ def _percentile(values: list[float], p: float) -> float:
     weight = rank - lo
     interp = ordered[lo] * (1.0 - weight) + ordered[hi] * weight
     return round(float(interp), 2)
+
+
+def _model_metrics(session) -> tuple[dict, list]:
+    """All-time study rates, with latency bounded to the latest 1000 per model."""
+    s, p = StudyRecord, StudyPredictionRecord
+    accepted = and_(s.is_safe.is_(True), s.ood_decision == "ACCEPT")
+    audit_ok = s.in_lung_energy_ratio.between(.80, 1.)
+    counts = select(
+        s.model_id, func.count(), func.sum(case((accepted, 1), else_=0)),
+        func.count(s.in_lung_energy_ratio), func.sum(case((audit_ok, 1), else_=0)),
+    ).group_by(s.model_id).order_by(s.model_id)
+    # Count only available, thresholded TB decisions on unblocked studies.
+    tb = select(
+        s.model_id, func.count(), func.sum(case((p.operating_tier == "CONFIRM", 1), else_=0)),
+    ).join(p, p.study_id == s.id).where(
+        accepted, s.report_is_blocked.is_(False), p.head == "head_b",
+        p.confirm_threshold.isnot(None), p.operating_tier != "UNAVAILABLE",
+    ).group_by(s.model_id)
+    tb_counts = {model: (n, positive) for model, n, positive in session.execute(tb)}
+    ranked = select(s.model_id, s.inference_ms, func.row_number().over(
+        partition_by=s.model_id, order_by=(s.created_at.desc(), s.id.desc())
+    ).label("position")).subquery()
+    times = {}
+    for model, ms in session.execute(select(ranked.c.model_id, ranked.c.inference_ms).where(
+            ranked.c.position <= 1000)):
+        times.setdefault(model, []).append(float(ms))
+
+    by_model, alerts = {}, []
+    for model, count, safe, evaluated, passed in session.execute(counts):
+        latencies = times.get(model, [])
+        p95 = _percentile(latencies, 95)
+        rejected = (count - safe) / count
+        screened, positive = tb_counts.get(model, (0, 0))
+        by_model[model] = {
+            "count": count, "p50_ms": _percentile(latencies, 50), "p95_ms": p95,
+            "ood_reject_rate": rejected, "xai_evaluated_count": evaluated,
+            "xai_audit_pass_rate": passed / evaluated if evaluated else None,
+            "tb_evaluated_count": screened, "tb_positive_rate": positive / screened if screened else None,
+        }
+        for metric, value, threshold, n, minimum in (
+            ("latency_p95_ms", p95, 2000., len(latencies), 1),
+            ("ood_reject_rate", rejected, .02, count, 20),
+            ("xai_failure_rate", (evaluated - passed) / evaluated if evaluated else 0., .05, evaluated, 20),
+        ):
+            if n >= minimum and value > threshold:
+                alerts.append(dict(model_id=model, metric=metric, value=value, threshold=threshold, count=n))
+    return by_model, alerts
 
 
 def is_model_calibrated_v2(model_id: str) -> bool:
@@ -834,7 +881,10 @@ class ClinicalRepository:
                 ).scalar_one()
             )
 
+            by_model, drift_alerts = _model_metrics(session)
             return {
+                "by_model": by_model,
+                "drift_alerts": drift_alerts,
                 "total_studies": total_studies,
                 "safe_studies": safe_studies,
                 "ood_rejected_studies": ood_rejected,

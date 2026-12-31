@@ -61,7 +61,7 @@ class SafetyPolicy:
         energy_threshold: Optional[float] = None,
         energy_upper_threshold: Optional[float] = None,
         entropy_threshold: Optional[float] = None,
-        model_id: str = "standard",
+        model_id: Optional[str] = None,
         *,
         ood_policy_profile: Optional[str] = None,
     ):
@@ -69,7 +69,8 @@ class SafetyPolicy:
         self.energy_threshold = DEFAULT_ENERGY_THRESHOLD
         self.energy_upper_threshold = DEFAULT_ENERGY_UPPER_THRESHOLD
         self.entropy_threshold = DEFAULT_ENTROPY_THRESHOLD
-        self.ood_policy_profile = ood_policy_profile or model_id
+        self._explicit_profile = ood_policy_profile or model_id
+        self.ood_policy_profile = self._explicit_profile or "standard"
         self.ood_policy_status = "uncalibrated_shared_fallback"
         self._load_config()
         if energy_threshold is not None:
@@ -86,7 +87,10 @@ class SafetyPolicy:
                 with open(self.config_path, "r", encoding="utf-8") as fh:
                     cfg = json.load(fh)
                 # Profiles inherit the shared bounds unless independently calibrated.
-                profile = cfg.get("profiles", {}).get(self.ood_policy_profile, {})
+                # No-argument callers retain the original shared policy and its provenance.
+                profile = cfg.get("profiles", {}).get(self._explicit_profile, {})
+                if self._explicit_profile is None:
+                    self.ood_policy_status = cfg.get("legacy_status", self.ood_policy_status)
                 for key in ("energy_score", "entropy_score"):
                     cfg[key] = {**cfg.get(key, {}), **profile.get(key, {})}
                 if "energy_score" in cfg:
@@ -96,7 +100,7 @@ class SafetyPolicy:
                         self.energy_upper_threshold = float(cfg["energy_score"]["upper_threshold"])
                 if "entropy_score" in cfg and "threshold" in cfg["entropy_score"]:
                     self.entropy_threshold = float(cfg["entropy_score"]["threshold"])
-                self.ood_policy_status = profile.get("status", self.ood_policy_status)
+                self.ood_policy_status = profile.get("calibration_status", profile.get("status", self.ood_policy_status))
                 logger.info(
                     "Loaded OOD thresholds from %s (Energy: [%.2f, %.2f], Entropy: %.2f)",
                     self.config_path,

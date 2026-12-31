@@ -3,12 +3,14 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/home/user HF_HOME=/home/u
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --uid 1000 user
 WORKDIR /app
+ENV PYTHONPATH=/app
 COPY requirements.hf.txt ./
 RUN pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu && pip install --no-cache-dir -r requirements.hf.txt
-# Dockerfile.hf.dockerignore allows only serving code/configs and the optional single checkpoint.
+# Include the migration tree and frozen serving contracts through the HF allowlist.
 COPY --chown=user:user . /app
-RUN mkdir -p /app/checkpoints && chown user:user /app/checkpoints
+RUN mkdir -p /app/checkpoints /app/data && chown user:user /app/checkpoints /app/data
 USER user
+RUN test -f alembic.ini && test -d alembic/versions && python -c "from deploy.hf.start import validate_serving_artifacts; validate_serving_artifacts()"
 EXPOSE 7860
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/health')"
 CMD ["python", "deploy/hf/start.py"]

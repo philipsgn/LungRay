@@ -262,14 +262,13 @@ Nhằm giảm thiểu rủi ro **AI Diagnostic Hallucination** trên các ảnh 
 #### 1. Cổng Năng Lượng Tự Do Helmholtz (Free Energy Score $S_E$)
 Đối với mô hình phân loại đa nhãn với hàm kích hoạt Sigmoid độc lập (Head A), điểm số năng lượng tự do Helmholtz từ 14 logits $z_c$ ($c \in \{1, \dots, 14\}$) với tham số nhiệt độ $T=1.0$:
 $$S_E(x) = T \cdot \sum_{c=1}^{14} \log\left(1 + \exp\left(\frac{z_c}{T}\right)\right)$$
-- **Ngưỡng quyết định**: $\tau_E = 9.0421$, được hiệu chuẩn trên tập In-Distribution (NIH validation) để bảo toàn $\ge 95.0\%$ mẫu hợp lệ.
-- **Quy tắc kích hoạt**: Khi $S_E(x) < \tau_E$, ảnh bị định danh là **Far-OOD Anomaly** (AUROC phát hiện nhiễu đạt 1.0000 trên Gaussian noise, Uniform noise, Image Inversion, Bilinear Blur).
+- Hệ thống từ chối khi năng lượng nằm ngoài khoảng riêng của mô hình. Các giới hạn tạm thời lần lượt là [1,17781 đến 23,27211] cho FPN-64, [2,11214 đến 7,96156] cho ConvNeXt-Tiny và [0,88666 đến 14,82551] cho DenseNet-121 ở 256 pixel.
 
 #### 2. Cổng Bất Định Entropy Shannon (Shannon Binary Entropy $H$)
 Đo lường mức độ hỗn loạn chẩn đoán trung bình trên toàn bộ 14 bệnh lý:
-$$H(x) = -\frac{1}{14} \sum_{c=1}^{14} \left[ p_c \log_2(p_c) + (1 - p_c) \log_2(1 - p_c) \right]$$
-- **Ngưỡng quyết định**: $\tau_H = 0.6275$.
-- **Quy tắc kích hoạt**: Khi $H(x) > \tau_H$, hệ thống cảnh báo trạng thái bất định lâm sàng cao (High Clinical Uncertainty), đề xuất chụp lại phim.
+$$H(x) = -\frac{1}{14} \sum_{c=1}^{14} \left[ p_c \ln(p_c) + (1 - p_c) \ln(1 - p_c) \right]$$
+- Ngưỡng entropy tương ứng là 0,636873, 0,651203 và 0,636879 nat. Chính sách mặc định khi không chỉ định mô hình giữ khoảng năng lượng từ 5,5 đến 24,0 và giới hạn entropy 0,68 nat.
+- Từ chối khi entropy vượt ngưỡng. Các giới hạn lấy từ phân vị 0,5% và 99,5% của năng lượng và phân vị 99,5% của entropy trên từng nửa hiệu chuẩn, sau đó lấy khoảng bao ngoài giữa các tập.
 
 #### 3. Cơ Chế Khóa Báo Cáo Sơ Bộ & Bảo Vệ Lâm Sàng (ICD-10 Diagnostic Lockout)
 Khi một trong hai cổng an toàn bị vi phạm:
@@ -791,6 +790,7 @@ Nghiệm thu MVP 2D ngày 13-12-2026: Python xác nhận 456 bài qua lượt to
 | NIH-CXR14 test (`21.884` ảnh, 14 lớp) | `0.8276` | `0.1311 → 0.0497` | `0.4395 → 0.2083` | `0.2956 → 0.0921` |
 | CheXpert eval (`20.000` ảnh, 8 lớp U-Ignore) | `0.8610` | `0.1249 → 0.1040` | `0.3974 → 0.3399` | `0.1424 → 0.0793` |
 
-- **Hợp đồng suy luận**. Standard mặc định dùng CLAHE, Otsu và giãn mặt nạ elip 25 pixel ở độ phân giải gốc trước khi chuẩn hóa ảnh 256×256. AG-ConvNeXt giữ một ảnh 512×512 với Dense-UNet và T = 1. Trong cấu hình `auto`, bộ nạp đối chiếu SHA-256 của bốn tệp cấu hình và trọng số FPN-64. Ảnh xám được đệm giữa khung 512×512, chuẩn hóa ImageNet và suy luận một lần. Xác suất theo VinDr đa số là sigmoid(a·z + b). Áp dụng ngưỡng không gian trên lưới 64×64 trước khi bỏ phần đệm. Dense-UNet chỉ phục vụ kiểm toán bản đồ này. Ngưỡng OOD dùng chung chưa được xác nhận riêng cho FPN-64.
+- **Hợp đồng suy luận**. Standard mặc định dùng CLAHE, Otsu và giãn mặt nạ elip 25 pixel ở độ phân giải gốc trước khi chuẩn hóa ảnh 256×256. AG-ConvNeXt giữ một ảnh 512×512 với Dense-UNet và T = 1. Trong cấu hình `auto`, bộ nạp đối chiếu SHA-256 của bốn tệp cấu hình và trọng số FPN-64. Ảnh xám được đệm giữa khung 512×512, chuẩn hóa ImageNet và suy luận một lần. Xác suất theo VinDr đa số là sigmoid(a·z + b). Áp dụng ngưỡng không gian trên lưới 64×64 trước khi bỏ phần đệm. Dense-UNet chỉ phục vụ kiểm toán bản đồ này. Ngưỡng OOD riêng chỉ có giá trị nghiên cứu.
+- Giám sát theo mô hình dùng tối đa 1.000 ca mới nhất cho độ trễ và toàn bộ lịch sử cho các tỷ lệ. Cảnh báo khi p95 vượt 2.000 ms, tỷ lệ từ chối vượt 2% trên ít nhất 20 ca hoặc tỷ lệ kiểm toán bất đạt vượt 5% trên ít nhất 20 ca có kết quả. Tỷ lệ lao chỉ tính ca được phép báo cáo và có ngưỡng.
 - **5 giới hạn khoa học bắt buộc công bố**: (1) `Global`, `Cardiomegaly` và `Pleural Thickening` chạm biên trên `α = 0.90`; (2) `Nodule` không đạt ràng buộc `≤ 10%` hộp rỗng trên validation nên quay về `α = 0.90` (`23.6%` hộp rỗng trên holdout); (3) `Pneumothorax` chỉ có `n = 16` cặp hộp, phục hồi mạnh so với NB17 nhưng vẫn thấp hơn NB16; (4) tập holdout đã được tái kiểm tra sau phân tích lỗi NB17 nên kết quả NB18 mang tính khám phá và cần tập xác nhận độc lập; (5) nhánh định vị FPN-64 áp dụng **semi-supervised box-guided localization** dùng hộp huấn luyện VinDr-CXR, khác với quy ước WSOL thuần từ nhãn mức ảnh ban đầu (Ràng buộc 4) và cần được đối chiếu rõ trong báo cáo.
 - **Minh họa khoa học**: 4 hình chuẩn bài báo 300 DPI được sinh trực tiếp từ JSON thực nghiệm qua `scripts/generate_paper_figures.py` tại `results/paper_figures/`.

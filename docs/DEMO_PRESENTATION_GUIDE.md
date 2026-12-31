@@ -197,11 +197,10 @@ Khi đứng trước Hội đồng phản biện, hãy mở trình duyệt tại
 
 ### Ca 5: Khóa An Toàn Khi Gặp Ảnh Sai Lệch (Fail-Safe OOD Lockout)
 - **Thao tác Demo**:
-  1. Tải lên một ảnh ngoài phân phối: ảnh chụp X-quang cổ tay (Wrist X-ray) hoặc ảnh ngực chụp nghiêng (Lateral CXR).
-  2. Hệ thống tính toán điểm số Năng lượng tự do: $S_E(x) < \tau_E = 9.0421$.
-  3. Giao diện kích hoạt cơ chế bảo vệ: **"FAIL-SAFE LOCKOUT ACTIVATED - OUT-OF-DISTRIBUTION INPUT"**.
-  4. Hệ thống từ chối trả về nhãn bệnh giả mạo, yêu cầu kỹ thuật viên chụp lại tư thế chuẩn.
-- **Điểm nhấn thuyết trình**: *"LungRay là hệ thống CADx đầu tiên trang bị cơ chế tự bảo vệ lâm sàng, không bao giờ tự tin dự đoán sai trên dữ liệu rác ngoài tầm kiểm soát."*
+  1. Chọn ảnh nhiễu sọc tổng hợp trong bộ minh họa.
+  2. Kiểm tra cảnh báo chất lượng ảnh và trạng thái khóa báo cáo trước khi suy luận.
+  3. Giải thích rằng ngưỡng năng lượng và entropy phụ thuộc mô hình.
+- **Giới hạn cần trình bày**. Mỗi mô hình từ chối 20/25 mẫu khi kết hợp kiểm tra chất lượng. Cả năm ảnh đảo mức xám đều lọt qua. Chưa xác nhận khả năng từ chối phim nghiêng, ảnh trẻ em, CT hay ảnh ngoài miền X-quang ngực.
 
 ---
 

@@ -1,0 +1,354 @@
+{
+  "seed": 42,
+  "calibration_status": "provisional_multi_cohort_calibrated",
+  "split": "50/50 by image count, seeded whole-patient groups for NIH/CheXpert (replayed metadata checked against targets), shared unique image IDs for VinDr",
+  "fit": "Envelope across fit cohorts of E quantiles 0.005 and 0.995 and H quantile 0.995. No evaluation or probe tuning.",
+  "scores": "First 14 columns. E=sum softplus(raw z) or -sum log(1-p). H=mean binary entropy in nats on serving probabilities clipped to [1e-7,1-1e-7]. Raw sigmoid H also summarized.",
+  "bootstrap_replicates": 2000,
+  "ci95": "Percentile cluster bootstrap on evaluation groups, image-weighted, conditional on fixed fit bounds.",
+  "probe_protocol": "CPU single-view serving transforms and weights. Five levels of blank, five each Gaussian (128,45 SD) and uniform uint8 noise, inversion and 252-255 washout on first five sorted TB Normal PNGs. Score-only evaluated even on quality rejects. Combined rejection is the union.",
+  "p2_2_rule": "Trigger dedicated input-eligibility classifier if pooled retention <98%, any cohort <95%, or any score-only probe escapes.",
+  "scientific_limitations": [
+    "Real external-hospital lateral, pediatric, CT and non-CXR cohorts are still required before clinical OOD certification.",
+    "Retrospective reused archives, not a prospective independent test. ID retention excludes the input-quality check. VinDr lacks patient IDs. NIH/CheXpert identities reconstructed from notebook ordering, not embedded in the archive.",
+    "Legacy models have only VinDr data despite the common provisional status. Float32 sigmoid probabilities from autocast can be rounded. Saturated p=1 replaced by 1-1e-7 for energy. Original logits cannot be recovered exactly.",
+    "DenseNet raw 256px archive does not establish parity with serving CLAHE/morphology or multi-view entropy. Revalidate with matched preprocessing and TTA.",
+    "Small correlated synthetic stress set cannot establish clinical sensitivity or specificity. An escaped probe demonstrates a failure at these bounds, not impossibility for every policy."
+  ],
+  "models": {
+    "unified_convnext_v5_fpn64": {
+      "profile": {
+        "status": "provisional_multi_cohort_calibrated",
+        "calibration_status": "provisional_multi_cohort_calibrated",
+        "provenance": {
+          "archive": "eval_results/nb17_v1_30_12/phase_b5_fpn64/phase_b5_cls_preds.npz",
+          "sha256": "dac6d08c3a9a7458af27b446048a9bb3132cccd978908e9b71776fc99bc82193",
+          "checkpoint_sha256": "cac6c215431ea66898b3369004b761e681b6471d23352ef5681565e0f7b8ba98",
+          "cohorts": [
+            "nih",
+            "cxp",
+            "vin"
+          ],
+          "seed": 42,
+          "report": "configs/ood_calibration_report.json"
+        },
+        "energy_score": {
+          "threshold": 1.1778095253520653,
+          "upper_threshold": 23.27210993322468
+        },
+        "entropy_score": {
+          "threshold": 0.6368727090514763
+        }
+      },
+      "cohorts": {
+        "nih": {
+          "dtype": "float32",
+          "shape": [
+            21884,
+            15
+          ],
+          "entropy_transform": "frozen serving Platt-L2 vindr_majority",
+          "key": "z_nih",
+          "fit_n": 10942,
+          "eval_n": 10942,
+          "fit_groups": 3007,
+          "eval_groups": 3155,
+          "group_unit": "patient",
+          "fit_membership_sha256": "82874bc3b813df81f41ad639d24dead099cf2b9479e8d592a826c937cd7a7b08",
+          "fit_retention": 0.9999086090294279,
+          "eval_accepted": 10942,
+          "eval_retention": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "legacy_eval_retention": 0.6595686346188997,
+          "eval_mean_energy_entropy_raw_entropy": [
+            6.154838247670971,
+            0.5202400798935398,
+            0.6183675039307185
+          ]
+        },
+        "cxp": {
+          "dtype": "float32",
+          "shape": [
+            20000,
+            15
+          ],
+          "entropy_transform": "frozen serving Platt-L2 vindr_majority",
+          "key": "z_cxp",
+          "fit_n": 10000,
+          "eval_n": 10000,
+          "fit_groups": 3675,
+          "eval_groups": 3646,
+          "group_unit": "patient",
+          "fit_membership_sha256": "b4f75f27e096c74cef633f475afaa7e53b3953a8c11374f71c670a3edaa4853d",
+          "fit_retention": 0.99,
+          "eval_accepted": 9880,
+          "eval_retention": 0.988,
+          "ci95": [
+            0.9853728298461366,
+            0.990570961365882
+          ],
+          "legacy_eval_retention": 0.9993,
+          "eval_mean_energy_entropy_raw_entropy": [
+            16.577412637685782,
+            0.5661620972212474,
+            0.5847013416510055
+          ]
+        },
+        "vin": {
+          "dtype": "float32",
+          "shape": [
+            3000,
+            15
+          ],
+          "entropy_transform": "frozen serving Platt-L2 vindr_majority",
+          "key": "z_vin",
+          "fit_n": 1500,
+          "eval_n": 1500,
+          "fit_groups": 1500,
+          "eval_groups": 1500,
+          "group_unit": "image_id",
+          "fit_membership_sha256": "8756ed03a0f10ec9fa55f47cd7a4620337605f65097052bec49744969fc65ec4",
+          "fit_retention": 0.9913333333333333,
+          "eval_accepted": 1484,
+          "eval_retention": 0.9893333333333333,
+          "ci95": [
+            0.984,
+            0.994
+          ],
+          "legacy_eval_retention": 0.24333333333333335,
+          "eval_mean_energy_entropy_raw_entropy": [
+            3.8460943556562324,
+            0.30483236215917836,
+            0.41955237004023616
+          ]
+        }
+      },
+      "eval_retention": 0.9939399340522235,
+      "retention_target_met": true,
+      "score_rejected_rate": 0.0,
+      "rejected_rate": 0.8,
+      "probes": {
+        "blank": {
+          "n": 5,
+          "quality_rejected": 5,
+          "score_rejected": 0,
+          "rejected": 5
+        },
+        "gaussian_noise": {
+          "n": 5,
+          "quality_rejected": 5,
+          "score_rejected": 0,
+          "rejected": 5
+        },
+        "uniform_noise": {
+          "n": 5,
+          "quality_rejected": 5,
+          "score_rejected": 0,
+          "rejected": 5
+        },
+        "inverted_grayscale": {
+          "n": 5,
+          "quality_rejected": 0,
+          "score_rejected": 0,
+          "rejected": 0
+        },
+        "extreme_washout": {
+          "n": 5,
+          "quality_rejected": 5,
+          "score_rejected": 0,
+          "rejected": 5
+        }
+      },
+      "p2_2_trigger": true
+    },
+    "convnext_tiny": {
+      "profile": {
+        "status": "provisional_multi_cohort_calibrated",
+        "calibration_status": "provisional_multi_cohort_calibrated",
+        "provenance": {
+          "archive": "eval_results/nb14_v16_26_12/step1_audit/ag_convnext_tiny_vindr_preds.npz",
+          "sha256": "e49edda0ab7f4eb2f7fe31ef3893626f3f1d97b9f14898cf91f25f5d50c96169",
+          "checkpoint_sha256": "593f4c0ca468b17357d52a74621936589262c354bbdb73337ede143f12429a0a",
+          "cohorts": [
+            "vin"
+          ],
+          "seed": 42,
+          "report": "configs/ood_calibration_report.json"
+        },
+        "energy_score": {
+          "threshold": 2.112135840848761,
+          "upper_threshold": 7.961562637202356
+        },
+        "entropy_score": {
+          "threshold": 0.6512025553859963
+        }
+      },
+      "cohorts": {
+        "vin": {
+          "dtype": "float32",
+          "shape": [
+            3000,
+            15
+          ],
+          "zeros": 0,
+          "ones": 0,
+          "fp16_roundtrip_exact": true,
+          "entropy_transform": "raw sigmoid",
+          "key": "probs",
+          "fit_n": 1500,
+          "eval_n": 1500,
+          "fit_groups": 1500,
+          "eval_groups": 1500,
+          "group_unit": "image_id",
+          "fit_membership_sha256": "8756ed03a0f10ec9fa55f47cd7a4620337605f65097052bec49744969fc65ec4",
+          "fit_retention": 0.9846666666666667,
+          "eval_accepted": 1477,
+          "eval_retention": 0.9846666666666667,
+          "ci95": [
+            0.978,
+            0.9906666666666667
+          ],
+          "legacy_eval_retention": 0.17466666666666666,
+          "eval_mean_energy_entropy_raw_entropy": [
+            4.3542490710331245,
+            0.535645769505817,
+            0.535645769505817
+          ]
+        }
+      },
+      "eval_retention": 0.9846666666666667,
+      "retention_target_met": true,
+      "score_rejected_rate": 0.0,
+      "rejected_rate": 0.8,
+      "probes": {
+        "blank": {
+          "n": 5,
+          "quality_rejected": 5,
+          "score_rejected": 0,
+          "rejected": 5
+        },
+        "gaussian_noise": {
+          "n": 5,
+          "quality_rejected": 5,
+          "score_rejected": 0,
+          "rejected": 5
+        },
+        "uniform_noise": {
+          "n": 5,
+          "quality_rejected": 5,
+          "score_rejected": 0,
+          "rejected": 5
+        },
+        "inverted_grayscale": {
+          "n": 5,
+          "quality_rejected": 0,
+          "score_rejected": 0,
+          "rejected": 0
+        },
+        "extreme_washout": {
+          "n": 5,
+          "quality_rejected": 5,
+          "score_rejected": 0,
+          "rejected": 5
+        }
+      },
+      "p2_2_trigger": true
+    },
+    "standard": {
+      "profile": {
+        "status": "provisional_multi_cohort_calibrated",
+        "calibration_status": "provisional_multi_cohort_calibrated",
+        "provenance": {
+          "archive": "eval_results/nb14_v16_26_12/step1_audit/densenet121_raw_256_vindr_preds.npz",
+          "sha256": "8ac8efdaeb823bc400676f4dc77e7b038ae6fcee705fbca21d82ac4e89b6cf8d",
+          "checkpoint_sha256": "15cb9b1db56f57048fae489caf8648aed09c4568bbbef5789ad2ca981e3ddf4c",
+          "cohorts": [
+            "vin"
+          ],
+          "seed": 42,
+          "report": "configs/ood_calibration_report.json"
+        },
+        "energy_score": {
+          "threshold": 0.886656720132857,
+          "upper_threshold": 14.825506702252511
+        },
+        "entropy_score": {
+          "threshold": 0.6368788411594226
+        }
+      },
+      "cohorts": {
+        "vin": {
+          "dtype": "float32",
+          "shape": [
+            3000,
+            15
+          ],
+          "zeros": 0,
+          "ones": 0,
+          "fp16_roundtrip_exact": true,
+          "entropy_transform": "single-view temperature 1.20",
+          "key": "probs",
+          "fit_n": 1500,
+          "eval_n": 1500,
+          "fit_groups": 1500,
+          "eval_groups": 1500,
+          "group_unit": "image_id",
+          "fit_membership_sha256": "8756ed03a0f10ec9fa55f47cd7a4620337605f65097052bec49744969fc65ec4",
+          "fit_retention": 0.984,
+          "eval_accepted": 1479,
+          "eval_retention": 0.986,
+          "ci95": [
+            0.98,
+            0.992
+          ],
+          "legacy_eval_retention": 0.5353333333333333,
+          "eval_mean_energy_entropy_raw_entropy": [
+            6.225044876427835,
+            0.48877260492839053,
+            0.4521679005779322
+          ]
+        }
+      },
+      "eval_retention": 0.986,
+      "retention_target_met": true,
+      "score_rejected_rate": 0.56,
+      "rejected_rate": 0.8,
+      "probes": {
+        "blank": {
+          "n": 5,
+          "quality_rejected": 5,
+          "score_rejected": 4,
+          "rejected": 5
+        },
+        "gaussian_noise": {
+          "n": 5,
+          "quality_rejected": 5,
+          "score_rejected": 5,
+          "rejected": 5
+        },
+        "uniform_noise": {
+          "n": 5,
+          "quality_rejected": 5,
+          "score_rejected": 5,
+          "rejected": 5
+        },
+        "inverted_grayscale": {
+          "n": 5,
+          "quality_rejected": 0,
+          "score_rejected": 0,
+          "rejected": 0
+        },
+        "extreme_washout": {
+          "n": 5,
+          "quality_rejected": 5,
+          "score_rejected": 0,
+          "rejected": 5
+        }
+      },
+      "p2_2_trigger": true
+    }
+  }
+}

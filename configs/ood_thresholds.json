@@ -1,7 +1,6 @@
 {
-  "version": "1.2.0-calibrated",
+  "version": "2.0.0-provisional",
   "method": "sigmoid_energy_entropy_hybrid",
-  "updated_at": "2026-11-10T08:00:00Z",
   "calibration_target": "Clinical adult frontal CXR acceptance (ID retention >= 98%) with fail-safe protection against non-CXR/extreme artifacts",
   "energy_score": {
     "threshold": 5.5,
@@ -17,13 +16,69 @@
   "policy": "reject_if_energy_out_of_bounds_or_entropy_high",
   "profiles": {
     "standard": {
-      "status": "calibrated_legacy_densenet"
+      "status": "provisional_multi_cohort_calibrated",
+      "calibration_status": "provisional_multi_cohort_calibrated",
+      "provenance": {
+        "archive": "eval_results/nb14_v16_26_12/step1_audit/densenet121_raw_256_vindr_preds.npz",
+        "sha256": "8ac8efdaeb823bc400676f4dc77e7b038ae6fcee705fbca21d82ac4e89b6cf8d",
+        "checkpoint_sha256": "15cb9b1db56f57048fae489caf8648aed09c4568bbbef5789ad2ca981e3ddf4c",
+        "cohorts": [
+          "vin"
+        ],
+        "seed": 42,
+        "report": "configs/ood_calibration_report.json"
+      },
+      "energy_score": {
+        "threshold": 0.886656720132857,
+        "upper_threshold": 14.825506702252511
+      },
+      "entropy_score": {
+        "threshold": 0.6368788411594226
+      }
     },
     "convnext_tiny": {
-      "status": "uncalibrated_shared_fallback"
+      "status": "provisional_multi_cohort_calibrated",
+      "calibration_status": "provisional_multi_cohort_calibrated",
+      "provenance": {
+        "archive": "eval_results/nb14_v16_26_12/step1_audit/ag_convnext_tiny_vindr_preds.npz",
+        "sha256": "e49edda0ab7f4eb2f7fe31ef3893626f3f1d97b9f14898cf91f25f5d50c96169",
+        "checkpoint_sha256": "593f4c0ca468b17357d52a74621936589262c354bbdb73337ede143f12429a0a",
+        "cohorts": [
+          "vin"
+        ],
+        "seed": 42,
+        "report": "configs/ood_calibration_report.json"
+      },
+      "energy_score": {
+        "threshold": 2.112135840848761,
+        "upper_threshold": 7.961562637202356
+      },
+      "entropy_score": {
+        "threshold": 0.6512025553859963
+      }
     },
     "unified_convnext_v5_fpn64": {
-      "status": "uncalibrated_shared_fallback"
+      "status": "provisional_multi_cohort_calibrated",
+      "calibration_status": "provisional_multi_cohort_calibrated",
+      "provenance": {
+        "archive": "eval_results/nb17_v1_30_12/phase_b5_fpn64/phase_b5_cls_preds.npz",
+        "sha256": "dac6d08c3a9a7458af27b446048a9bb3132cccd978908e9b71776fc99bc82193",
+        "checkpoint_sha256": "cac6c215431ea66898b3369004b761e681b6471d23352ef5681565e0f7b8ba98",
+        "cohorts": [
+          "nih",
+          "cxp",
+          "vin"
+        ],
+        "seed": 42,
+        "report": "configs/ood_calibration_report.json"
+      },
+      "energy_score": {
+        "threshold": 1.1778095253520653,
+        "upper_threshold": 23.27210993322468
+      },
+      "entropy_score": {
+        "threshold": 0.6368727090514763
+      }
     },
     "wsol": {
       "status": "uncalibrated_shared_fallback"
@@ -37,5 +92,6 @@
     "ensemble": {
       "status": "uncalibrated_shared_fallback"
     }
-  }
+  },
+  "legacy_status": "calibrated_legacy_densenet"
 }

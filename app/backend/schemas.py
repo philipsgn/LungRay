@@ -266,7 +266,28 @@ class StudyDetailResponse(BaseModel):
     rag_audit_count: int = 0
 
 
+class ModelMetrics(BaseModel):
+    count: int
+    p50_ms: float
+    p95_ms: float
+    ood_reject_rate: float
+    xai_evaluated_count: int
+    xai_audit_pass_rate: Optional[float] = None
+    tb_evaluated_count: int
+    tb_positive_rate: Optional[float] = None
+
+
+class DriftAlert(BaseModel):
+    model_id: str
+    metric: str
+    value: float
+    threshold: float
+    count: int
+
+
 class MetricsSummaryResponse(BaseModel):
+    by_model: dict[str, ModelMetrics] = Field(default_factory=dict)
+    drift_alerts: list[DriftAlert] = Field(default_factory=list)
     total_studies: int
     safe_studies: int
     ood_rejected_studies: int

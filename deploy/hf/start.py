@@ -13,6 +13,7 @@ from typing import Optional
 FILENAME = "best_model_20_11.pth"
 CONVNEXT_FILENAME = "best_convnext_tiny.pth"
 DENSE_UNET_FILENAME = "dense_unet_best.pth"
+V5_ID = "unified_convnext_v5_fpn64"
 
 
 def _sha256_file(path: Path) -> str:
@@ -21,6 +22,92 @@ def _sha256_file(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _read_config(path: Path, expected: str | None = None) -> dict:
+    try:
+        data = path.read_bytes()
+        if expected is not None and hashlib.sha256(data).hexdigest() != expected:
+            raise ValueError("SHA-256 mismatch")
+        value = json.loads(data)
+        if not isinstance(value, dict):
+            raise ValueError("expected a JSON object")
+        return value
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"Restore the verified serving artifact {path}: {exc}") from exc
+
+
+def validate_serving_artifacts(root: Path = Path("/app")) -> None:
+    """Validate bundled contracts before any network calls, migrations or API startup."""
+    configs = root / "configs"
+    registry = _read_config(configs / "model_registry.json")
+    models = registry.get("models")
+    required = {"standard", "convnext_tiny", V5_ID, "wsol", "resnet50", "ag_mtcnet", "ensemble"}
+    if registry.get("schema_version") != 1 or not isinstance(models, dict) or set(models) != required:
+        raise RuntimeError("Invalid model_registry.json schema or missing model entries")
+    for key, item in models.items():
+        if (not isinstance(item, dict) or item.get("model_id") != key
+                or item.get("ood_policy_profile") != key
+                or (key != "ensemble" and not re.fullmatch("[a-f0-9]{64}", str(item.get("checkpoint_sha256"))))):
+            raise RuntimeError(f"Invalid model_registry.json entry for {key}")
+    for key, name in (("standard", "optimal_thresholds_20_11.json"),
+                      ("convnext_tiny", "optimal_thresholds_convnext.json")):
+        entry = models[key]
+        config = _read_config(configs / name, entry.get("operating_thresholds_sha256") or "")
+        if config.get("checkpoint_sha256") != entry["checkpoint_sha256"]:
+            raise RuntimeError(f"Checkpoint identity mismatch in {name}")
+    entry = models[V5_ID]
+    if (entry.get("input_resolution") != 512 or not entry.get("calibration_version")
+            or entry.get("checkpoint_path") != "checkpoints/best_unified_convnext_v5_fpn64.pth"
+            or entry.get("operating_thresholds_path") != "configs/v5_serving/operating_thresholds_v5.json"):
+        raise RuntimeError("Invalid V5 contract in model_registry.json")
+    for name, field in (("manifest.json", "manifest_sha256"), ("platt_l2_v5.json", "calibration_sha256"),
+                        ("operating_thresholds_v5.json", "operating_thresholds_sha256"),
+                        ("spatial_thresholds_v5.json", "spatial_thresholds_sha256")):
+        artifact = _read_config(configs / "v5_serving" / name, entry.get(field) or "")
+        if (artifact.get("model_id") != V5_ID or artifact.get("checkpoint_sha256") != entry["checkpoint_sha256"]
+                or (name != "spatial_thresholds_v5.json" and artifact.get("class_order") != entry.get("class_order"))
+                or (name == "manifest.json" and (artifact.get("checkpoint_name") != Path(entry["checkpoint_path"]).name
+                    or artifact.get("img_size") != 512 or artifact.get("grid_size") != 64))
+                or (name in {"platt_l2_v5.json", "operating_thresholds_v5.json"}
+                    and artifact.get("calibration_version") != entry["calibration_version"])):
+            raise RuntimeError(f"V5 registry identity mismatch in {name}")
+    weights = root / entry["checkpoint_path"]
+    if weights.exists() and _sha256_file(weights) != entry["checkpoint_sha256"]:
+        raise RuntimeError(f"Bundled V5 checkpoint SHA-256 mismatch at {weights}")
+
+
+def ensure_database_ready(root: Path = Path("/app")) -> None:
+    """Migrate the configured persistent database and verify the actual serving schema."""
+    from alembic import command
+    from alembic.config import Config
+    from alembic.runtime.migration import MigrationContext
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import select
+    from app.backend.database import Base, create_db_engine
+
+    ini = root / "alembic.ini"
+    if not ini.is_file() or not (root / "alembic/versions").is_dir():
+        raise RuntimeError("Bundle alembic.ini and alembic/versions before starting the API")
+    engine = None
+    try:
+        engine = create_db_engine()
+        cfg = Config(str(ini))
+        cfg.set_main_option("script_location", str(root / "alembic"))
+        heads = ScriptDirectory.from_config(cfg).get_heads()
+        if not heads:
+            raise RuntimeError("No bundled migration revisions")
+        command.upgrade(cfg, "head")
+        with engine.connect() as connection:
+            if set(MigrationContext.configure(connection).get_current_heads()) != set(heads):
+                raise RuntimeError("Database revision does not match the bundled migrations")
+            for table in Base.metadata.sorted_tables:
+                connection.execute(select(table).limit(0)).close()
+    except Exception as exc:
+        raise RuntimeError("HF database readiness failed. Check LUNGRAY_DATABASE_URL, write access and Alembic migrations.") from exc
+    finally:
+        if engine is not None:
+            engine.dispose()
 
 
 def ensure_checkpoint(root: Path = Path("/app")) -> Path:
@@ -171,5 +258,7 @@ def configure_verified_serving(root: Path = Path("/app")) -> tuple[Path, Optiona
 
 if __name__ == "__main__":
     os.chdir("/app")
+    validate_serving_artifacts()
     configure_verified_serving()
+    ensure_database_ready()
     os.execvp("uvicorn", ["uvicorn", "app.backend.main:app", "--host", "0.0.0.0", "--port", "7860", "--workers", "1"])

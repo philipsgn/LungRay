@@ -178,7 +178,9 @@ def test_production_bypass(sample, monkeypatch):
 
 def test_policy_profiles_and_readiness(tmp_path):
     standard = SafetyPolicy()
-    fallback = SafetyPolicy(model_id=V5_ID)
+    fallback = SafetyPolicy(model_id="wsol")
+    unified = SafetyPolicy(model_id=V5_ID)
+    assert unified.ood_policy_status == "provisional_multi_cohort_calibrated"
     assert standard.ood_policy_status == "calibrated_legacy_densenet"
     assert fallback.ood_policy_status == "uncalibrated_shared_fallback"
     assert fallback.energy_threshold == standard.energy_threshold
@@ -191,5 +193,6 @@ def test_policy_profiles_and_readiness(tmp_path):
     assert V5_ID in health["models_loaded"]
     models = {m["id"]: m for m in request("GET", "/api/v1/models").json()}
     assert models[V5_ID]["name"] == V5_NAME
-    assert models[V5_ID]["ood_policy_profile"] == fallback.ood_policy_profile
+    assert models[V5_ID]["ood_policy_profile"] == unified.ood_policy_profile
+    assert models[V5_ID]["ood_policy_status"] == unified.ood_policy_status
     assert models[V5_ID]["operating_thresholds"]["Tuberculosis"]["confirm"] is None

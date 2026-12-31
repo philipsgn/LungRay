@@ -112,10 +112,10 @@ Xây dựng **LungRay** — hệ sinh thái phần mềm **Hỗ trợ Ra Quyết
 ### FR1.5 — Phase 8: Clinical Fail-Safe Layer & OOD Anomaly Lockout
 - **FR1.5.1 — Helmholtz Free Energy Safety Filter ($S_E$)**:
   - Tính năng lượng tự do từ 14 logits của Head A: $S_E(x) = T \cdot \sum_{c=1}^{14} \log(1 + \exp(z_c / T))$ với $T = 1.0$.
-  - Ngưỡng từ chối tối ưu: $\tau_E = 9.0421$ bảo toàn $\ge 95.0\%$ mẫu hợp lệ trong miền (In-Distribution Retention). Mọi ảnh có $S_E(x) < 9.0421$ đều bị khóa chẩn đoán ngay lập tức với AUROC phát hiện Far-OOD đạt 1.0000.
+  - Hiệu chuẩn tạm thời theo mô hình với mục tiêu giữ lại ít nhất 98% ảnh chung và 95% trên từng tập đánh giá. Từ chối khi năng lượng nằm ngoài khoảng đã xác định.
 - **FR1.5.2 — Shannon Binary Entropy Uncertainty Filter ($H$)**:
-  - Đo lường mức độ bất định chẩn đoán trung bình trên 14 xác suất: $H(x) = -\frac{1}{14}\sum_{c=1}^{14} [p_c \log_2 p_c + (1-p_c)\log_2(1-p_c)]$.
-  - Ngưỡng bất định: $\tau_H = 0.6275$. Khi $H(x) > \tau_H$, hệ thống cảnh báo "High Clinical Uncertainty" để ngăn ngừa các phán đoán thiếu căn cứ.
+  - Đo lường mức độ bất định chẩn đoán trung bình trên 14 xác suất: $H(x) = -\frac{1}{14}\sum_{c=1}^{14} [p_c \ln p_c + (1-p_c)\ln(1-p_c)]$.
+  - Từ chối khi entropy vượt giới hạn riêng của mô hình. Cả ba mô hình đều bỏ sót năm ảnh đảo mức xám trong thử nghiệm ngày 31-12-2026. Cần bổ sung bộ phân loại tính phù hợp của đầu vào trước khi xem xét sử dụng lâm sàng.
 - **FR1.5.3 — Khóa Tự Động Báo Cáo Sơ Bộ (ICD-10 Diagnostic Lockout)**:
   - Khi phát hiện OOD hoặc mẫu bất định cao: Trạng thái hệ thống chuyển sang `REJECTED_OOD`, kích hoạt viền cảnh báo đỏ phẫu thuật, đóng dấu watermark `INVALID - OOD ANOMALY DETECTED` lên bản đồ nhiệt và khóa hoàn toàn bảng kết luận ICD-10 nhằm giảm thiểu rủi ro ảo tưởng chẩn đoán (AI Diagnostic Hallucination) trong phạm vi các ngưỡng đã cấu hình.
 

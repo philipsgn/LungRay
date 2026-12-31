@@ -450,9 +450,9 @@ sequenceDiagram
 ```
 
 ## 2. Out-of-Distribution (OOD) Clinical Safety Lockout
-To prevent the model from hallucinating diagnoses on corrupt files, abdominal scans, or inverted noise, LungRay implements a Free Energy scoring function computed over the pooled feature representations:
-<div class="equation-block"><span class="equation-text"><i>E</i>(<i>x</i>; <i>T</i>) = &minus;<i>T</i> &middot; log &sum;<sub><i>c</i></sub> exp( <sup><i>f</i><sub><i>c</i></sub>(<i>x</i>)</sup>&frasl;<sub><i>T</i></sub> )</span><span class="equation-num">(5)</span></div>
-If the calculated Free Energy exceeds the empirically calibrated threshold <i>E</i><sub>threshold</sub> = -4.2, the system triggers an immediate **Fail-Safe Lockout**, refusing to display diagnostic probabilities and instructing the operator to verify the radiograph orientation and modality.
+LungRay evaluates the 14 independent Head A logits using sigmoid energy and mean binary entropy in nats.
+<div class="equation-block"><span class="equation-text">E(x) = &sum;<sub>c=1</sub><sup>14</sup> ln(1 + exp(z<sub>c</sub>))</span><span class="equation-num">(5)</span></div>
+An energy score outside the model-specific interval or entropy above its upper bound blocks the report. Acceptance does not establish input eligibility.
 
 # CHAPTER VI: RESULTS AND DISCUSSION
 
@@ -925,3 +925,9 @@ Kiểm toán độc lập trên 32 tổ hợp lớp–nguồn (`max_abs_err = 4.
 3. **Độ bất định cỡ mẫu `Pneumothorax`**: Chỉ có `n = 16` cặp hộp; kết quả phục hồi mạnh so với NB17 (`0.0494 → 0.2763`) nhưng vẫn thấp hơn NB16 (`0.3428`, khoảng tin cậy 95% của `NB18-B − NB16` là `[-0.1253, -0.0088]`).
 4. **Tái kiểm tra tập holdout**: Giả thuyết hiệu chuẩn ngưỡng theo lớp được hình thành sau khi phân tích lỗi holdout của NB17. Dù toàn bộ tham số được khớp độc quyền trên validation và đóng băng mã băm trước khi đánh giá một lần, kết quả NB18 mang tính khám phá và cần được kiểm định trên tập dữ liệu độc lập mới.
 5. **Chế độ giám sát định vị & Trạng thái phục vụ**: Mô hình `v5 FPN-64` áp dụng **semi-supervised box-guided localization** dùng hộp huấn luyện VinDr-CXR (khác quy ước WSOL thuần trong Ràng buộc 4 ban đầu). Unified ConvNeXt-Tiny FPN-64 có thể được chọn cho nghiên cứu sau khi xác minh trọng số và cấu hình. Mô hình sử dụng một ảnh xám 512×512 với hiệu chuẩn Platt-L2 theo nhãn đa số VinDr-CXR. Có 9 ngưỡng sàng lọc, 6 ngưỡng xác nhận và 6 ngưỡng định vị theo lớp. Điểm lao chưa được hiệu chuẩn. Standard vẫn là mặc định với mặt nạ hình thái học và đầu vào 256×256. Chưa đánh giá lại toàn bộ tập giữ riêng sau thay đổi này.
+
+### Hiệu chuẩn tạm thời ngưỡng từ chối ảnh ngày 31-12-2026
+
+Mỗi tập được chia đôi theo bệnh nhân ở NIH và CheXpert, theo mã ảnh ở VinDr-CXR. Ngưỡng được xác định trên nửa hiệu chuẩn. Trên nửa đánh giá, FPN-64 giữ lại 22.306/22.442 ảnh (99,39%). Trên riêng VinDr-CXR, ConvNeXt-Tiny giữ lại 1.477/1.500 ảnh (98,47%) và DenseNet-121 ở 256 pixel giữ lại 1.479/1.500 ảnh (98,60%). Các tỷ lệ này chỉ xét năng lượng và entropy. Dữ liệu DenseNet lưu trước đó chưa xác nhận tính tương đương với quy trình che phổi khi suy luận.
+
+Khi kết hợp kiểm tra chất lượng ảnh, mỗi mô hình từ chối 20/25 mẫu thử. Cả năm ảnh đảo mức xám đều được chấp nhận. Cần bộ phân loại riêng để xác định tính phù hợp của đầu vào và kiểm định độc lập trên phim nghiêng, phim trẻ em, ảnh CT và ảnh ngoài miền X-quang ngực.

@@ -486,7 +486,7 @@ The project was executed across 7 formal phases spanning 31 modular tasks:
 
 ## 7. Ethical Considerations
 1. **Patient De-Identification & Privacy**: All radiographs underwent strict cryptographic anonymization removing 18 HIPAA identifiers. Pixel arrays were scrubbed of burning-in patient tags and medical record numbers (MRN).
-2. **Clinical Safety & Fail-Safe Design**: LungRay is certified as a clinical decision support (CADx) tool, not an autonomous diagnostic agent. When input data exhibits high Free Energy (OOD detection), the system activates a Fail-Safe Lockout, refusing to output spurious probabilities and requesting technical re-acquisition.
+2. **Clinical Safety and Fail-Safe Design**. LungRay is a research system. Provisional input screening has not been clinically certified.
 3. **Algorithmic Fairness**: Demographic parity was audited across sex (Male: 56.5%, Female: 43.5%) and age cohorts to ensure no systematic bias across vulnerable elderly populations.
 
 ---
@@ -507,7 +507,7 @@ The production inference engine supports **Tri-Model Consensus Serving**:
 The end-to-end inference pipeline executes in four asynchronous stages:
 1. **DICOM / Image Ingestion**: Base64 or binary multipart upload decoded via Pillow and OpenCV.
 2. **Tensor Pipeline**: Resized to 512 × 512, normalized by ImageNet mean and variance, and converted to half-precision tensors.
-3. **Forward Propagation & OOD Delivery Milestone**: Free energy `E(X)` is computed from logits. If `E(X) < tau_energy`, inference halts and an OOD warning is issued.
+3. **Input screening**. The system blocks the report when the sum of softplus values across the 14 Head A logits falls outside the model-specific interval or mean binary entropy exceeds its upper bound.
 4. **Grad-CAM++ Generation**: Target layer activations (`features.denseblock4`) and gradients are backpropagated, normalized, colormapped via OpenCV `COLORMAP_JET`, blended onto the original radiograph, and returned as Base64 strings.
 
 ## 3. Deployment Strategy
@@ -1013,3 +1013,9 @@ Danh mục 4 hình minh họa khoa học 300 DPI (sinh trực tiếp từ dữ l
 3. Độ bất định cỡ mẫu Pneumothorax: Chỉ có n = 16 cặp hộp; kết quả phục hồi mạnh so với NB17 (0.0494 lên 0.2763) nhưng vẫn thấp hơn NB16 (0.3428, khoảng tin cậy 95% của NB18-B trừ NB16 là [-0.1253, -0.0088]).
 4. Tái kiểm tra tập holdout: Giả thuyết hiệu chuẩn ngưỡng theo lớp được hình thành sau khi phân tích lỗi holdout của NB17. Dù toàn bộ tham số được khớp độc quyền trên validation và đóng băng mã băm trước khi đánh giá một lần, kết quả NB18 mang tính khám phá và cần được kiểm định trên tập dữ liệu độc lập mới.
 5. Chế độ giám sát định vị và trạng thái phục vụ: Mô hình v5 FPN-64 áp dụng semi-supervised box-guided localization dùng hộp huấn luyện VinDr-CXR (khác quy ước WSOL thuần trong Ràng buộc 4 ban đầu). Unified ConvNeXt-Tiny FPN-64 có thể được chọn cho nghiên cứu sau khi xác minh trọng số và cấu hình. Mô hình sử dụng một ảnh xám 512×512 với hiệu chuẩn Platt-L2 theo nhãn đa số VinDr-CXR. Có 9 ngưỡng sàng lọc, 6 ngưỡng xác nhận và 6 ngưỡng định vị theo lớp. Điểm lao chưa được hiệu chuẩn. Standard vẫn là mặc định với mặt nạ hình thái học và đầu vào 256×256. Chưa đánh giá lại toàn bộ tập giữ riêng sau thay đổi này.
+
+### Hiệu chuẩn tạm thời ngưỡng từ chối ảnh ngày 31-12-2026
+
+Mỗi tập được chia đôi theo bệnh nhân ở NIH và CheXpert, theo mã ảnh ở VinDr-CXR. Ngưỡng được xác định trên nửa hiệu chuẩn. Trên nửa đánh giá, FPN-64 giữ lại 22.306/22.442 ảnh (99,39%). Trên riêng VinDr-CXR, ConvNeXt-Tiny giữ lại 1.477/1.500 ảnh (98,47%) và DenseNet-121 ở 256 pixel giữ lại 1.479/1.500 ảnh (98,60%). Các tỷ lệ này chỉ xét năng lượng và entropy. Dữ liệu DenseNet lưu trước đó chưa xác nhận tính tương đương với quy trình che phổi khi suy luận.
+
+Khi kết hợp kiểm tra chất lượng ảnh, mỗi mô hình từ chối 20/25 mẫu thử. Cả năm ảnh đảo mức xám đều được chấp nhận. Cần bộ phân loại riêng để xác định tính phù hợp của đầu vào và kiểm định độc lập trên phim nghiêng, phim trẻ em, ảnh CT và ảnh ngoài miền X-quang ngực.
