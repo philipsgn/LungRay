@@ -215,6 +215,7 @@ async def predict(
         default="standard",
         description="Model ID returned by /api/v1/models, including standard and optional convnext_tiny; ConvNeXt uses validation-calibrated single-view T=1 scores",
     ),
+    demo: bool = Query(default=False, description="Limit clinical output to NIH and TB"),
     failsafe_enabled: bool = Query(default=True, description="Whether OOD Fail-Safe policy is enforced"),
     tta_enabled: bool = Query(default=True, description="Use three test-time views"),
 ) -> PredictionResponse:
@@ -227,6 +228,7 @@ async def predict(
             model_name=model,
             failsafe_enabled=failsafe_enabled,
             tta_enabled=tta_enabled,
+            **({"demo": True} if demo else {}),
         )
         request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
         study_id, effective_cal_ver, resolved_thresholds = await run_in_threadpool(
@@ -252,7 +254,7 @@ async def predict(
 @app.post("/api/v1/explain", response_model=ExplainResponse)
 async def explain(
     file: UploadFile = File(...),
-    target_head: str = Form(default="head_c"),
+    target_head: str = Form(default="head_a"),
     target_class: int = Form(default=0),
     clinical_grounding: bool = Form(default=True),
     target_disease_name: str = Form(default=""),
@@ -271,13 +273,14 @@ async def explain(
             target_disease_name=target_disease_name,
             model_name=model,
         )
-        if study_id:
+        if study_id and target_head in {"head_a", "head_b"}:
             await run_in_threadpool(
                 repository.record_study_xai,
                 study_id,
                 image_bytes,
                 result.get("in_lung_energy_ratio"),
                 result.get("audit_pass"),
+                model_id=model,
             )
         return ExplainResponse(**result)
     except ValueError as exc:
@@ -309,6 +312,10 @@ async def rag_query(payload: RagQueryRequest) -> RagQueryResponse:
         if persisted is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Study not found")
         rag_kwargs["is_safe"] = bool(payload.is_safe and persisted["strict_safe"])
+        # A client may supply a caution, never upgrade a missing or failed audit.
+        ratio = payload.in_lung_ratio
+        if ratio is not None and ratio >= 0.80 and ratio != persisted["in_lung_energy_ratio"]:
+            rag_kwargs["in_lung_ratio"] = None
 
     result = await run_in_threadpool(query_clinical_rag, **rag_kwargs, include_timing=True)
     request_id = _current_request_id.get() or str(uuid.uuid4())

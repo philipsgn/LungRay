@@ -105,6 +105,7 @@ export interface LesionMetadata {
 }
 
 export interface ExplainResponse {
+  active_model?: string;
   inference_source?: "backend" | "unavailable";
   heatmap_base64: string;
   heatmap_rgba_base64?: string | null;

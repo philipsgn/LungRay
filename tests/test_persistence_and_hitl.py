@@ -277,6 +277,15 @@ def test_api_server_bound_rbac_xai_lockout_tamper_telemetry_and_rag(
     assert r_exp_mismatch.status_code == 200
     assert client.post(f"/api/v1/studies/{study_no_xai}/review", headers=clin_hdr, json={"status": "SIGNED"}).status_code == 409
 
+    # A different model or retired head cannot authorize this study.
+    for model, head in [("resnet50", "head_a"), ("standard", "head_c")]:
+        response = client.post(
+            "/api/v1/explain", files={"file": ("noxai.png", _sample_png_bytes(), "image/png")},
+            data={"target_head": head, "model": model, "study_id": study_no_xai},
+        )
+        assert response.status_code == 200
+        assert client.post(f"/api/v1/studies/{study_no_xai}/review", headers=clin_hdr, json={"status": "SIGNED"}).status_code == 409
+
     # matching image + audit_pass=True + valid ratio=0.88 DOES persist and unlock review
     r_exp_ok = client.post(
         "/api/v1/explain",

@@ -51,7 +51,7 @@ export default function HeatmapViewer({
   contourHasAlpha = false,
   alpha,
   diseaseName,
-  isGrounded = true,
+  isGrounded = false,
   inLungRatio,
   isExplaining = false,
   isRejected = false,
@@ -94,14 +94,27 @@ export default function HeatmapViewer({
   const [thoracicLine, setThoracicLine] = useState<LineSegment | null>(null);
   const [drawingLine, setDrawingLine] = useState<LineSegment | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+  const measuring = ctrActive && !splitView && !isRejected;
+  const canPan = zoom > 1 && !measuring && !isRejected;
+  const transform = `translate(${pan.x}%, ${pan.y}%) scale(${zoom})`;
 
   useEffect(() => {
     setCardiacLine(null);
     setThoracicLine(null);
     setDrawingLine(null);
-  }, [resetSignal, original]);
+    setPan({ x: 0, y: 0 });
+    drag.current = null;
+  }, [resetSignal, original, zoom, splitView, isRejected]);
+
+  useEffect(() => {
+    setDrawingLine(null);
+    drag.current = null;
+  }, [ctrActive]);
 
   const resetViewport = () => {
+    setPan({ x: 0, y: 0 });
     setCardiacLine(null);
     setThoracicLine(null);
     setDrawingLine(null);
@@ -113,6 +126,8 @@ export default function HeatmapViewer({
       setLocalBrightness(100);
       setLocalContrast(100);
       setLocalSplitView(false);
+      setLocalCtrActive(false);
+      setLocalViewMode("both");
     }
   };
 
@@ -126,38 +141,57 @@ export default function HeatmapViewer({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!ctrActive || !original) return;
+    if ((!measuring && !canPan) || !original || e.button !== 0 || drag.current) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
     const pt = getRelCoords(e);
+    drag.current = { id: e.pointerId, ...pt };
+    if (canPan) {
+      setCardiacLine(null);
+      setThoracicLine(null);
+      return;
+    }
     setDrawingLine({ x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!ctrActive || !drawingLine) return;
+    if (drag.current?.id !== e.pointerId) return;
     const pt = getRelCoords(e);
+    if (canPan) {
+      const limit = (zoom - 1) * 50;
+      const clamp = (value: number) => Math.max(-limit, Math.min(limit, value));
+      const dx = (pt.x - drag.current.x) * (splitView ? 2 : 1);
+      const dy = pt.y - drag.current.y;
+      drag.current = { id: e.pointerId, ...pt };
+      setPan(prev => ({ x: clamp(prev.x + dx), y: clamp(prev.y + dy) }));
+      return;
+    }
+    if (!measuring || !drawingLine) return;
     setDrawingLine({ ...drawingLine, x2: pt.x, y2: drawingLine.y1 });
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (drag.current?.id !== e.pointerId) return;
+    drag.current = null;
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
-    if (!ctrActive || !drawingLine) return;
-    const len = Math.abs(drawingLine.x2 - drawingLine.x1);
+    if (!measuring || !drawingLine) return;
+    const line = { ...drawingLine, x2: getRelCoords(e).x };
+    const len = Math.abs(line.x2 - line.x1);
     if (len < 2) {
       setDrawingLine(null);
       return;
     }
     if (!cardiacLine) {
-      setCardiacLine(drawingLine);
+      setCardiacLine(line);
     } else if (!thoracicLine) {
-      setThoracicLine(drawingLine);
+      setThoracicLine(line);
       const cLen = Math.abs(cardiacLine.x2 - cardiacLine.x1);
       if (len > 0 && onCtrMeasured) {
         onCtrMeasured(Number(cardiothoracicRatio(cLen, len).toFixed(3)));
       }
     } else {
-      setCardiacLine(drawingLine);
+      setCardiacLine(line);
       setThoracicLine(null);
     }
     setDrawingLine(null);
@@ -179,9 +213,15 @@ export default function HeatmapViewer({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      onPointerCancel={() => setDrawingLine(null)}
+      onPointerCancel={e => {
+        if (drag.current?.id === e.pointerId) {
+          drag.current = null;
+          setDrawingLine(null);
+        }
+      }}
+      onDragStart={e => e.preventDefault()}
       className={`relative w-full h-[46vh] min-h-[290px] max-h-[400px] lg:h-[calc(100dvh-16rem)] lg:min-h-[480px] lg:max-h-[780px] bg-[#05080E] rounded-2xl overflow-hidden border shadow-lg transition-colors duration-200 select-none ${
-        ctrActive ? "cursor-crosshair touch-none" : "cursor-default"
+        measuring ? "cursor-crosshair touch-none" : canPan ? "cursor-grab active:cursor-grabbing touch-none" : "cursor-default"
       } ${isRejected ? "border-rose-600 ring-2 ring-rose-600/40" : "border-[var(--line)]"}`}
     >
       {original ? (
@@ -193,7 +233,7 @@ export default function HeatmapViewer({
                 alt={tr("Ảnh X-quang gốc", "Original Radiograph")}
                 fill
                 className="object-contain"
-                style={{ filter: imgFilter, transform: `scale(${zoom})` }}
+                style={{ filter: imgFilter, transform }}
                 priority
               />
               <span className="absolute top-3 left-3 px-2 py-0.5 rounded bg-[var(--bg)]/80 border border-[var(--line)] text-[10px] font-mono text-[#CBD5E1] z-20">
@@ -206,16 +246,16 @@ export default function HeatmapViewer({
                 alt={tr("Ảnh X-quang có định vị", "Localized Radiograph")}
                 fill
                 className="object-contain"
-                style={{ filter: imgFilter, transform: `scale(${zoom})` }}
+                style={{ filter: imgFilter, transform }}
                 priority
               />
               {heatmap && !isRejected && (
                 <Image
                   src={heatmap}
-                  alt={tr("Lớp giải thích Grad-CAM++", "Grad-CAM++ Overlay")}
+                  alt={tr("Lớp giải thích Grad-CAM", "Grad-CAM Overlay")}
                   fill
                   className="object-contain transition-opacity duration-150"
-                  style={{ opacity: alpha / 100, mixBlendMode: heatmapHasAlpha ? "normal" : "screen", transform: `scale(${zoom})` }}
+                  style={{ opacity: alpha / 100, mixBlendMode: heatmapHasAlpha ? "normal" : "screen", transform }}
                   priority
                 />
               )}
@@ -225,12 +265,12 @@ export default function HeatmapViewer({
                   alt={tr("Đường viền vùng kích hoạt", "Lesion Iso-Contour")}
                   fill
                   className="object-contain pointer-events-none"
-                  style={{ mixBlendMode: contourHasAlpha ? "normal" : "screen", transform: `scale(${zoom})` }}
+                  style={{ mixBlendMode: contourHasAlpha ? "normal" : "screen", transform }}
                   priority
                 />
               )}
               <span className="absolute top-3 right-3 px-2 py-0.5 rounded bg-[#0A7A74]/80 border border-[var(--accent)]/40 text-[10px] font-mono text-white z-20">
-                GRAD-CAM++
+                {heatmap || contour ? "Grad-CAM" : tr("Chưa có định vị", "No overlay")}
               </span>
             </div>
           </div>
@@ -241,7 +281,7 @@ export default function HeatmapViewer({
               alt={tr("Ảnh X-quang", "Chest Radiograph")}
               fill
               className="object-contain"
-              style={{ filter: imgFilter, transform: `scale(${zoom})` }}
+              style={{ filter: imgFilter, transform }}
               priority
             />
             {heatmap && !isRejected && (viewMode === "both" || viewMode === "heatmap") && (
@@ -250,7 +290,7 @@ export default function HeatmapViewer({
                 alt={tr("Lớp kích hoạt Grad-CAM", "Grad-CAM activation overlay")}
                 fill
                 className="object-contain transition-opacity duration-150"
-                style={{ opacity: alpha / 100, mixBlendMode: heatmapHasAlpha ? "normal" : "screen", transform: `scale(${zoom})` }}
+                style={{ opacity: alpha / 100, mixBlendMode: heatmapHasAlpha ? "normal" : "screen", transform }}
                 priority
               />
             )}
@@ -260,7 +300,7 @@ export default function HeatmapViewer({
                 alt={tr("Đường viền vùng kích hoạt", "Lesion boundary contours")}
                 fill
                 className="object-contain transition-opacity duration-150 pointer-events-none"
-                style={{ mixBlendMode: contourHasAlpha ? "normal" : "screen", transform: `scale(${zoom})` }}
+                style={{ mixBlendMode: contourHasAlpha ? "normal" : "screen", transform }}
                 priority
               />
             )}
@@ -306,13 +346,13 @@ export default function HeatmapViewer({
       {/* Top-Left Target Label & CTR Telemetry Badge */}
       {original && (
         <div className="absolute top-3 left-3 flex flex-col gap-1.5 z-20 pointer-events-none">
-          {diseaseName && !splitView && (
+          {diseaseName && !isRejected && !splitView && (heatmap || contour || isExplaining) && viewMode !== "raw" && (
             <div className="inline-flex items-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--bg)]/80 px-2.5 py-1 text-xs font-medium text-[var(--ink)] backdrop-blur-md">
               <span className={`h-2 w-2 rounded-full ${isExplaining ? "bg-amber-400 animate-pulse" : "bg-[var(--accent)]"}`} />
               <span>{tr("Đích", "Target")}: {diseaseName}</span>
             </div>
           )}
-          {ctrActive && !ctrValue && (
+          {measuring && !ctrValue && (
             <div className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/80 px-2.5 py-1 text-[11px] font-medium text-amber-200 backdrop-blur-md">
               <Ruler className="w-3.5 h-3.5" />
               <span>{!cardiacLine ? tr("Bước 1: Kéo đo chiều ngang bóng tim", "Step 1: Drag widest cardiac width") : tr("Bước 2: Kéo đo chiều ngang lồng ngực", "Step 2: Drag inner thoracic width")}</span>
@@ -328,7 +368,7 @@ export default function HeatmapViewer({
       )}
 
       {/* Top-Right In-Lung Grounding Badge */}
-      {original && !isRejected && !splitView && inLungRatio !== undefined && inLungRatio !== null && (
+      {original && !isRejected && !splitView && typeof inLungRatio === "number" && inLungRatio >= 0 && inLungRatio <= 1 && (
         <div className="absolute top-3 right-3 z-20 pointer-events-none">
           <div
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-mono font-semibold backdrop-blur-md ${
@@ -348,7 +388,7 @@ export default function HeatmapViewer({
       )}
 
       {/* Slim Floating Bottom Pill Bar on Canvas */}
-      {original && (
+      {original && !isRejected && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
           onPointerMove={(e) => e.stopPropagation()}
@@ -359,6 +399,7 @@ export default function HeatmapViewer({
             <button
               key={m}
               type="button"
+              disabled={(m === "heatmap" && !heatmap) || (m === "contour" && !contour) || (m === "both" && (!heatmap || !contour))}
               aria-pressed={!splitView && viewMode === m}
               onClick={() => {
                 setViewMode(m);
@@ -370,12 +411,13 @@ export default function HeatmapViewer({
                   : "text-[var(--muted)] hover:text-[var(--ink)]"
               }`}
             >
-              {m === "both" ? tr("Kết hợp", "Dual") : m === "heatmap" ? "CAM++" : m === "contour" ? tr("Đường viền", "Contours") : tr("Gốc", "Raw")}
+              {m === "both" ? tr("Kết hợp", "Dual") : m === "heatmap" ? "CAM" : m === "contour" ? tr("Đường viền", "Contours") : tr("Gốc", "Raw")}
             </button>
           ))}
           <span className="h-3 w-px bg-[var(--line)]" />
           <button
             type="button"
+            disabled={ctrActive || (!heatmap && !contour)}
             onClick={() => setSplitView(!splitView)}
             aria-pressed={splitView}
             className={`inline-flex items-center gap-1 min-h-8 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${
@@ -387,6 +429,7 @@ export default function HeatmapViewer({
           </button>
           <button
             type="button"
+            disabled={splitView}
             onClick={toggleCtr}
             aria-pressed={ctrActive}
             className={`inline-flex items-center gap-1 min-h-8 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${

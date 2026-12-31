@@ -316,7 +316,7 @@ class ClinicalRepository:
         # Fail closed on missing/ambiguous safety or bypassed decisions
         ood_decision = str(safety.get("decision") or "UNKNOWN")
         is_safe = bool(safety.get("is_safe") is True and ood_decision == "ACCEPT")
-        report_is_blocked = bool(report.get("is_blocked", True)) if report else True
+        report_is_blocked = report.get("is_blocked") is not False or report.get("status") != "GENERATED"
         report_status = str(report.get("status") or ("BLOCKED" if report_is_blocked else "GENERATED"))
 
         record = StudyRecord(
@@ -400,19 +400,21 @@ class ClinicalRepository:
         image_bytes: bytes,
         in_lung_energy_ratio: float | None,
         audit_pass: bool | None,
+        *,
+        model_id: str,
     ) -> bool:
         """Persist verified XAI energy onto a study ONLY if image SHA-256 matches and ratio is valid."""
         image_hash = _sha256_bytes(image_bytes)
         with self.session_factory() as session:
             study = session.get(StudyRecord, study_id)
-            if study is None or study.image_sha256 != image_hash:
+            if study is None or study.image_sha256 != image_hash or study.model_id != model_id:
                 return False
             if (
                 audit_pass is True
                 and isinstance(in_lung_energy_ratio, (int, float))
                 and not isinstance(in_lung_energy_ratio, bool)
                 and math.isfinite(float(in_lung_energy_ratio))
-                and 0.0 <= float(in_lung_energy_ratio) <= 1.0
+                and 0.80 <= float(in_lung_energy_ratio) <= 1.0
             ):
                 study.in_lung_energy_ratio = float(in_lung_energy_ratio)
             else:

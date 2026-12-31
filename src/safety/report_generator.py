@@ -275,7 +275,7 @@ class ClinicalReportGenerator:
                 impression = (
                     "NO CONFIRMED PARENCHYMAL CONSOLIDATION IDENTIFIED (SUSPECTED FALSE-POSITIVE / SHORTCUT ARTIFACT). "
                     "Clinical correlation is required to exclude extrapulmonary text or border bias; if respiratory symptoms "
-                    "raise suspicion for early ground-glass COVID-19 or latent TB, obtain chest CT and microbiological testing (RT-PCR / Xpert MTB/RIF)."
+                    "persist, seek specialist review."
                 )
                 recommendations = [
                     "Safety verification: inspect unmasked full-frame radiograph to rule out R/L marker or collimation border shortcuts.",

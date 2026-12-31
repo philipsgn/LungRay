@@ -1,10 +1,10 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { NIH_THRESHOLDS } from "../components/DiagnosisDashboard";
+import { NIH_14_DISEASES, NIH_THRESHOLDS } from "../components/DiagnosisDashboard";
 import { ViewMode, WL_PRESETS, WindowPreset } from "../components/ViewportControlDock";
 import { ScanHistoryItem } from "../components/ScanHistoryDrawer";
 import { checkBackendHealth, explainImage, predictImage, getModels } from "../lib/api";
-import { pacsPrediction, pacsHistoryItem, availableModelIds, countDetectedFindings, resolveDiseaseThreshold } from "../lib/pacsUtils";
+import { pacsPrediction, pacsHistoryItem, availableModelIds, countDetectedFindings, selectExplanationTarget } from "../lib/pacsUtils";
 import { clearHistoryDb, deleteHistoryItemFromDb, loadHistoryFromDb, saveHistoryItemToDb, releaseHistoryPreviews, createScanPreview, patchScanHistory } from "../lib/scanHistoryDb";
 import { AuditResponse, PredictionResponse } from "../types";
 import { useLocale } from "../lib/locale";
@@ -81,6 +81,8 @@ export function usePacsController() {
   };
 
   const handleResetViewport = () => {
+    setViewMode("both");
+    setAlpha(45);
     setInverted(false);
     setZoom(1);
     handleWlPresetChange("default");
@@ -210,17 +212,27 @@ export function usePacsController() {
     studyIdOverride?: string | null
   ) => {
     if (!availableModels.includes(modelName)) {
-      setError("This model is unavailable on the connected server. Choose an available model in Analysis Settings before requesting a new explanation.");
+      setError("Mô hình không khả dụng. Hãy đổi mô hình trong cài đặt phân tích. / Model unavailable. Select another model in Analysis Settings.");
       return;
     }
     explanationRequest.current?.abort();
     const request = new AbortController();
     explanationRequest.current = request;
-    reviseReport();
+    reviseReport(false);
     const currentCase = caseVersion.current;
     const historyId = activeHistoryRef.current;
     const currentExplanation = ++explanationVersion.current;
     lastExplanation.current = { file: currentFile, head, classIdx, diseaseName, grounding, modelName };
+    // Invalidate the previous map and its audit before a retry can fail or be canceled.
+    setSelectedHead(head);
+    setSelectedClass(classIdx);
+    setSelectedDiseaseName(diseaseName);
+    setClinicalGrounding(grounding);
+    if (historyId) updateHistory(historyId, {
+      selectedHead: head, selectedClass: classIdx, selectedDiseaseName: diseaseName, clinicalGrounding: grounding,
+      reportRevision: revisionRef.current, signedRevision: null, signedOffAt: null,
+      heatmapUrl: null, contourUrl: null, inLungRatio: null, auditPass: null, noActivation: false, maskWarning: "",
+    });
     setIsExplaining(true);
     setHeatmapUrl(null);
     setNoActivation(false);
@@ -238,46 +250,50 @@ export function usePacsController() {
         diseaseName,
         modelName,
         request.signal,
-        studyIdOverride ?? prediction?.study_id ?? undefined
+        studyIdOverride === undefined ? prediction?.study_id : studyIdOverride
       );
       if (request.signal.aborted || currentCase !== caseVersion.current || currentExplanation !== explanationVersion.current) return;
+      const proxy = modelName === "ensemble" && explainResult.active_model === "wsol";
+      if (explainResult.inference_source === "unavailable" || explainResult.target_head !== head
+          || (explainResult.active_model && explainResult.active_model !== modelName && !proxy)
+          || (explainResult.target_disease_name && explainResult.target_disease_name !== diseaseName)
+          || explainResult.target_class !== classIdx || !(explainResult.heatmap_rgba_base64 || explainResult.heatmap_base64)) {
+        setError(tr("Không có bản đồ hợp lệ cho lựa chọn này.", "No valid explanation was returned for this selection."));
+        return;
+      }
       setHeatmapHasAlpha(Boolean(explainResult.heatmap_rgba_base64));
       setHeatmapUrl(`data:image/png;base64,${explainResult.heatmap_rgba_base64 || explainResult.heatmap_base64}`);
       setNoActivation(explainResult.heatmap_has_activation === false);
       setMaskWarning(explainResult.mask_warning ?? "");
-      if (explainResult.contour_base64) {
+      if (explainResult.contour_rgba_base64 || explainResult.contour_base64) {
         setContourHasAlpha(Boolean(explainResult.contour_rgba_base64));
         setContourUrl(`data:image/png;base64,${explainResult.contour_rgba_base64 || explainResult.contour_base64}`);
       } else {
         setContourUrl(null);
       }
       setInLungRatio(explainResult.in_lung_energy_ratio ?? null);
-      setExplanationAuditPass(explainResult.audit_pass ?? null);
+      setExplanationAuditPass(proxy ? null : explainResult.audit_pass ?? null);
 
-      setSelectedHead(head);
-      setSelectedClass(classIdx);
-      setSelectedDiseaseName(diseaseName);
-      setClinicalGrounding(grounding);
       if (historyId) updateHistory(historyId, {
         heatmapUrl: `data:image/png;base64,${explainResult.heatmap_rgba_base64 || explainResult.heatmap_base64}`,
         heatmapHasAlpha: Boolean(explainResult.heatmap_rgba_base64),
-        contourUrl: explainResult.contour_base64 ? `data:image/png;base64,${explainResult.contour_rgba_base64 || explainResult.contour_base64}` : null,
+        contourUrl: explainResult.contour_rgba_base64 || explainResult.contour_base64 ? `data:image/png;base64,${explainResult.contour_rgba_base64 || explainResult.contour_base64}` : null,
         contourHasAlpha: Boolean(explainResult.contour_rgba_base64),
         inLungRatio: explainResult.in_lung_energy_ratio ?? null,
         selectedHead: head, selectedClass: classIdx, selectedDiseaseName: diseaseName,
         clinicalGrounding: grounding, maskWarning: explainResult.mask_warning ?? "",
-        auditPass: explainResult.audit_pass ?? null, noActivation: explainResult.heatmap_has_activation === false,
+        auditPass: proxy ? null : explainResult.audit_pass ?? null, noActivation: explainResult.heatmap_has_activation === false,
         reportRevision: revisionRef.current, signedRevision: null, signedOffAt: null,
       });
     } catch (err) {
       if (request.signal.aborted || currentCase !== caseVersion.current || currentExplanation !== explanationVersion.current) return;
       if (err instanceof Error && err.name === "AbortError") {
-        setError("Explanation computation timed out. Please retry.");
+        setError(tr("Đã hết thời gian tạo bản đồ. Vui lòng thử lại.", "Explanation timed out. Please retry."));
       } else if (err instanceof TypeError) {
         setConnected(false);
-        setError("Could not reach LungRay API backend (Port 8000). Please ensure server is running.");
+        setError(tr("Không thể kết nối dịch vụ phân tích.", "Unable to reach the analysis service."));
       } else {
-        setError(err instanceof Error ? err.message : "Failed to generate heatmap.");
+        setError(tr("Không thể tạo bản đồ kích hoạt.", "Unable to generate the heatmap."));
       }
     } finally {
       if (currentCase === caseVersion.current && currentExplanation === explanationVersion.current) setIsExplaining(false);
@@ -289,6 +305,7 @@ export function usePacsController() {
     caseVersion.current += 1;
     setLoading(false);
     setIsExplaining(false);
+    handleResetViewport();
     setFile(selectedFile);
     selectHistory(null);
     setError(null);
@@ -315,10 +332,12 @@ export function usePacsController() {
     setLoading(false);
     setIsExplaining(false);
     selectHistory(item.id);
+    handleResetViewport();
     setFile(item.file);
+    setTtaEnabled(item.prediction.tta_enabled ?? true);
     lastExplanation.current = null;
     setAudit(null);
-    setSelectedModel(item.modelName ?? item.prediction.active_model ?? "standard");
+    setSelectedModel(item.prediction.active_model ?? item.modelName ?? "standard");
     setClinicalGrounding(item.clinicalGrounding ?? true);
     setExplanationAuditPass(item.auditPass ?? null);
     setPrediction(item.prediction);
@@ -368,7 +387,7 @@ export function usePacsController() {
   const handleAnalyze = async () => {
     if (!file || !previewUrl) return;
     if (!availableModels.includes(selectedModel)) {
-      setError("This model is unavailable on the connected server. Choose an available model in Analysis Settings before running a new analysis.");
+      setError("Mô hình không khả dụng. Hãy đổi mô hình trong cài đặt phân tích. / Model unavailable. Select another model in Analysis Settings.");
       return;
     }
     cancelRequests(); resetPanels(); reviseReport(false);
@@ -401,6 +420,10 @@ export function usePacsController() {
     try {
       const predResult = pacsPrediction(await predictImage(selectedFile, selectedModel, failsafeEnabled, ttaEnabled, request.signal));
       if (request.signal.aborted || currentCase !== caseVersion.current) return;
+      if (predResult.inference_source !== "unavailable" && predResult.active_model && predResult.active_model !== selectedModel) {
+        setError(tr("Mô hình trả kết quả khác với lựa chọn.", "The returned model does not match your selection."));
+        return;
+      }
       const sanitizedImpression = (predResult.report?.impression ?? "").replace(/<[^>]*>/g, "");
       setPrediction(predResult);
       setCustomImpression(sanitizedImpression);
@@ -409,53 +432,28 @@ export function usePacsController() {
 
       if (predResult.inference_source === "unavailable") {
         setConnected(false);
-        setError(predResult.report?.impression ?? "Backend unavailable");
+        setError(tr("Dịch vụ phân tích chưa sẵn sàng. Vui lòng thử lại.", "Analysis unavailable. Please retry."));
         return;
       }
       setConnected(true);
 
-      // Prioritize highest-confidence pathology relative to active backend thresholds
-      const nihList = [
-        "Atelectasis", "Cardiomegaly", "Effusion", "Infiltration", "Mass",
-        "Nodule", "Pneumonia", "Pneumothorax", "Consolidation", "Edema",
-        "Emphysema", "Fibrosis", "Pleural_Thickening", "Hernia"
-      ];
-      let bestHead = "head_a";
-      let bestClass = 0;
-      let bestName = "Atelectasis";
-      let maxScore = 0;
-
-      if (predResult.head_a_prediction) {
-        nihList.forEach((d, idx) => {
-          const prob = predResult.head_a_prediction[d] ?? 0;
-          if (prob > maxScore) {
-            maxScore = prob;
-            bestHead = "head_a";
-            bestClass = idx;
-            bestName = d;
-          }
-        });
-      }
-
-      const tbProb = predResult.head_b_tb_screening?.tb_probability ?? 0;
-      if (predResult.head_b_tb_screening?.is_positive && tbProb > maxScore) {
-        maxScore = tbProb;
-        bestHead = "head_b";
-        bestClass = 0;
-        bestName = "Tuberculosis";
-      }
+      const target = selectExplanationTarget(predResult, NIH_14_DISEASES, NIH_THRESHOLDS);
+      const bestHead = target?.head ?? "head_a";
+      const bestClass = target?.index ?? 0;
+      const bestName = target?.name ?? "";
+      const tbProb = predResult.head_b_tb_screening?.tb_probability;
 
       // Compute concise real summary for History
-      let summaryLabel = "Below thresholds";
+      let summaryLabel = target ? tr("Dưới ngưỡng", "Below thresholds") : tr("Thiếu điểm số", "Scores unavailable");
       let tone: ScanHistoryItem["tone"] = "clear";
       if (predResult.safety?.decision !== "ACCEPT" || predResult.safety.is_safe !== true) {
-        summaryLabel = predResult.safety?.decision === "REJECT" ? "Rejected (Safety Gate)" : "Safety unverified";
+        summaryLabel = predResult.safety?.decision === "REJECT" ? tr("Ảnh bị từ chối", "Input rejected") : tr("Chưa xác nhận an toàn", "Safety unverified");
         tone = "rejected";
-      } else if (predResult.head_b_tb_screening?.is_positive) {
-        summaryLabel = `TB Alert ${(tbProb * 100).toFixed(0)}%`;
+      } else if (predResult.head_b_tb_screening?.is_positive && Number.isFinite(tbProb) && tbProb >= 0 && tbProb <= 1) {
+        summaryLabel = `${tr("Cảnh báo lao", "TB Alert")} ${(tbProb * 100).toFixed(0)}%`;
         tone = "critical";
-      } else if (maxScore >= resolveDiseaseThreshold(predResult, bestName, NIH_THRESHOLDS)) {
-        summaryLabel = `${bestName.replace(/_/g, " ")} ${(maxScore * 100).toFixed(0)}%`;
+      } else if (target?.positive) {
+        summaryLabel = `${bestName.replace(/_/g, " ")} ${(target.score * 100).toFixed(0)}%`;
         tone = "alert";
       }
 
@@ -477,7 +475,7 @@ export function usePacsController() {
         heatmapHasAlpha: false,
         contourUrl: null,
         contourHasAlpha: false,
-        inLungRatio: predResult.in_lung_energy_ratio ?? null,
+        inLungRatio: null,
         selectedHead: bestHead,
         selectedClass: bestClass,
         selectedDiseaseName: bestName,
@@ -487,7 +485,7 @@ export function usePacsController() {
       replaceHistory([newEntry, ...historyRef.current].slice(0, 20));
       persistHistory(newEntry);
 
-      if (predResult.safety?.decision === "ACCEPT" && predResult.safety.is_safe === true) {
+      if (target && predResult.safety?.decision === "ACCEPT" && predResult.safety.is_safe === true) {
         await fetchExplanation(
           selectedFile,
           bestHead,
@@ -501,9 +499,9 @@ export function usePacsController() {
     } catch (err) {
       if (request.signal.aborted || currentCase !== caseVersion.current) return;
       if (err instanceof Error && err.name === "AbortError") {
-        setError("Inference request timed out. Please retry.");
+        setError(tr("Đã hết thời gian phân tích. Vui lòng thử lại.", "Analysis timed out. Please retry."));
       } else {
-        setError(err instanceof Error ? err.message : "Failed to analyze radiograph.");
+        setError(tr("Không thể phân tích ảnh. Hãy kiểm tra tệp và thử lại.", "Unable to analyze the radiograph. Check the file and retry."));
       }
     } finally {
       if (currentCase === caseVersion.current) setLoading(false);
@@ -560,6 +558,7 @@ export function usePacsController() {
     selectHistory(null); setSignedOffAt(null);
     setError(null);
     lastExplanation.current = null;
+    setLoading(false); setIsExplaining(false);
     setFailsafeEnabled(enabled);
     setPrediction(null);
     setHeatmapUrl(null);

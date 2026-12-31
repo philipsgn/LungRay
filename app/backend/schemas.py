@@ -137,7 +137,7 @@ class RagQueryRequest(BaseModel):
     use_llm: bool = False
     active_findings: list[str] = Field(default_factory=list, max_length=32)
     anatomical_locations: list[str] = Field(default_factory=list, max_length=16)
-    is_safe: bool = True
+    is_safe: bool = Field(default=False, strict=True)
     in_lung_ratio: Optional[float] = Field(default=None, ge=0.0, le=1.0)
     study_id: Optional[str] = Field(default=None, max_length=64)
 

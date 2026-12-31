@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, Search, Sparkles, ExternalLink, ShieldAlert, CheckCircle2, GitBranch, ChevronDown, ChevronUp } from "lucide-react";
+import { BookOpen, Search, Sparkles, ExternalLink, ShieldAlert, CheckCircle2, ChevronDown, ChevronUp } from "lucide-react";
 import { PredictionResponse, RagQueryResponse } from "../types";
 import { queryClinicalRag } from "../lib/api";
 import { useLocale } from "../lib/locale";
 import { deriveCaseCapabilities } from "../lib/casePolicy";
 import {
   clinicalRagContextKey,
+  hasCitedExtracts,
   parseStructuredRagAnswer,
   ragVerificationLabel,
   ragSynthesisLabel,
@@ -38,8 +39,9 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
   const [expandAllCards, setExpandAllCards] = useState(false);
   const generation = useRef(0);
   const pendingRequest = useRef<AbortController | null>(null);
-  const sourceChecked = ragVerificationLabel(result) === "Source text checked";
-  const verificationText = ragVerificationLabel(result);
+  const label = ragVerificationLabel(result);
+  const sourceChecked = label === "Source text checked" && result && hasCitedExtracts(result);
+  const verificationText = label === "Source text checked" && !sourceChecked ? "Not verified" : label;
   const verificationVi: Record<string, string> = {
     "OOD blocked": "Đã khóa do OOD", "Reference unavailable": "Chưa có tài liệu",
     "No evidence matched": "Chưa tìm thấy bằng chứng", "Source text checked": "Đã đối chiếu văn bản nguồn",
@@ -50,10 +52,12 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
     "Gemini source selection": "Chọn nguồn qua Gemini", "Offline fallback": "Dự phòng ngoại tuyến",
     "Offline extractive": "Trích xuất ngoại tuyến",
   };
-  const safe = deriveCaseCapabilities({ prediction, busy: false, inLungRatio: ratio,
+  const safe = (ratio === null || (Number.isFinite(ratio) && ratio >= 0 && ratio <= 1))
+    && deriveCaseCapabilities({ prediction, busy: false, inLungRatio: ratio,
     auditPass: null, maskWarning: "", noActivation: false }).canQueryReferences;
 
   async function ask(text: string) {
+    if (!safe) return;
     pendingRequest.current?.abort();
     const controller = new AbortController();
     pendingRequest.current = controller;
@@ -94,7 +98,7 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
   return (
     <section
       className="pacs-panel rounded-2xl border border-[#1C2937] bg-[#0D1520] p-4 sm:p-6 space-y-5 font-sans shadow-xl min-w-0"
-      aria-label="Grounded Clinical RAG Assistant"
+      aria-label={tr("Trợ lý tri thức có dẫn nguồn", "Grounded Clinical Knowledge Assistant")}
     >
       <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-[#1C2937]">
         <div className="flex items-center gap-2.5">
@@ -133,7 +137,7 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
         <div className="p-3.5 rounded-lg bg-rose-950/40 border border-rose-800 text-xs text-rose-300 flex items-center gap-2">
           <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
           <span>
-            {tr("Ảnh bị từ chối hoặc chưa xác nhận an toàn. Tra cứu theo ca đang bị khóa để tránh suy diễn không phù hợp.", "Fail-Safe Gatekeeper: Radiograph flagged as OOD or degraded. Clinical knowledge retrieval is withheld to prevent automated bias.")}
+            {tr("Ảnh bị từ chối hoặc chưa xác nhận an toàn. Tra cứu theo ca đang bị khóa để tránh suy diễn không phù hợp.", "Case references are locked because the radiograph was rejected or safety could not be confirmed.")}
           </span>
         </div>
       ) : (
@@ -197,24 +201,6 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
               <span className="text-rose-400">{error}</span>
             ) : (
               <>
-                {result?.graph_trace && result.graph_trace.length > 0 && (
-                  <div
-                    className="flex items-center gap-1.5 flex-wrap text-[11px] font-mono text-[#8C9DB0]"
-                    aria-label="Clinical retrieval execution trace"
-                  >
-                    <GitBranch className="w-3 h-3 text-[#3FD0C4] shrink-0" />
-                    {result.graph_trace.map((step, idx) => (
-                      <span key={`${step}-${idx}`} className="inline-flex items-center gap-1">
-                        <span className="rounded bg-[#111C2B] border border-[#1C2937] px-1.5 py-0.5 text-[#C8D4E2]">
-                          {step}
-                        </span>
-                        {idx < (result.graph_trace?.length ?? 0) - 1 && (
-                          <span className="text-[#566475]">→</span>
-                        )}
-                      </span>
-                    ))}
-                  </div>
-                )}
                 {(() => {
                   const parsed = parseStructuredRagAnswer(result?.answer);
                   const visibleExtracts = showAllExtracts
@@ -263,6 +249,7 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
                         ))}
                       </ul>
 
+                      {parsed.trailingText && <p>{parsed.trailingText}</p>}
                       {parsed.extracts.length > 4 && (
                         <button
                           type="button"
@@ -368,7 +355,7 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
           )}
 
           {/* Official Citations */}
-          {result && result.citations.length > 0 && (
+          {result && Array.isArray(result.citations) && result.citations.length > 0 && (
             <details className="text-xs text-[#8C9DB0] pt-1">
               <summary className="cursor-pointer font-mono text-[11px] font-semibold hover:text-[#E6EDF4]">
                 {tr("Nguồn tham khảo (bản tóm tắt biên tập; cần chuyên gia xem xét)", "Reference Sources (editorial summaries; clinician review)")} ({result.citations.length})

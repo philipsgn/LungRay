@@ -268,13 +268,16 @@ def init_database(engine: Engine, auto_create: bool | None = None) -> sessionmak
     elif is_sqlite and not is_memory:
         from sqlalchemy import inspect as sa_inspect
 
-        alembic_ini = Path("alembic.ini")
+        # Serving profiles may run from a separate checkpoint directory.
+        # Keep the database relative to that directory, but load packaged migrations.
+        alembic_ini = Path(__file__).resolve().parents[2] / "alembic.ini"
         tables = set(sa_inspect(engine).get_table_names())
         if alembic_ini.is_file() and "alembic_version" not in tables and "studies" not in tables:
             from alembic import command as alembic_command
             from alembic.config import Config as AlembicConfig
 
             cfg = AlembicConfig(str(alembic_ini))
+            cfg.set_main_option("script_location", str(alembic_ini.parent / "alembic"))
             cfg.set_main_option("sqlalchemy.url", db_url)
             alembic_command.upgrade(cfg, "head")
 

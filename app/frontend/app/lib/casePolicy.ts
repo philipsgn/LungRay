@@ -18,11 +18,11 @@ export function deriveCaseCapabilities(input: CasePolicyInput) {
   if (!prediction) reason = "no_case";
   else if (busy) reason = "busy";
   else if (!caseSafe) reason = "unsafe";
-  else if (prediction.report?.is_blocked) reason = "backend_withheld";
+  else if (prediction.report?.is_blocked !== false || (prediction.report.status != null && prediction.report.status !== "GENERATED")) reason = "backend_withheld";
   else if (maskWarning || noActivation || auditPass === null || inLungRatio === null
     || !Number.isFinite(inLungRatio) || inLungRatio < 0 || inLungRatio > 1) reason = "unverified_xai";
   else if (inLungRatio < 0.80) reason = "low_energy";
-  else if (auditPass === false) reason = "unverified_xai";
+  else if (auditPass !== true) reason = "unverified_xai";
   return { caseSafe, canQueryReferences: caseSafe, canShowImpression: reason === null,
     canSignOff: reason === null, canExport: reason === null, reason };
 }

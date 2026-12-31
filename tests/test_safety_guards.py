@@ -174,6 +174,8 @@ def test_rag_endpoint_contract_and_validation() -> None:
     payload["is_safe"] = False
     blocked = post(payload).json()
     assert blocked["status"] == "BLOCKED_OOD" and blocked["retrieved_cards"] == []
+    assert post({"question": "Tuberculosis"}).json()["status"] == "BLOCKED_OOD"
+    assert post({"question": "Tuberculosis", "is_safe": "true"}).status_code == 422
     payload["in_lung_ratio"] = 1.5
     assert post(payload).status_code == 422
 

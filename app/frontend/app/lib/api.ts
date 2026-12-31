@@ -86,7 +86,7 @@ export async function predictImage(
     const formData = new FormData();
     formData.append("file", file);
     const response = await fetchWithTimeout<PredictionResponse>(
-      `${API_BASE}/api/v1/predict?model=${encodeURIComponent(model)}&failsafe_enabled=${failsafeEnabled}&tta_enabled=${ttaEnabled}`,
+      `${API_BASE}/api/v1/predict?model=${encodeURIComponent(model)}&failsafe_enabled=${failsafeEnabled}&tta_enabled=${ttaEnabled}&demo=true`,
       {
         method: "POST",
         body: formData,

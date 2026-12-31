@@ -898,6 +898,10 @@ class LungRayService:
             if is_ag_mtcnet
             else (self.convnext_thresholds if is_convnext else self.thresholds)
         )
+        if not is_convnext and model_name.strip().lower().replace("-", "_") not in {
+            "standard", "ag_mtcnet", "wsol", "resnet50", "ensemble"
+        }:
+            raise ValueError(f"Model unavailable: {model_name}")
         if is_ag_mtcnet:
             key = "ag_mtcnet"
         elif is_convnext:
@@ -936,6 +940,7 @@ class LungRayService:
         model_name: str = "standard",
         failsafe_enabled: bool = True,
         tta_enabled: bool = True,
+        demo: bool = False,
     ) -> dict[str, Any]:
         request_started_at = time.perf_counter()
         # Dynamic hot-reload check
@@ -953,6 +958,7 @@ class LungRayService:
         temperature = 1.0 if is_convnext else 1.20
         source_image = np.asarray(self._decode_uploaded_image(image_bytes))
         quality_reasons = self._input_quality_reasons(source_image)
+        retired = {"available": False, "status": "RETIRED"}
         if quality_reasons:
             # Input-quality rejects remain active even when the optional OOD
             # bypass is requested; blank/noise images never receive predictions.
@@ -976,7 +982,7 @@ class LungRayService:
                 "model_display_name": self.model_info.get(selected_key, {}).get("name", selected_key),
                 "head_a_prediction": head_a,
                 "head_b_tb_screening": head_b,
-                "head_c_covidx": head_c,
+                "head_c_covidx": retired if demo else head_c,
                 "inference_time_ms": round((time.perf_counter() - request_started_at) * 1000.0, 2),
                 "tta_enabled": False,
                 "passes_executed": 0,
@@ -1060,7 +1066,8 @@ class LungRayService:
             vals_c = [p_dense_c, p_wsol_c]
             if out_res is not None:
                 vals_c.append(p_res_c)
-            stds.append(float(np.std(vals_c)))
+            if not demo:
+                stds.append(float(np.std(vals_c)))
 
             mean_divergence = float(np.mean(stds))
             agreement_score = max(0.0, min(1.0, 1.0 - (mean_divergence * 2.0)))
@@ -1110,6 +1117,10 @@ class LungRayService:
                 "status": "MODEL_THRESHOLD_RESULT",
             }
 
+            if demo:
+                head_c_res = retired
+                for member in indiv_predictions.values():
+                    member.pop("head_c_covid", None)
             clinical_report = self.report_generator.generate(
                 predictions_a=head_a,
                 thresholds_a=head_a_thresholds,
@@ -1189,7 +1200,7 @@ class LungRayService:
             head_a.get(disease, 0.0) >= head_a_thresholds.get(disease, 0.45)
             for disease in ("Infiltration", "Consolidation", "Pneumonia")
         )
-        if (is_ag_mtcnet or convnext_gate is not None) and model_c_positive:
+        if not demo and (is_ag_mtcnet or convnext_gate is not None) and model_c_positive:
             try:
                 in_lung_ratio = self._audit_ag_covid_focus(
                     active_model, standard_tensor, source_image
@@ -1222,6 +1233,8 @@ class LungRayService:
         }
 
         # 3. Grounded Clinical Report (RAG-lite)
+        if demo:
+            head_c_res = retired
         clinical_report = self.report_generator.generate(
             predictions_a=head_a,
             thresholds_a=head_a_thresholds,
@@ -1305,32 +1318,27 @@ class LungRayService:
         image = self._decode_uploaded_image(image_bytes)
         image_np = np.array(image)
 
-        # Resolve disease name if not specified
-        if not target_disease_name:
-            if target_head == "head_a" and 0 <= target_class < len(NIH_14_DISEASES):
-                target_disease_name = NIH_14_DISEASES[target_class]
-            elif target_head == "head_b":
-                target_disease_name = "Tuberculosis"
-            elif target_head == "head_c":
-                target_disease_name = "COVID-19"
-            else:
-                target_disease_name = f"{target_head}_{target_class}"
+        # Never let a caller relabel a CAM or select another disease's threshold.
+        targets = {"head_a": NIH_14_DISEASES, "head_b": ["Tuberculosis"], "head_c": ["COVID-19"]}
+        labels = targets.get(target_head, [])
+        if not 0 <= target_class < len(labels):
+            raise ValueError("Invalid explanation target")
+        if target_disease_name and target_disease_name != labels[target_class]:
+            raise ValueError("Explanation target does not match class")
+        target_disease_name = labels[target_class]
 
         # Compute forward pass probability and threshold for target pathology
         with torch.no_grad():
             outputs = active_model(tensor)
             if target_head == "head_a":
                 target_prob = float(torch.sigmoid(outputs["head_a"])[0, target_class].item())
-                target_thresh = float(self._thresholds_for_task(active_thresholds, "head_a").get(target_disease_name, 0.5 if is_convnext else 0.45))
+                target_thresh = float(self._thresholds_for_task(active_thresholds, "head_a").get(target_disease_name, 0.5))
             elif target_head == "head_b":
                 target_prob = float(torch.sigmoid(outputs["head_b"])[0, 0].item())
-                target_thresh = float(self._thresholds_for_task(active_thresholds, "head_b").get("threshold", 0.5 if is_convnext else 0.45))
+                target_thresh = float(self._thresholds_for_task(active_thresholds, "head_b").get("threshold", 0.5))
             elif target_head == "head_c":
                 target_prob = self._covid_prob_from_logits(outputs["head_c"])
                 target_thresh = float(self._thresholds_for_task(active_thresholds, "head_c").get("threshold", 0.5 if is_convnext else 0.70))
-            else:
-                target_prob = 1.0
-                target_thresh = 0.5
         is_target_positive = bool(target_prob >= target_thresh)
 
         explainer = MultiScaleGradCAMPlusPlus(active_model)
@@ -1481,6 +1489,10 @@ class LungRayService:
             lesion_area_ratio = float(area_ratio)
 
         audit_pass = bool(in_lung_ratio >= 0.80) if mask_source == "dense_unet" else None
+        if model_name.lower() == "ensemble":
+            # The localization model is a proxy, not an explanation of the vote.
+            audit_pass = None
+            mask_warning = ("WSOL localization only. Ensemble attribution is unverified. " + mask_warning).strip()
 
         elapsed_ms = (time.perf_counter() - started_at) * 1000.0
         logger.info(

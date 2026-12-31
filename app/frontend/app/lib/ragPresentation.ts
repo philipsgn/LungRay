@@ -2,7 +2,17 @@ import type { PredictionResponse, RagQueryResponse } from "../types";
 
 /** A changed case or audit ratio must start a fresh RAG request/session. */
 export function clinicalRagContextKey(prediction: PredictionResponse, ratio: number | null): string {
-  return JSON.stringify([prediction, ratio]);
+  return JSON.stringify([prediction, ratio !== null && !Number.isFinite(ratio) ? "invalid" : ratio]);
+}
+
+/** A context-only answer has no extracts to verify, even if retrieval succeeded. */
+export function hasCitedExtracts(result: RagQueryResponse): boolean {
+  const { extracts, trailingText } = parseStructuredRagAnswer(result.answer);
+  const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
+  return Boolean(result.citations?.length && extracts.length && !trailingText &&
+    extracts.every(({ chunkId, label, body }) => result.retrieval_chunks?.some(chunk =>
+      chunk.chunk_id === chunkId && chunk.citations?.some(source => result.citations.includes(source)) &&
+      normalize(chunk.text) === normalize(label === chunkId ? body : `${label}: ${body}`))));
 }
 
 /** Legacy/offline responses never gain an unearned verification badge. */

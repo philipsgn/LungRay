@@ -64,7 +64,7 @@ async function transact<T>(mode: IDBTransactionMode, fallback: T,
 }
 
 function newestFirst(a: StoredScanRecord, b: StoredScanRecord): number {
-  return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0) || a.id.localeCompare(b.id);
+  return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0) || String(a.id).localeCompare(String(b.id));
 }
 
 export async function loadHistoryFromDb(): Promise<ScanHistoryItem[]> {
@@ -76,6 +76,8 @@ export async function loadHistoryFromDb(): Promise<ScanHistoryItem[]> {
   for (const record of records.sort(newestFirst).slice(0, MAX_HISTORY_ITEMS)) {
     try {
       const { fileBlob, mimeType, ...metadata } = record;
+      if (!(fileBlob instanceof Blob) || typeof record.id !== "string" || typeof record.filename !== "string"
+          || typeof record.summaryLabel !== "string" || !record.prediction || typeof record.prediction !== "object") continue;
       const file = new File([fileBlob], record.filename, { type: mimeType || "image/png" });
       // A timestamp alone is not a review of the current report contents.
       const validReview = hasCurrentReview(metadata.reportRevision, metadata.signedRevision, metadata.signedOffAt);

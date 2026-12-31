@@ -32,6 +32,8 @@ export function pacsPrediction(prediction: import("../types").PredictionResponse
   const visible = (text: string) => !retiredFinding.test(text);
   return { ...prediction, report: {
     ...report,
+    anatomical_locations: report.anatomical_locations?.filter(visible) ?? [],
+    disclaimer: visible(report.disclaimer) ? report.disclaimer : "",
     findings: report.findings?.filter(visible) ?? [],
     active_findings: report.active_findings?.filter(visible),
     icd10_codes: report.icd10_codes?.filter(visible) ?? [],
@@ -44,18 +46,40 @@ export function pacsHistoryItem(item: import("../components/ScanHistoryDrawer").
   const prediction = pacsPrediction(item.prediction);
   const retired = item.selectedHead === "head_c" || retiredFinding.test(item.selectedDiseaseName);
   const oldSummary = retiredFinding.test(item.summaryLabel);
-  if (!retired && !oldSummary && prediction === item.prediction) return item;
+  const unsafe = prediction.safety?.decision !== "ACCEPT" || prediction.safety.is_safe !== true || prediction.inference_source === "unavailable";
+  const retiredEdit = retiredFinding.test(item.customImpression ?? "");
+  if (!unsafe && !retired && !retiredEdit && !oldSummary && prediction === item.prediction) return item;
   return { ...item, prediction, signedRevision: null, signedOffAt: null,
-    summaryLabel: oldSummary ? "Review required" : item.summaryLabel,
-    customImpression: item.customImpression === item.prediction.report?.impression
+    ...(unsafe ? { tone: "rejected" as const } : {}),
+    summaryLabel: unsafe || oldSummary ? "Review required" : item.summaryLabel,
+    customImpression: unsafe ? "" : retiredEdit || item.customImpression === item.prediction.report?.impression
       ? prediction.report?.impression : item.customImpression,
-    ...(retired ? { selectedHead: "head_a", selectedClass: 0, selectedDiseaseName: "Atelectasis",
+    ...(unsafe || retired ? { selectedHead: "head_a", selectedClass: 0, selectedDiseaseName: "Atelectasis",
       heatmapUrl: null, contourUrl: null, inLungRatio: null, auditPass: null,
       maskWarning: "Select a finding to generate a new explanation.", noActivation: true } : {}),
   };
 }
 
+// Legacy scans predate per-study thresholds. Current responses take precedence.
+export const NIH_THRESHOLDS: Record<string, number> = {
+  Atelectasis: 0.4658,
+  Cardiomegaly: 0.485,
+  Effusion: 0.4844,
+  Infiltration: 0.5367,
+  Mass: 0.3831,
+  Nodule: 0.3891,
+  Pneumonia: 0.3957,
+  Pneumothorax: 0.4578,
+  Consolidation: 0.4419,
+  Edema: 0.4633,
+  Emphysema: 0.4284,
+  Fibrosis: 0.4309,
+  Pleural_Thickening: 0.4169,
+  Hernia: 0.3854,
+};
+
 export interface ThresholdAwarePrediction {
+  active_model?: string;
   head_a_prediction?: Record<string, number>;
   head_a_thresholds?: Record<string, number>;
   operating_thresholds?: Record<string, { triage: number | null; confirm: number | null; provenance?: string }>;
@@ -70,7 +94,10 @@ export function resolveDiseaseThreshold(
   diseaseId: string,
   fallbackThresholds: Record<string, number>
 ): number {
-  return prediction?.head_a_thresholds?.[diseaseId] ?? fallbackThresholds[diseaseId] ?? 0.35;
+  // Only legacy records without model identity may use the legacy cutoffs.
+  const threshold = prediction?.head_a_thresholds?.[diseaseId] ??
+    (prediction?.active_model ? Number.NaN : fallbackThresholds[diseaseId] ?? NIH_THRESHOLDS[diseaseId]);
+  return Number.isFinite(threshold) && threshold >= 0 && threshold <= 1 ? threshold : Number.NaN;
 }
 
 export function resolveOperatingThreshold(
@@ -122,7 +149,7 @@ export function countOperatingFindings(
   if (prediction.head_b_tb_screening?.is_positive) count += 1;
   if (prediction.head_a_prediction) {
     for (const [diseaseId, prob] of Object.entries(prediction.head_a_prediction)) {
-      if (typeof prob === "number" && Number.isFinite(prob) && prob >= resolveOperatingThreshold(diseaseId, mode, prediction, fallbackThresholds)) {
+      if (typeof prob === "number" && Number.isFinite(prob) && prob >= 0 && prob <= 1 && prob >= resolveOperatingThreshold(diseaseId, mode, prediction, fallbackThresholds)) {
         count += 1;
       }
     }
@@ -139,10 +166,29 @@ export function countDetectedFindings(
   if (prediction.head_b_tb_screening?.is_positive) count += 1;
   if (prediction.head_a_prediction) {
     for (const [diseaseId, prob] of Object.entries(prediction.head_a_prediction)) {
-      if (prob >= resolveDiseaseThreshold(prediction, diseaseId, fallbackThresholds)) {
+      if (Number.isFinite(prob) && prob >= 0 && prob <= 1 && prob >= resolveDiseaseThreshold(prediction, diseaseId, fallbackThresholds)) {
         count += 1;
       }
     }
   }
   return count;
+}
+
+/** Prefer a threshold-positive target, then rank by score within each group. */
+export function selectExplanationTarget(
+  prediction: ThresholdAwarePrediction & { head_b_tb_screening?: { tb_probability?: number } },
+  diseases: readonly { id: string }[],
+  fallback: Record<string, number>
+) {
+  const targets = diseases.map(({ id }, index) => {
+    const score = prediction.head_a_prediction?.[id];
+    if (score == null || !Number.isFinite(score) || score < 0 || score > 1) return null;
+    return { head: "head_a", index, name: id, score, positive: score >= resolveDiseaseThreshold(prediction, id, fallback) };
+  }).filter(target => target !== null);
+  const tb = prediction.head_b_tb_screening;
+  if (tb?.is_positive === true && tb.tb_probability != null && Number.isFinite(tb.tb_probability)
+      && tb.tb_probability >= 0 && tb.tb_probability <= 1) {
+    targets.push({ head: "head_b", index: 0, name: "Tuberculosis", score: tb.tb_probability, positive: true });
+  }
+  return targets.sort((a, b) => Number(b.positive) - Number(a.positive) || b.score - a.score)[0] ?? null;
 }

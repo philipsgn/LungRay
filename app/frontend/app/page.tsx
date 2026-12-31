@@ -52,7 +52,7 @@ export default function Home() {
         {tabs.map((tab,index) => <button key={tab.id} type="button" role="tab" id={`tab-${tab.id}`} aria-controls={`panel-${tab.id}`} aria-selected={c.activeTab===tab.id}
           tabIndex={c.activeTab===tab.id ? 0 : -1} onKeyDown={onTabKey} onClick={()=>c.chooseTab(tab.id)} className={`pacs-tab ${c.activeTab===tab.id ? "is-active" : ""}`}>
           <span className="pacs-tab-number">0{index+1}</span><tab.icon aria-hidden="true" size={18}/><span><strong>{tab.label}</strong><small>{tab.detail}</small></span>
-          {tab.id==="findings" && c.prediction && <span className="pacs-count">{c.findingsCount}</span>}
+          {tab.id==="findings" && c.capabilities.caseSafe && <span className="pacs-count">{c.findingsCount}</span>}
         </button>)}
       </nav>
       {c.error && <div role="alert" className="pacs-warning">{c.error}</div>}
@@ -63,8 +63,8 @@ export default function Home() {
             actionSlot={<div className="flex gap-2">{(c.loading || c.isExplaining) && <button type="button" className="pacs-quiet" onClick={c.handleCancelAnalysis}>{tr("Hủy chờ", "Cancel request")}</button>}<button type="button" className="pacs-primary" disabled={!c.file || c.loading || c.isExplaining || !c.availableModels.includes(c.selectedModel)} onClick={c.handleAnalyze}>{c.loading ? tr("Đang phân tích…", "Analyzing…") : tr("Chạy phân tích AI", "Run AI Analysis")}<ArrowRight size={16}/></button></div>}/>
           <div className="pacs-reading-grid">
             <HeatmapViewer key={c.previewUrl} isUnavailable={c.prediction?.inference_source==="unavailable"} original={c.previewUrl} heatmap={c.heatmapUrl} heatmapHasAlpha={c.heatmapHasAlpha}
-              contour={c.contourUrl} contourHasAlpha={c.contourHasAlpha} alpha={c.alpha} diseaseName={c.selectedDiseaseName} isGrounded={c.clinicalGrounding}
-              inLungRatio={c.maskWarning ? null : c.inLungRatio} isExplaining={c.isExplaining || c.loading} isRejected={c.prediction?.safety?.decision==="REJECT"}
+              contour={c.contourUrl} contourHasAlpha={c.contourHasAlpha} alpha={c.alpha} diseaseName={c.selectedDiseaseName} isGrounded={c.clinicalGrounding && c.explanationAuditPass === true}
+              inLungRatio={c.maskWarning ? null : c.inLungRatio} isExplaining={c.isExplaining || c.loading} isRejected={Boolean(c.prediction && !c.capabilities.caseSafe)}
               viewMode={c.viewMode} onViewModeChange={c.setViewMode} splitView={c.splitView} onSplitViewChange={c.setSplitView} inverted={c.inverted} zoom={c.zoom}
               brightness={c.brightness} contrast={c.contrast} ctrActive={c.ctrActive} onCtrToggle={()=>c.setCtrActive(v=>!v)} resetSignal={c.resetSignal} onResetViewport={c.handleResetViewport}/>
             <ViewportControlDock hasFile={Boolean(c.file)} prediction={c.prediction} loading={c.loading} isExplaining={c.isExplaining} findingsCount={c.findingsCount}
@@ -88,7 +88,7 @@ export default function Home() {
           canSignOff={c.capabilities.canSignOff} canExport={c.capabilities.canExport} withheldReason={c.reasonText} onSignOff={c.handleSignOffReport} onReopenReview={c.handleReopenReview} onOpenRag={()=>c.chooseTab("rag")}/> : empty(tr("Chưa có báo cáo", "No report yet"))}
       </section>
       <section id="panel-rag" role="tabpanel" aria-labelledby="tab-rag" tabIndex={0} hidden={c.activeTab!=="rag"} key={`rag-${c.caseVersion.current}`}>
-        {c.visitedTabs.includes("rag") && (c.prediction ? <div className="pacs-section-stack"><div className="pacs-panel-heading"><div><p className="pacs-eyebrow">GROUNDED REFERENCES</p><h2>{tr("Tri thức theo ca, có dẫn nguồn", "Case-grounded knowledge")}</h2><p>{tr("Tài liệu tham khảo giữ nguyên ngôn ngữ nguồn. Không phải kết luận chẩn đoán.", "Source extracts retain their original language. References do not establish a diagnosis.")}</p></div></div><ClinicalRagAssistant prediction={c.prediction} ratio={c.inLungRatio}/></div> : empty(tr("Chưa có ngữ cảnh ca", "No study context yet")))}
+        {c.visitedTabs.includes("rag") && (c.prediction ? <div className="pacs-section-stack"><div className="pacs-panel-heading"><div><p className="pacs-eyebrow">{tr("TÀI LIỆU THAM KHẢO", "GROUNDED REFERENCES")}</p><h2>{tr("Tri thức theo ca, có dẫn nguồn", "Case-grounded knowledge")}</h2><p>{tr("Tài liệu tham khảo giữ nguyên ngôn ngữ nguồn. Không phải kết luận chẩn đoán.", "Source extracts retain their original language. References do not establish a diagnosis.")}</p></div></div><ClinicalRagAssistant prediction={c.prediction} ratio={c.inLungRatio}/></div> : empty(tr("Chưa có ngữ cảnh ca", "No study context yet")))}
       </section>
       <footer className="pacs-workspace-footer"><span>LUNGRAY / RESEARCH WORKSTATION</span><span>{tr("Lịch sử lưu trên trình duyệt · Bản duyệt demo cục bộ", "Browser-local history · Local demo review only")}</span></footer>
     </main>

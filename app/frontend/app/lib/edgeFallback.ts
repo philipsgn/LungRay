@@ -39,6 +39,6 @@ export async function edgeExplainImage(
 }
 
 export async function edgeQueryClinicalRag(payload: RagQueryRequest): Promise<RagQueryResponse> {
-  if (!payload.is_safe) return { status: "BLOCKED_OOD", answer: "Safety lockout: no disease interpretation. Verify the input and repeat analysis.", citations: [], retrieved_cards: [] };
+  if (payload.is_safe !== true) return { status: "BLOCKED_OOD", answer: "Safety lockout: no disease interpretation. Verify the input and repeat analysis.", citations: [], retrieved_cards: [] };
   return { status: "UNAVAILABLE", answer: "Knowledge backend unavailable. No clinical guidance was retrieved; please retry.", citations: [], retrieved_cards: [] };
 }

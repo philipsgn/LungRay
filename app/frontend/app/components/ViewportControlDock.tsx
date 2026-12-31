@@ -102,7 +102,12 @@ export default function ViewportControlDock({
   const { tr } = useLocale();
   const busy = loading || isExplaining;
   const unsafe = Boolean(prediction && (prediction.safety?.is_safe !== true
-    || prediction.safety?.decision === "REJECT" || prediction.inference_source === "unavailable"));
+    || prediction.safety?.decision !== "ACCEPT" || prediction.inference_source === "unavailable"));
+  const classCount = NIH_14_DISEASES.length + 1;
+  const visible = !unsafe && !loading ? prediction : null;
+  const tb = visible?.head_b_tb_screening?.tb_probability;
+  const validScore = (score?: number): score is number => typeof score === "number" && score >= 0 && score <= 1;
+  const activePreset = brightness === WL_PRESETS[wlPreset]?.brightness && contrast === WL_PRESETS[wlPreset]?.contrast ? wlPreset : null;
   const [mobileSection, setMobileSection] = useState<"controls" | "pathologies">("controls");
 
   return (
@@ -121,7 +126,7 @@ export default function ViewportControlDock({
               : "text-[var(--muted)] hover:text-[var(--ink)]"
           }`}
         >
-          {tr("Hiển thị & W/L", "Display & W/L")}
+          {tr("Hiển thị & bộ lọc", "Display & filters")}
         </button>
         <button
           type="button"
@@ -132,8 +137,8 @@ export default function ViewportControlDock({
               : "text-[var(--muted)] hover:text-[var(--ink)]"
           }`}
         >
-          <span>{tr("Bệnh lý (16)", "Pathologies (16)")}</span>
-          {!loading && prediction && (
+          <span>{tr(`Bệnh lý (${classCount})`, `Pathologies (${classCount})`)}</span>
+          {visible && (
             <span className="px-1.5 py-0.2 rounded bg-[var(--bg)]/80 text-[10px] font-mono text-[var(--accent)] border border-[var(--accent)]/40">
               {findingsCount}
             </span>
@@ -157,7 +162,7 @@ export default function ViewportControlDock({
           <div className="flex items-center gap-1">
             <button
               type="button"
-              disabled={!hasFile}
+              disabled={!visible || busy || ctrActive || noActivation}
               onClick={() => onSplitViewChange(!splitView)}
               aria-pressed={splitView}
               className={`inline-flex items-center gap-1 min-h-8 px-2 py-1 rounded-lg border text-[10px] font-semibold transition-all ${
@@ -172,7 +177,7 @@ export default function ViewportControlDock({
             </button>
             <button
               type="button"
-              disabled={!hasFile}
+              disabled={!hasFile || unsafe || splitView}
               onClick={onCtrToggle}
               aria-pressed={ctrActive}
               className={`inline-flex items-center gap-1 min-h-8 px-2 py-1 rounded-lg border text-[10px] font-semibold transition-all ${
@@ -237,7 +242,7 @@ export default function ViewportControlDock({
                   key={m}
                   type="button"
                   aria-pressed={!splitView && viewMode === m}
-                  disabled={!hasFile}
+                  disabled={!hasFile || (m !== "raw" && (!visible || busy || noActivation))}
                   onClick={() => {
                     onViewModeChange(m);
                     onSplitViewChange(false);
@@ -306,18 +311,18 @@ export default function ViewportControlDock({
             type="range"
             min={0}
             max={100}
-            disabled={!hasFile}
+            disabled={!visible || busy || noActivation || (!splitView && (viewMode === "raw" || viewMode === "contour"))}
             value={alpha}
             onChange={(e) => onAlphaChange(Number(e.target.value))}
             className="w-full h-2 lg:h-1.5 bg-[var(--panel-card)] rounded appearance-none cursor-pointer accent-[var(--accent)] disabled:opacity-40"
           />
         </div>
 
-        {/* {tr("Cửa sổ / mức xám", "Window / Level")} Presets + Brightness/Contrast */}
+        {/* {tr("Bộ lọc hiển thị", "Display filters")} Presets + Brightness/Contrast */}
         <div className="pt-2 border-t border-[var(--line)]/70 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--muted)]">
-              {tr("Cửa sổ / mức xám", "Window / Level")}
+              {tr("Bộ lọc hiển thị", "Display filters")}
             </span>
             <div className="flex items-center gap-1">
               {(Object.keys(WL_PRESETS) as WindowPreset[]).map((key) => (
@@ -326,9 +331,9 @@ export default function ViewportControlDock({
                   type="button"
                   disabled={!hasFile}
                   onClick={() => onWlPresetChange(key)}
-                  aria-pressed={wlPreset === key}
+                  aria-pressed={activePreset === key}
                   className={`min-h-8 px-2 py-1 rounded-lg text-[10px] font-semibold transition-colors ${
-                    wlPreset === key
+                    activePreset === key
                       ? "bg-[var(--accent)] text-[#05080E]"
                       : "bg-[var(--panel-card)] text-[var(--muted)] hover:text-[var(--ink)]"
                   } disabled:opacity-40`}
@@ -388,10 +393,10 @@ export default function ViewportControlDock({
               {tr("Bệnh lý cần giải thích", "Target Pathology")}
             </h3>
             <p className="text-[10px] text-[var(--muted)]">
-              {tr("Chọn để xem định vị Grad-CAM++", "Select to inspect Grad-CAM++ localization")}
+              {tr("Chọn để xem định vị Grad-CAM", "Select to inspect Grad-CAM localization")}
             </p>
           </div>
-          <span className="text-[10px] font-mono text-[var(--accent)]">{tr("16 nhãn bệnh", "16 Classes")}</span>
+          <span className="text-[10px] font-mono text-[var(--accent)]">{tr(`${classCount} nhãn bệnh`, `${classCount} Classes`)}</span>
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -399,28 +404,28 @@ export default function ViewportControlDock({
             type="button"
             onClick={() => onSelectPathology("head_b", 0, "Tuberculosis")}
             aria-pressed={selectedHead === "head_b"}
-            disabled={!prediction || unsafe || isExplaining}
+            disabled={!validScore(tb) || busy}
             className={`min-h-9 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition-all flex items-center gap-1 ${
               selectedHead === "head_b"
                 ? "bg-[#0A7A74] text-white border-[var(--accent)] shadow-sm shadow-[var(--accent)]/20"
-                : prediction?.head_b_tb_screening?.is_positive
+                : validScore(tb) && visible?.head_b_tb_screening?.is_positive
                 ? "bg-amber-950/60 text-amber-300 border-amber-700"
                 : "bg-[var(--panel-card)] text-[var(--muted)] border-[var(--line)] hover:text-[var(--ink)]"
             } disabled:opacity-40`}
           >
             <span>TB</span>
-            {prediction && (
+            {validScore(tb) && (
               <span className="font-mono text-[10px] opacity-80">
-                {((prediction.head_b_tb_screening?.tb_probability ?? 0) * 100).toFixed(0)}%
+                {(tb * 100).toFixed(0)}%
               </span>
             )}
           </button>
 
           {NIH_14_DISEASES.map((d, idx) => {
             const isSelected = selectedHead === "head_a" && selectedClass === idx;
-            const prob = prediction?.head_a_prediction?.[d.id] ?? 0;
+            const prob = visible?.head_a_prediction?.[d.id];
             const isPos = Boolean(
-              prediction && prob >= resolveDiseaseThreshold(prediction, d.id, NIH_THRESHOLDS)
+              validScore(prob) && Number.isFinite(visible?.head_a_thresholds?.[d.id]) && prob >= resolveDiseaseThreshold(visible, d.id, NIH_THRESHOLDS)
             );
 
             return (
@@ -429,7 +434,7 @@ export default function ViewportControlDock({
                 type="button"
                 onClick={() => onSelectPathology("head_a", idx, d.id)}
                 aria-pressed={isSelected}
-                disabled={!prediction || unsafe || isExplaining}
+                disabled={!validScore(prob) || busy}
                 className={`min-h-9 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition-all flex items-center gap-1 ${
                   isSelected
                     ? "bg-[#0A7A74] text-white border-[var(--accent)] shadow-sm shadow-[var(--accent)]/20"
@@ -439,7 +444,7 @@ export default function ViewportControlDock({
                 } disabled:opacity-40`}
               >
                 <span>{d.name}</span>
-                {prediction && (
+                {validScore(prob) && (
                   <span className="font-mono text-[10px] opacity-75">
                     {(prob * 100).toFixed(0)}%
                   </span>
@@ -452,17 +457,17 @@ export default function ViewportControlDock({
         {/* Compact Telemetry & Guidance Footer */}
         {((!loading && prediction) || maskWarning || noActivation || isExplaining) && (
           <div className="pt-2 border-t border-[var(--line)]/70 space-y-2">
-            {!loading && prediction && (
+            {visible && (
               <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
                 <div className="px-2.5 py-1.5 rounded-lg bg-[var(--bg)] border border-[var(--line)] flex items-center justify-between">
                   <span className="text-[var(--muted)] text-[10px]">{tr("THỜI GIAN", "LATENCY")}</span>
                   <span className="text-[var(--ink)] font-bold">
-                    {prediction.inference_time_ms.toFixed(0)} ms
+                    {Number.isFinite(visible.inference_time_ms) ? `${visible.inference_time_ms.toFixed(0)} ms` : "—"}
                   </span>
                 </div>
                 <div className="px-2.5 py-1.5 rounded-lg bg-[var(--bg)] border border-[var(--line)] flex items-center justify-between">
                   <span className="text-[var(--muted)] text-[10px]">
-                    {isExplaining ? "CAM++" : tr("PHÁT HIỆN", "DETECTED")}
+                    {isExplaining ? "CAM" : tr("PHÁT HIỆN", "DETECTED")}
                   </span>
                   <span className="text-[var(--accent)] font-bold flex items-center gap-1">
                     {isExplaining ? (
@@ -477,12 +482,12 @@ export default function ViewportControlDock({
                 </div>
               </div>
             )}
-            {noActivation && (
+            {visible && noActivation && (
               <div role="status" className="rounded-lg border border-amber-800/70 bg-amber-950/35 px-2.5 py-1.5 text-[11px] text-amber-200 leading-snug">
-                No focal activation for {selectedDiseaseName}. Try switching {tr("Phạm vi giải phẫu", "Anatomical Scope")} to Full Frame.
+                {tr(`Không có kích hoạt khu trú cho ${selectedDiseaseName}.`, `No focal activation for ${selectedDiseaseName}.`)}
               </div>
             )}
-            {maskWarning && (
+            {visible && maskWarning && (
               <div role="status" className="rounded-lg border border-amber-800/70 bg-amber-950/35 px-2.5 py-1.5 text-[11px] text-amber-200 leading-snug">
                 {maskWarning}
                 {inLungRatio !== null && inLungRatio !== undefined

@@ -42,13 +42,14 @@ test("Accepted cases retain educational retrieval while the automated report is 
   const html = renderToStaticMarkup(React.createElement(Assistant, { prediction, ratio: .23 }));
   assert.match(html, /Clinical inquiry/); assert.match(html, /automated impression is withheld/);
   assert.match(html, /Reference retrieval does not confirm a diagnosis/);
-  assert.doesNotMatch(html, /Radiograph flagged as OOD/);
+  assert.doesNotMatch(html, /Case references are locked/);
 });
 
 test("RAG rejects unknown safety and unavailable inference without claiming verification", () => {
   for (const prediction of [{}, { safety: { is_safe: true } }, { safety: { is_safe: false, decision: "REJECT" } }, { safety: { is_safe: true, decision: "ACCEPT" }, inference_source: "unavailable" }]) {
     const html = renderToStaticMarkup(React.createElement(Assistant, { prediction, ratio: null }));
-    assert.match(html, /Radiograph flagged as OOD/); assert.doesNotMatch(html, /<form/);
+    assert.match(html, /Case references are locked/); assert.doesNotMatch(html, /<form/);
+    assert.doesNotMatch(html, /Radiograph flagged as OOD/);
     assert.doesNotMatch(html, /Citation Verified/);
   }
 });

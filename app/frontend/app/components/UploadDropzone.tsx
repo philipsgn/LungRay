@@ -28,37 +28,6 @@ interface UploadDropzoneProps {
   actionSlot?: React.ReactNode;
 }
 
-const PRESETS = [
-  {
-    id: "01_normal_cxr.png",
-    name: "Normal Control",
-    desc: "Clear parenchyma, sharp costophrenic angles, normal cardiac silhouette.",
-    badge: "Normal",
-    badgeColor: "text-emerald-400 bg-emerald-950/60 border-emerald-800",
-  },
-  {
-    id: "02_effusion_cardiomegaly.png",
-    name: "Effusion & Cardiomegaly",
-    desc: "Bilateral fluid layering with enlarged cardiac silhouette.",
-    badge: "Effusion",
-    badgeColor: "text-sky-300 bg-sky-950/60 border-sky-800",
-  },
-  {
-    id: "03_active_tuberculosis.png",
-    name: "Active Tuberculosis",
-    desc: "Bilateral upper-zone infiltrates and apical cavitation.",
-    badge: "Active TB",
-    badgeColor: "text-amber-300 bg-amber-950/60 border-amber-800",
-  },
-  {
-    id: "04_ood_anomaly_synthetic.png",
-    name: "Out-of-Distribution Noise",
-    desc: "Extreme Gaussian noise / corrupt projection for safety testing.",
-    badge: "OOD Noise",
-    badgeColor: "text-rose-300 bg-rose-950/60 border-rose-800",
-  },
-];
-
 export default function UploadDropzone({
   onFileSelect,
   disabled = false,
@@ -67,6 +36,36 @@ export default function UploadDropzone({
   actionSlot,
 }: UploadDropzoneProps) {
   const { tr } = useLocale();
+  const PRESETS = [
+    {
+      id: "01_normal_cxr.png",
+      name: tr("Đối chứng bình thường", "Normal Control"),
+      desc: tr("Nhu mô phổi sáng, góc sườn hoành nhọn, bóng tim bình thường.", "Clear parenchyma, sharp costophrenic angles, normal cardiac silhouette."),
+      badge: tr("Bình thường", "Normal"),
+      badgeColor: "text-emerald-400 bg-emerald-950/60 border-emerald-800",
+    },
+    {
+      id: "02_effusion_cardiomegaly.png",
+      name: tr("Tràn dịch và tim to", "Effusion & Cardiomegaly"),
+      desc: tr("Tràn dịch hai bên kèm bóng tim to.", "Bilateral fluid layering with enlarged cardiac silhouette."),
+      badge: tr("Tràn dịch", "Effusion"),
+      badgeColor: "text-sky-300 bg-sky-950/60 border-sky-800",
+    },
+    {
+      id: "03_active_tuberculosis.png",
+      name: tr("Lao phổi hoạt động", "Active Tuberculosis"),
+      desc: tr("Thâm nhiễm vùng trên hai phổi và hang ở đỉnh phổi.", "Bilateral upper-zone infiltrates and apical cavitation."),
+      badge: tr("Lao hoạt động", "Active TB"),
+      badgeColor: "text-amber-300 bg-amber-950/60 border-amber-800",
+    },
+    {
+      id: "04_ood_anomaly_synthetic.png",
+      name: tr("Nhiễu ngoài phân phối", "Out-of-Distribution Noise"),
+      desc: tr("Ảnh nhiễu tổng hợp dùng để kiểm tra tính năng an toàn.", "Extreme Gaussian noise / corrupt projection for safety testing."),
+      badge: tr("Nhiễu OOD", "OOD Noise"),
+      badgeColor: "text-rose-300 bg-rose-950/60 border-rose-800",
+    },
+  ];
   const [sampleError, setSampleError] = useState<string | null>(null);
   const inspectionVersion = useRef(0);
   const sampleRequest = useRef<AbortController | null>(null);
@@ -207,7 +206,7 @@ export default function UploadDropzone({
         <div className="bg-amber-950/40 border border-amber-800/80 rounded-xl p-2.5 px-3.5 text-xs text-amber-200 flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
           <span>
-            {tr("Kích thước ảnh khác chuẩn", "Non-standard image dimensions")} ({dimWarning.width}×{dimWarning.height} px, {tr("tỷ lệ", "aspect")} {dimWarning.ratio}). {tr("LungRay tự chuẩn hóa về 512×512.", "LungRay normalizes automatically to 512×512.")}
+            {tr("Kích thước ảnh khác chuẩn", "Non-standard image dimensions")} ({dimWarning.width}×{dimWarning.height} px, {tr("tỷ lệ", "aspect")} {dimWarning.ratio}). {tr("Kích thước được điều chỉnh theo mô hình.", "The image is resized for the selected model.")}
           </span>
         </div>
       )}

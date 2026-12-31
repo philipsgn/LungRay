@@ -17,6 +17,35 @@ from app.backend.main import app
 from app.backend.services import LungRayService
 
 
+@pytest.mark.parametrize("model", ["standard", "ensemble"])
+def test_demo_excludes_exploratory_scores_and_report(client: TestClient, model: str) -> None:
+    response = client.post(
+        "/api/v1/predict", params={"model": model, "demo": True},
+        files={"file": ("cxr.png", _make_image_bytes(), "image/png")},
+    )
+    assert response.status_code == 200
+    prediction = response.json()
+    assert prediction["active_model"] == model
+    assert prediction["head_c_covidx"] == {"available": False, "status": "RETIRED"}
+    assert prediction["in_lung_energy_ratio"] is None
+    assert "covid" not in str(prediction["report"]).lower()
+    assert "head_c" not in str(prediction["individual_model_predictions"])
+
+
+@pytest.mark.parametrize("fields", [
+    {"target_head": "head_a", "target_class": -1},
+    {"target_head": "head_a", "target_class": 14},
+    {"target_head": "head_a", "target_class": 1, "target_disease_name": "Mass"},
+    {"target_head": "head_b", "target_class": 1},
+    {"target_head": "unknown"},
+    {"model": "unknown"},
+])
+def test_invalid_explanation_is_rejected(client: TestClient, fields: dict) -> None:
+    response = client.post("/api/v1/explain", data=fields,
+                           files={"file": ("cxr.png", _make_image_bytes(), "image/png")})
+    assert response.status_code == 422
+
+
 def test_explain_covid_probability_uses_correct_activation() -> None:
     assert LungRayService._covid_prob_from_logits(torch.tensor([[0.0]])) == pytest.approx(0.5)
     expected = torch.softmax(torch.tensor([[0.0, 1.0, 2.0]]), dim=-1)[0, 2].item()
@@ -487,6 +516,9 @@ def test_explain_with_ensemble_model(client: TestClient) -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload["target_disease_name"] == "Tuberculosis"
+    assert payload["active_model"] == "wsol"
+    assert payload["audit_pass"] is None
+    assert "Ensemble" in payload["mask_warning"]
     assert payload["heatmap_base64"] != ""
 
 
