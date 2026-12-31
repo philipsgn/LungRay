@@ -9,14 +9,16 @@ require.extensions[".ts"] = (module, filename) => module._compile(ts.transpileMo
 const { deriveCaseCapabilities, hasCurrentReview } = require("../app/lib/casePolicy.ts");
 const { countDetectedFindings } = require("../app/lib/pacsUtils.ts");
 const api = require("../app/lib/api.ts");
-const safe = { safety:{decision:"ACCEPT",is_safe:true}, report:{is_blocked:false}, head_a_prediction:{Effusion:.9} };
+const safe = { safety:{decision:"ACCEPT",is_safe:true}, report:{is_blocked:false,status:"GENERATED"}, head_a_prediction:{Effusion:.9} };
 const input = {prediction:safe,busy:false,inLungRatio:.8,auditPass:true,maskWarning:"",noActivation:false};
 
 test("One report policy locks signoff/export at unsafe, low, missing and invalid XAI states",()=>{
   assert.equal(deriveCaseCapabilities(input).canSignOff,true);
   for(const patch of [{busy:true},{inLungRatio:.7999},{inLungRatio:null},{inLungRatio:NaN},{inLungRatio:1.01},
     {auditPass:null},{auditPass:false},{maskWarning:"Morphology fallback"},{noActivation:true},
-    {prediction:null},{prediction:{...safe,report:{is_blocked:true}}},
+    {prediction:null},{prediction:{...safe,report:{is_blocked:true,status:"BLOCKED"}}},
+    {prediction:{...safe,report:{is_blocked:false}}},
+    {prediction:{...safe,report:{is_blocked:false,status:"PENDING"}}},
     {prediction:{...safe,safety:{decision:"REJECT",is_safe:false}}},{prediction:{...safe,safety:undefined}}]) {
     const c=deriveCaseCapabilities({...input,...patch});
     assert.equal(c.canSignOff,false);assert.equal(c.canExport,false);assert.equal(c.canShowImpression,false);

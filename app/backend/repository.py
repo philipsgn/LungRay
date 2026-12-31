@@ -463,11 +463,13 @@ class ClinicalRepository:
             if study is None or study.image_sha256 != image_hash or study.model_id != model_id:
                 return False
             if (
-                audit_pass is True
-                and isinstance(in_lung_energy_ratio, (int, float))
+                isinstance(in_lung_energy_ratio, (int, float))
                 and not isinstance(in_lung_energy_ratio, bool)
                 and math.isfinite(float(in_lung_energy_ratio))
-                and 0.80 <= float(in_lung_energy_ratio) <= 1.0
+                and (
+                    (audit_pass is True and 0.80 <= float(in_lung_energy_ratio) <= 1.0)
+                    or (audit_pass is False and 0.0 <= float(in_lung_energy_ratio) < 0.80)
+                )
             ):
                 study.in_lung_energy_ratio = float(in_lung_energy_ratio)
             else:

@@ -368,7 +368,7 @@ test("Findings count uses backend calibrated thresholds and zeros on REJECT", ()
     safety: { decision: "ACCEPT", is_safe: true },
     head_a_prediction: { Cardiomegaly: 0.39, Effusion: 0.60, Hernia: 0.05 },
     head_a_thresholds: { Cardiomegaly: 0.1856, Effusion: 0.4424, Hernia: 0.003 },
-    head_b_tb_screening: { is_positive: true },
+    head_b_tb_screening: { is_positive: true, tb_probability: 0.90, threshold: 0.50 },
     head_c_covidx: { is_positive: true }, // hidden research output must not increment the PACS count
   };
   assert.equal(resolveDiseaseThreshold(prediction, "Cardiomegaly", fallback), 0.1856);

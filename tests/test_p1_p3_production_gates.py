@@ -132,3 +132,60 @@ def test_database_ready_idempotent(tmp_path, monkeypatch):
     engine = create_db_engine(url)
     assert {"studies", "study_predictions", "alembic_version"} <= set(inspect(engine).get_table_names())
     engine.dispose()
+
+
+def test_record_study_xai_persists_failed_ratios_for_drift_alerts(tmp_path):
+    url = f"sqlite:///{(tmp_path / 'xai_telemetry.db').as_posix()}"
+    engine = create_db_engine(url)
+    repo = ClinicalRepository(init_database(engine, auto_create=True))
+    for i in range(20):
+        img = f"case-{i}".encode()
+        sid, _, _ = repo.record_prediction(
+            prediction_payload={
+                "active_model": "standard",
+                "inference_time_ms": 100.0,
+                "safety": {"decision": "ACCEPT", "is_safe": True, "energy_score": 6.0, "entropy_score": 0.4},
+                "head_a_prediction": {"Effusion": 0.1},
+                "head_b_tb_screening": {"tb_probability": 0.1, "threshold": 0.5, "is_positive": False},
+                "report": {"status": "GENERATED", "is_blocked": False},
+            },
+            image_bytes=img,
+            filename=f"{i}.png",
+            request_id=f"req-{i}",
+            calibration_version="model_native_threshold",
+            operating_thresholds={},
+        )
+        passed = i >= 2
+        ratio = 0.88 if passed else 0.42
+        assert repo.record_study_xai(sid, img, ratio, passed, model_id="standard") is True
+    summary = MetricsSummaryResponse(**repo.get_metrics_summary())
+    model_stats = summary.by_model["standard"]
+    assert model_stats.xai_evaluated_count == 20
+    assert model_stats.xai_audit_pass_rate == pytest.approx(0.90)
+    assert any(a.model_id == "standard" and a.metric == "xai_failure_rate" for a in summary.drift_alerts)
+    # Invalid/contradictory audit (ratio >= 0.80 with audit_pass=False) is still rejected as None
+    bad_img = b"contradictory"
+    bad_sid, _, _ = repo.record_prediction(
+        prediction_payload={
+            "active_model": "standard",
+            "inference_time_ms": 100.0,
+            "safety": {"decision": "ACCEPT", "is_safe": True, "energy_score": 6.0, "entropy_score": 0.4},
+            "head_a_prediction": {"Effusion": 0.1},
+            "report": {"status": "GENERATED", "is_blocked": False},
+        },
+        image_bytes=bad_img,
+        filename="bad.png",
+        request_id="req-bad",
+        calibration_version="model_native_threshold",
+        operating_thresholds={},
+    )
+    assert repo.record_study_xai(bad_sid, bad_img, 0.91, False, model_id="standard") is True
+    assert repo.get_study_safety(bad_sid)["in_lung_energy_ratio"] is None
+    engine.dispose()
+
+
+def test_dockerfile_hf_enforces_production_env_and_healthy_check():
+    dockerfile = (ROOT / "Dockerfile.hf").read_text(encoding="utf-8")
+    assert "LUNGRAY_ENV=production" in dockerfile
+    assert "status')=='healthy'" in dockerfile or 'status")=="healthy"' in dockerfile
+

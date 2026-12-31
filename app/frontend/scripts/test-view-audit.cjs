@@ -44,3 +44,19 @@ test("Split comparison and CTR measurements are mutually exclusive", () => {
   assert.match(render(Viewer, { ...props, splitView: true }), /<button[^>]*disabled[^>]*>[^<]*<svg[^>]*lucide-ruler/);
   assert.match(render(Viewer, { ...props, ctrActive: true }), /<button[^>]*disabled[^>]*>[^<]*<svg[^>]*lucide-columns/);
 });
+
+test("Unfitted TB hides raw % and disables Viewport target and finding counts", () => {
+  const { countOperatingFindings, countDetectedFindings, selectExplanationTarget } = require("../app/lib/pacsUtils.ts");
+  const pred = {
+    safety: { decision: "ACCEPT", is_safe: true },
+    head_a_prediction: { Effusion: 0.1 },
+    head_a_thresholds: { Effusion: 0.5 },
+    head_b_tb_screening: { tb_probability: 0.87, threshold: null, fitted: false, is_positive: true },
+  };
+  const html = render(Dock, { ...base, prediction: pred });
+  assert.doesNotMatch(html, /87%/);
+  assert.match(html, /<button[^>]*disabled[^>]*><span>TB<\/span>/);
+  assert.equal(countOperatingFindings(pred, "confirm", {}), 0);
+  assert.equal(countDetectedFindings(pred, {}), 0);
+  assert.equal(selectExplanationTarget(pred, [{ id: "Effusion" }], {})?.head, "head_a");
+});

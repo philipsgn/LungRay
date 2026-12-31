@@ -1,5 +1,5 @@
 FROM python:3.11-slim
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/home/user HF_HOME=/home/user/.cache/huggingface LUNGRAY_SERVING_PROFILE=standard OMP_NUM_THREADS=2 NO_ALBUMENTATIONS_UPDATE=1
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/home/user HF_HOME=/home/user/.cache/huggingface LUNGRAY_ENV=production LUNGRAY_SERVING_PROFILE=standard OMP_NUM_THREADS=2 NO_ALBUMENTATIONS_UPDATE=1
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --uid 1000 user
 WORKDIR /app
@@ -12,5 +12,5 @@ RUN mkdir -p /app/checkpoints /app/data && chown user:user /app/checkpoints /app
 USER user
 RUN test -f alembic.ini && test -d alembic/versions && python -c "from deploy.hf.start import validate_serving_artifacts; validate_serving_artifacts()"
 EXPOSE 7860
-HEALTHCHECK --interval=30s --timeout=10s --start-period=120s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/health')"
+HEALTHCHECK --interval=30s --timeout=10s --start-period=120s CMD python -c "import json,sys,urllib.request; d=json.loads(urllib.request.urlopen('http://127.0.0.1:7860/health').read()); sys.exit(0 if d.get('status')=='healthy' else 1)"
 CMD ["python", "deploy/hf/start.py"]

@@ -16,7 +16,7 @@ test("A lower score exceeding its own cutoff takes precedence over a below-cutof
   assert.deepEqual(selectExplanationTarget(prediction, diseases, {}), {
     head: "head_a", index: 1, name: "Hernia", score: .04, positive: true,
   });
-  prediction.head_b_tb_screening = { is_positive: true, tb_probability: .15 };
+  prediction.head_b_tb_screening = { is_positive: true, tb_probability: .15, threshold: .10 };
   assert.equal(selectExplanationTarget(prediction, diseases, {}).head, "head_b");
   assert.equal(selectExplanationTarget({head_a_prediction: { Effusion: Infinity, Hernia: -1 }}, diseases, {}), null);
   assert.ok(Number.isNaN(resolveDiseaseThreshold({}, "unknown", {})));

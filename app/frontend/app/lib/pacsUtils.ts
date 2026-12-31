@@ -83,7 +83,7 @@ export interface ThresholdAwarePrediction {
   head_a_prediction?: Record<string, number>;
   head_a_thresholds?: Record<string, number | null>;
   operating_thresholds?: Record<string, { triage: number | null; confirm: number | null; provenance?: string }>;
-  head_b_tb_screening?: { is_positive?: boolean | null };
+  head_b_tb_screening?: { is_positive?: boolean | null; tb_probability?: number; threshold?: number | null; fitted?: boolean };
   head_c_covidx?: { is_positive?: boolean };
   safety?: { decision?: string; is_safe?: boolean };
   inference_source?: string;
@@ -136,6 +136,22 @@ export function classifyOperatingTier(
   return probability >= fallback ? "CONFIRM" : "NORMAL";
 }
 
+function isValidTbPositive(tb: ThresholdAwarePrediction["head_b_tb_screening"] | undefined): boolean {
+  return Boolean(
+    tb &&
+    tb.fitted !== false &&
+    tb.is_positive === true &&
+    typeof tb.tb_probability === "number" &&
+    Number.isFinite(tb.tb_probability) &&
+    tb.tb_probability >= 0 &&
+    tb.tb_probability <= 1 &&
+    typeof tb.threshold === "number" &&
+    Number.isFinite(tb.threshold) &&
+    tb.threshold >= 0 &&
+    tb.threshold <= 1
+  );
+}
+
 export function countOperatingFindings(
   prediction: ThresholdAwarePrediction | null | undefined,
   mode: "triage" | "confirm",
@@ -143,7 +159,7 @@ export function countOperatingFindings(
 ): number {
   if (!prediction || prediction.safety?.decision !== "ACCEPT" || prediction.safety.is_safe !== true || prediction.inference_source === "unavailable") return 0;
   let count = 0;
-  if (prediction.head_b_tb_screening?.is_positive) count += 1;
+  if (isValidTbPositive(prediction.head_b_tb_screening)) count += 1;
   if (prediction.head_a_prediction) {
     for (const [diseaseId, prob] of Object.entries(prediction.head_a_prediction)) {
       if (typeof prob === "number" && Number.isFinite(prob) && prob >= 0 && prob <= 1 && prob >= resolveOperatingThreshold(diseaseId, mode, prediction, fallbackThresholds)) {
@@ -160,7 +176,7 @@ export function countDetectedFindings(
 ): number {
   if (!prediction || prediction.safety?.decision !== "ACCEPT" || prediction.safety.is_safe !== true || prediction.inference_source === "unavailable") return 0;
   let count = 0;
-  if (prediction.head_b_tb_screening?.is_positive) count += 1;
+  if (isValidTbPositive(prediction.head_b_tb_screening)) count += 1;
   if (prediction.head_a_prediction) {
     for (const [diseaseId, prob] of Object.entries(prediction.head_a_prediction)) {
       if (Number.isFinite(prob) && prob >= 0 && prob <= 1 && prob >= resolveDiseaseThreshold(prediction, diseaseId, fallbackThresholds)) {
@@ -173,7 +189,7 @@ export function countDetectedFindings(
 
 /** Prefer a threshold-positive target, then rank by score within each group. */
 export function selectExplanationTarget(
-  prediction: ThresholdAwarePrediction & { head_b_tb_screening?: { tb_probability?: number } },
+  prediction: ThresholdAwarePrediction & { head_b_tb_screening?: { tb_probability?: number; threshold?: number | null; fitted?: boolean } },
   diseases: readonly { id: string }[],
   fallback: Record<string, number>
 ) {
@@ -183,9 +199,8 @@ export function selectExplanationTarget(
     return { head: "head_a", index, name: id, score, positive: score >= resolveDiseaseThreshold(prediction, id, fallback) };
   }).filter(target => target !== null);
   const tb = prediction.head_b_tb_screening;
-  if (tb?.is_positive === true && tb.tb_probability != null && Number.isFinite(tb.tb_probability)
-      && tb.tb_probability >= 0 && tb.tb_probability <= 1) {
-    targets.push({ head: "head_b", index: 0, name: "Tuberculosis", score: tb.tb_probability, positive: true });
+  if (isValidTbPositive(tb)) {
+    targets.push({ head: "head_b", index: 0, name: "Tuberculosis", score: tb!.tb_probability as number, positive: true });
   }
   return targets.sort((a, b) => Number(b.positive) - Number(a.positive) || b.score - a.score)[0] ?? null;
 }

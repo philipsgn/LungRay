@@ -106,7 +106,9 @@ export default function ViewportControlDock({
   const classCount = NIH_14_DISEASES.length + 1;
   const visible = !unsafe && !loading ? prediction : null;
   const tb = visible?.head_b_tb_screening?.tb_probability;
-  const validScore = (score?: number): score is number => typeof score === "number" && score >= 0 && score <= 1;
+  const tbThreshold = visible?.head_b_tb_screening?.threshold;
+  const validScore = (score?: number | null): score is number => typeof score === "number" && score >= 0 && score <= 1;
+  const tbFitted = visible?.head_b_tb_screening?.fitted !== false && validScore(tb) && validScore(tbThreshold);
   const activePreset = brightness === WL_PRESETS[wlPreset]?.brightness && contrast === WL_PRESETS[wlPreset]?.contrast ? wlPreset : null;
   const [mobileSection, setMobileSection] = useState<"controls" | "pathologies">("controls");
 
@@ -404,17 +406,17 @@ export default function ViewportControlDock({
             type="button"
             onClick={() => onSelectPathology("head_b", 0, "Tuberculosis")}
             aria-pressed={selectedHead === "head_b"}
-            disabled={!validScore(tb) || busy}
+            disabled={!tbFitted || busy}
             className={`min-h-9 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition-all flex items-center gap-1 ${
               selectedHead === "head_b"
                 ? "bg-[#0A7A74] text-white border-[var(--accent)] shadow-sm shadow-[var(--accent)]/20"
-                : validScore(tb) && visible?.head_b_tb_screening?.is_positive
+                : tbFitted && visible?.head_b_tb_screening?.is_positive
                 ? "bg-amber-950/60 text-amber-300 border-amber-700"
                 : "bg-[var(--panel-card)] text-[var(--muted)] border-[var(--line)] hover:text-[var(--ink)]"
             } disabled:opacity-40`}
           >
             <span>TB</span>
-            {validScore(tb) && (
+            {tbFitted && validScore(tb) && (
               <span className="font-mono text-[10px] opacity-80">
                 {(tb * 100).toFixed(0)}%
               </span>
