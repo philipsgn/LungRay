@@ -3,28 +3,17 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const ts = require("typescript");
-const vm = require("node:vm");
+const React = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
 
-function loadPlainSummary() {
-  const pacsPath = path.resolve(__dirname, "../app/lib/pacsUtils.ts");
-  const plainPath = path.resolve(__dirname, "../app/lib/plainSummary.ts");
-  const compile = (filePath) =>
-    ts.transpileModule(fs.readFileSync(filePath, "utf8"), {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-    }).outputText;
-
-  const pacsMod = { exports: {} };
-  vm.runInNewContext(compile(pacsPath), { exports: pacsMod.exports, module: pacsMod, require });
-  const plainMod = { exports: {} };
-  vm.runInNewContext(compile(plainPath), {
-    exports: plainMod.exports,
-    module: plainMod,
-    require: (name) => (name === "./pacsUtils" ? pacsMod.exports : require(name)),
-  });
-  return plainMod.exports;
+for (const extension of [".ts", ".tsx"]) {
+  require.extensions[extension] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX }
+  }).outputText, filename);
 }
-
-const { buildTabSummary, collectPositivePlainFindings, plainDiseaseLabel } = loadPlainSummary();
+const { buildTabSummary, collectPositivePlainFindings, plainDiseaseLabel } = require("../app/lib/plainSummary.ts");
+const Report = require("../app/components/ClinicalReportPanel.tsx").default;
+const Callout = require("../app/components/PlainSummaryCallout.tsx").default;
 
 const baseSafe = {
   inference_source: "backend",
@@ -119,6 +108,107 @@ test("Hardened edge cases: pending audit, invalid ratio, empty scores, missing r
 
   const rExplaining = buildTabSummary("report", { prediction: baseSafe, locale: "vi", isExplaining: true });
   assert.equal(rExplaining.tone, "idle");
+});
+
+const cleared = { prediction: baseSafe, locale: "en", canShowImpression: true, auditPass: true, inLungRatio: .8 };
+
+test("Report and references use report cutoffs even when Findings defaults to confirm", () => {
+  const prediction = { ...baseSafe, operating_thresholds: { Nodule: { triage: .19, confirm: .7 } } };
+  const ctx = { ...cleared, prediction };
+  assert.doesNotMatch(buildTabSummary("findings", ctx).text, /nodule/i);
+  assert.match(buildTabSummary("findings", { ...ctx, operatingMode: "triage" }).text, /nodule/i);
+  for (const tab of ["report", "rag"]) assert.match(buildTabSummary(tab, ctx).text, /nodule/i);
+});
+
+test("A short list never describes additional positives as below cutoff", () => {
+  const prediction = { ...baseSafe, head_a_prediction: { Mass: .9, Nodule: .8, Effusion: .7, Edema: .6 },
+    head_a_thresholds: { Mass: .2, Nodule: .2, Effusion: .2, Edema: .2 } };
+  for (const locale of ["en", "vi"]) {
+    const s = buildTabSummary("findings", { ...cleared, prediction, locale });
+    assert.doesNotMatch(s.text, /remaining evaluated items are below|còn lại hiện chưa vượt/i);
+    assert.match(s.text, /including|bao gồm/i);
+  }
+});
+
+test("Unknown, retired and unfitted targets cannot inject public text or masquerade as NIH findings", () => {
+  for (const id of ["head_c", "Head C", "COVID-19", "U07.1", "90% FastAPI src/private.json", "constructor", "Tuberculosis"]) {
+    const prediction = { ...baseSafe, head_a_prediction: { [id]: .9 }, head_a_thresholds: { [id]: .1 } };
+    assert.equal(collectPositivePlainFindings(prediction).length, 0);
+    for (const locale of ["en", "vi"]) {
+      for (const tab of ["viewport", "findings", "report", "rag"]) {
+        const s = buildTabSummary(tab, { ...cleared, prediction, locale, selectedDiseaseName: id });
+        assert.doesNotMatch(s.title + s.text, /%|FastAPI|private|covid|head[ _]c|U07|undefined|tuberculosis|lao phổi/i);
+      }
+    }
+  }
+});
+
+test("Invalid scores, cutoffs and indeterminate TB decisions cannot imply a result", () => {
+  const tb = { fitted: true, tb_probability: .9, threshold: .5, is_positive: true };
+  const predictions = [
+    ...[{ tb_probability: 1.2 }, { tb_probability: -1 }, { threshold: -1 }, { threshold: 2 },
+      { is_positive: null }, { is_positive: false }].map(patch =>
+      ({ ...baseSafe, head_a_prediction: {}, head_b_tb_screening: { ...tb, ...patch } })),
+    ...[-.1, 1.1, NaN, Infinity, null, "0.8"].flatMap(value => [
+      { ...baseSafe, head_a_prediction: { Nodule: value }, head_b_tb_screening: undefined },
+      { ...baseSafe, head_a_prediction: { Nodule: .8 }, operating_thresholds: { Nodule: { confirm: value } }, head_b_tb_screening: undefined },
+    ]),
+  ];
+  for (const prediction of predictions) {
+    assert.equal(collectPositivePlainFindings(prediction).length, 0);
+    const s = buildTabSummary("findings", { ...cleared, prediction });
+    assert.equal(s.tone, "caution");
+    assert.doesNotMatch(s.text, /tuberculosis|no screening signal|below cutoff/i);
+  }
+  assert.match(buildTabSummary("findings", { ...cleared, prediction: { ...baseSafe, head_b_tb_screening: tb } }).text, /tuberculosis/i);
+});
+
+test("Unverified focus never gives a safe overlay or a case-specific reference takeaway", () => {
+  for (const patch of [{ auditPass: null }, { auditPass: false }, { isExplaining: true }, { maskWarning: "proxy" },
+    { noActivation: true }, ...[null, undefined, -.1, .799, 1.01, NaN].map(inLungRatio => ({ inLungRatio }))]) {
+    const ctx = { ...cleared, ...patch };
+    assert.notEqual(buildTabSummary("viewport", ctx).tone, "safe");
+    assert.notEqual(buildTabSummary("rag", ctx).tone, "safe");
+    assert.doesNotMatch(buildTabSummary("rag", ctx).text, /nodule/i);
+    assert.doesNotMatch(buildTabSummary("report", ctx).text, /nodule/i);
+  }
+  assert.equal(buildTabSummary("viewport", cleared).tone, "safe");
+  for (const patch of [{ canShowImpression: undefined }, { canShowImpression: false }, { withheldReason: "hold" },
+    ...[undefined, { is_blocked: false }, { is_blocked: false, status: "BLOCKED" },
+      { is_blocked: true, status: "GENERATED" }].map(report => ({ prediction: { ...baseSafe, report } }))]) {
+    for (const tab of ["report", "rag"]) assert.doesNotMatch(buildTabSummary(tab, { ...cleared, ...patch }).text, /nodule/i);
+  }
+});
+
+test("Withheld impressions cannot reappear through prefilled review notes", () => {
+  const props = { ...cleared, canSignOff: true, canExport: true, customImpression: baseSafe.report.impression,
+    onImpressionChange() {}, filename: "scan.png", selectedModel: "standard" };
+  const render = patch => renderToStaticMarkup(React.createElement(Report, { ...props, ...patch }));
+  for (const patch of [{ isExplaining: true }, { withheldReason: "Focus unavailable" },
+    { prediction: { ...baseSafe, inference_source: "unavailable" } },
+    { prediction: { ...baseSafe, safety: { decision: "REJECT", is_safe: false } } },
+    ...[undefined, "BLOCKED"].map(status => ({ prediction: { ...baseSafe, report: { ...baseSafe.report, status } } }))]) {
+    const html = render(patch);
+    assert.doesNotMatch(html, /Review nodule\.|small lung nodule/i);
+    for (const id of ["report-print", "report-pdf", "report-signoff"]) {
+      assert.match(html, new RegExp('<button[^>]*data-testid="' + id + '"[^>]*disabled'));
+    }
+  }
+  assert.match(render({ withheldReason: "Focus unavailable", customImpression: "Independent note" }), /Independent note/);
+  assert.match(render({}), /<textarea[^>]*>Review nodule\.<\/textarea>/);
+});
+
+test("Rendered bilingual callouts exclude raw percentages, retired labels and internal details", () => {
+  const unsafeText = "98% head_c COVID-19 FastAPI src/private.json";
+  for (const locale of ["vi", "en"]) {
+    for (const tab of ["viewport", "findings", "report", "rag"]) {
+      for (const patch of [{}, { maskWarning: unsafeText }, { withheldReason: unsafeText }, { auditPass: null },
+        { prediction: { ...baseSafe, safety: { decision: "REJECT", is_safe: false, rejection_reasons: [unsafeText] } } }]) {
+        const html = renderToStaticMarkup(React.createElement(Callout, { ...cleared, tab, locale, selectedDiseaseName: unsafeText, ...patch }));
+        assert.doesNotMatch(html, /%|head_c|covid|fastapi|private\.json/i);
+      }
+    }
+  }
 });
 
 test("All 4 Demo tabs keep existing % dashboards while mounting PlainSummaryCallout", () => {

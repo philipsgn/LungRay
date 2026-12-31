@@ -19,6 +19,7 @@ export default function Home() {
   const { locale, tr } = useLocale();
   const explanationContext = {
     isExplaining: c.isExplaining || c.loading,
+    canShowImpression: c.capabilities.canShowImpression,
     auditPass: c.explanationAuditPass,
     inLungRatio: c.inLungRatio,
     maskWarning: c.maskWarning,

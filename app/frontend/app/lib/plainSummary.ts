@@ -1,4 +1,4 @@
-import { NIH_THRESHOLDS, resolveOperatingThreshold } from "./pacsUtils";
+import { NIH_THRESHOLDS, resolveDiseaseThreshold, resolveOperatingThreshold } from "./pacsUtils";
 import type { OperatingMode, PredictionResponse } from "../types";
 import type { Locale } from "./locale";
 
@@ -11,7 +11,9 @@ export interface PlainSummaryResult {
   text: string;
 }
 
-const RETIRED_RE = /covid|head_c|sars-?cov/i;
+function validScore(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+}
 
 export const PLAIN_DISEASE_NAMES: Record<string, { vi: string; en: string }> = {
   Atelectasis: { vi: "xẹp một phần nhu mô phổi", en: "partial lung collapse (atelectasis)" },
@@ -32,11 +34,9 @@ export const PLAIN_DISEASE_NAMES: Record<string, { vi: string; en: string }> = {
 };
 
 export function plainDiseaseLabel(id: string | undefined | null, locale: Locale): string {
-  if (!id || RETIRED_RE.test(id)) return locale === "vi" ? "vùng đang kiểm tra" : "selected finding";
-  const normalized = id.trim();
-  const entry = PLAIN_DISEASE_NAMES[normalized] ?? PLAIN_DISEASE_NAMES[normalized.replace(/\s+/g, "_")];
-  if (entry) return locale === "vi" ? entry.vi : entry.en;
-  return normalized.replace(/_/g, " ").toLowerCase();
+  const key = typeof id === "string" ? id.trim().replace(/\s+/g, "_") : "";
+  if (Object.hasOwn(PLAIN_DISEASE_NAMES, key)) return PLAIN_DISEASE_NAMES[key][locale];
+  return locale === "vi" ? "vùng đang kiểm tra" : "selected finding";
 }
 
 function isCaseSafe(prediction: PredictionResponse | null | undefined): boolean {
@@ -48,41 +48,51 @@ function isCaseSafe(prediction: PredictionResponse | null | undefined): boolean 
   );
 }
 
+function validTbResult(tb: PredictionResponse["head_b_tb_screening"] | undefined) {
+  return tb && tb.fitted !== false && validScore(tb.tb_probability) && validScore(tb.threshold)
+    && tb.is_positive === (tb.tb_probability >= tb.threshold);
+}
+
+// Use the same cutoff as the visible panel. The report can use triage even in confirm view.
+function summarizeScores(
+  prediction: PredictionResponse,
+  fallback: Record<string, number>,
+  mode: OperatingMode | "report",
+  locale: Locale
+) {
+  const scored: { label: string; score: number }[] = [];
+  let evaluatedCount = 0;
+  const nihLabels = Object.keys(NIH_THRESHOLDS);
+  for (const id of nihLabels) {
+    const score = prediction.head_a_prediction?.[id];
+    const cutoff = mode === "report"
+      ? resolveDiseaseThreshold(prediction, id, fallback)
+      : resolveOperatingThreshold(id, mode, prediction, fallback);
+    if (!validScore(score) || !validScore(cutoff)) continue;
+    evaluatedCount++;
+    if (score >= cutoff) scored.push({ label: plainDiseaseLabel(id, locale), score });
+  }
+  const tb = prediction.head_b_tb_screening;
+  if (validTbResult(tb)) {
+    evaluatedCount++;
+    if (tb.is_positive) scored.push({ label: plainDiseaseLabel("Tuberculosis", locale), score: tb.tb_probability });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return {
+    positives: scored.slice(0, 3).map(item => item.label),
+    evaluatedCount,
+    incomplete: evaluatedCount < nihLabels.length + 1,
+  };
+}
+
 export function collectPositivePlainFindings(
   prediction: PredictionResponse | null | undefined,
   fallbackThresholds: Record<string, number> = NIH_THRESHOLDS,
   mode: OperatingMode = "confirm",
   locale: Locale = "vi"
 ): string[] {
-  if (!isCaseSafe(prediction) || !prediction) return [];
-  const scored: { label: string; score: number }[] = [];
-
-  if (prediction.head_a_prediction) {
-    for (const [id, score] of Object.entries(prediction.head_a_prediction)) {
-      if (RETIRED_RE.test(id)) continue;
-      if (typeof score !== "number" || !Number.isFinite(score) || score < 0 || score > 1) continue;
-      const cutoff = resolveOperatingThreshold(id, mode, prediction, fallbackThresholds);
-      if (Number.isFinite(cutoff) && score >= cutoff) {
-        scored.push({ label: plainDiseaseLabel(id, locale), score });
-      }
-    }
-  }
-
-  const tb = prediction.head_b_tb_screening;
-  if (
-    tb &&
-    tb.fitted !== false &&
-    tb.is_positive === true &&
-    typeof tb.tb_probability === "number" &&
-    Number.isFinite(tb.tb_probability) &&
-    typeof tb.threshold === "number" &&
-    Number.isFinite(tb.threshold)
-  ) {
-    scored.push({ label: plainDiseaseLabel("Tuberculosis", locale), score: tb.tb_probability });
-  }
-
-  scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, 3).map((item) => item.label);
+  if (!prediction || !isCaseSafe(prediction)) return [];
+  return summarizeScores(prediction, fallbackThresholds, mode, locale).positives;
 }
 
 function formatList(items: string[], locale: Locale): string {
@@ -91,44 +101,6 @@ function formatList(items: string[], locale: Locale): string {
   const head = items.slice(0, -1).join(", ");
   const tail = items[items.length - 1];
   return locale === "vi" ? `${head} và ${tail}` : `${head}, and ${tail}`;
-}
-
-function isValidRatio(value: number | null | undefined): boolean {
-  return value === undefined || value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1);
-}
-
-function summarizeCoverage(
-  prediction: PredictionResponse,
-  fallbackThresholds: Record<string, number>,
-  mode: OperatingMode
-): { evaluatedCount: number; skippedCount: number } {
-  let evaluatedCount = 0;
-  let skippedCount = 0;
-  const preds = prediction.head_a_prediction;
-  if (preds && typeof preds === "object") {
-    for (const [id, score] of Object.entries(preds)) {
-      if (RETIRED_RE.test(id)) continue;
-      if (typeof score !== "number" || !Number.isFinite(score) || score < 0 || score > 1) {
-        skippedCount += 1;
-        continue;
-      }
-      const cutoff = resolveOperatingThreshold(id, mode, prediction, fallbackThresholds);
-      if (Number.isFinite(cutoff)) evaluatedCount += 1;
-      else skippedCount += 1;
-    }
-  }
-  const tb = prediction.head_b_tb_screening;
-  if (tb) {
-    const validTb =
-      tb.fitted !== false &&
-      typeof tb.tb_probability === "number" &&
-      Number.isFinite(tb.tb_probability) &&
-      typeof tb.threshold === "number" &&
-      Number.isFinite(tb.threshold);
-    if (validTb) evaluatedCount += 1;
-    else skippedCount += 1;
-  }
-  return { evaluatedCount, skippedCount };
 }
 
 export interface PlainSummaryContext {
@@ -188,11 +160,13 @@ export function buildTabSummary(tab: SummaryTab, ctx: PlainSummaryContext): Plai
     };
   }
 
-  const mode = ctx.operatingMode ?? "confirm";
-  const fallback = ctx.fallbackThresholds ?? NIH_THRESHOLDS;
-  const positives = collectPositivePlainFindings(prediction, fallback, mode, locale);
-  const { evaluatedCount, skippedCount } = summarizeCoverage(prediction, fallback, mode);
-  const findingText = formatList(positives, locale);
+  const ratio = ctx.inLungRatio;
+  const invalidRatio = ratio != null && !validScore(ratio);
+  const focusIssue = invalidRatio || (ratio != null && ratio < 0.8) || ctx.auditPass === false
+    || Boolean(ctx.maskWarning) || ctx.noActivation;
+  const verifiedFocus = !focusIssue && ctx.auditPass === true && validScore(ratio);
+  const reportBlocked = prediction.report?.is_blocked !== false || prediction.report.status !== "GENERATED"
+    || ctx.canShowImpression !== true || ctx.withheldReason;
 
   if (tab === "viewport") {
     if (ctx.isExplaining) {
@@ -205,8 +179,10 @@ export function buildTabSummary(tab: SummaryTab, ctx: PlainSummaryContext): Plai
         ),
       };
     }
-    const target = plainDiseaseLabel(ctx.selectedDiseaseName, locale);
-    if (!isValidRatio(ctx.inLungRatio) || ctx.auditPass === false || Boolean(ctx.maskWarning) || ctx.noActivation) {
+    const selected = typeof ctx.selectedDiseaseName === "string" ? ctx.selectedDiseaseName.trim() : "";
+    const target = plainDiseaseLabel(selected === "Tuberculosis" && !validTbResult(prediction.head_b_tb_screening)
+      ? undefined : selected, locale);
+    if (focusIssue) {
       return {
         tone: "caution",
         title: t("Cần xem kỹ phim gốc", "Inspect the original film"),
@@ -216,7 +192,7 @@ export function buildTabSummary(tab: SummaryTab, ctx: PlainSummaryContext): Plai
         ),
       };
     }
-    if (ctx.auditPass !== true) {
+    if (!verifiedFocus) {
       return {
         tone: "caution",
         title: t("Bản đồ tham khảo chưa xác nhận vùng tập trung", "Focus check pending"),
@@ -236,6 +212,12 @@ export function buildTabSummary(tab: SummaryTab, ctx: PlainSummaryContext): Plai
     };
   }
 
+  const mode = ctx.operatingMode === "triage" ? "triage" : "confirm";
+  const { positives, evaluatedCount, incomplete } = summarizeScores(
+    prediction, ctx.fallbackThresholds ?? NIH_THRESHOLDS, tab === "findings" ? mode : "report", locale
+  );
+  const findingText = formatList(positives, locale);
+
   if (tab === "findings") {
     if (evaluatedCount === 0) {
       return {
@@ -247,10 +229,10 @@ export function buildTabSummary(tab: SummaryTab, ctx: PlainSummaryContext): Plai
         ),
       };
     }
-    const partialNote = skippedCount > 0
+    const partialNote = incomplete
       ? t(
-          " Một số mục chưa có ngưỡng đánh giá riêng nên cần bác sĩ xem thêm trực tiếp.",
-          " Some items do not have an active cutoff yet and require direct physician review."
+          " Một số mục thiếu điểm số hoặc chưa có ngưỡng đánh giá riêng. Hãy nhờ bác sĩ xem thêm phim gốc.",
+          " Some scores or cutoffs are missing. Please review the original image with a doctor."
         )
       : "";
     if (positives.length > 0) {
@@ -258,17 +240,17 @@ export function buildTabSummary(tab: SummaryTab, ctx: PlainSummaryContext): Plai
         tone: "caution",
         title: t("Tóm tắt dấu hiệu nổi bật", "Key signal summary"),
         text: t(
-          `Ở chế độ ${mode === "triage" ? "sàng lọc" : "xác nhận"}, hệ thống ghi nhận tín hiệu cần chú ý ở ${findingText}; các dấu hiệu đã có ngưỡng còn lại hiện chưa vượt ngưỡng. Đây chỉ là gợi ý ban đầu — hãy bấm vào từng thẻ để xem vị trí trên phim và trao đổi cùng bác sĩ.`,
-          `In ${mode} view, the system flags signals worth reviewing for ${findingText}; the remaining evaluated items are below cutoff. These are preliminary cues — click any card to inspect its region and discuss with a doctor.`
+          `Ở chế độ ${mode === "triage" ? "sàng lọc" : "xác nhận"}, các dấu hiệu cần xem thêm bao gồm ${findingText}. Hãy chọn từng thẻ để xem vị trí trên phim và trao đổi với bác sĩ.`,
+          `In ${mode} view, the model flagged findings for review, including ${findingText}. Select a card to see the area on the image and discuss it with a doctor.`
         ) + partialNote,
       };
     }
-    if (skippedCount > 0) {
+    if (incomplete) {
       return {
         tone: "caution",
         title: t("Tóm tắt dấu hiệu nổi bật", "Key signal summary"),
         text: t(
-          `Ở chế độ ${mode === "triage" ? "sàng lọc" : "xác nhận"}, các mục đã có ngưỡng chưa ghi nhận tín hiệu vượt ngưỡng.` ,
+          `Ở chế độ ${mode === "triage" ? "sàng lọc" : "xác nhận"}, các mục đã đánh giá đều dưới ngưỡng cảnh báo.`,
           `In ${mode} view, evaluated items with active cutoffs did not cross the threshold.`
         ) + partialNote,
       };
@@ -294,9 +276,9 @@ export function buildTabSummary(tab: SummaryTab, ctx: PlainSummaryContext): Plai
         ),
       };
     }
-    const reportBlocked =
-      prediction.report?.is_blocked !== false || prediction.report?.status !== "GENERATED";
-    if (ctx.withheldReason || ctx.canShowImpression === false || reportBlocked) {
+    // The report panel supplies the controller's clearance. Explicit focus data must agree with it.
+    const hasFocusData = "auditPass" in ctx || "inLungRatio" in ctx;
+    if (reportBlocked || focusIssue || (hasFocusData && !verifiedFocus)) {
       return {
         tone: "caution",
         title: t("Chưa tự động đưa ra kết luận", "Automated conclusion withheld"),
@@ -321,18 +303,18 @@ export function buildTabSummary(tab: SummaryTab, ctx: PlainSummaryContext): Plai
         tone: "caution",
         title: t("Kết luận ngắn gọn dễ hiểu", "Plain-language takeaway"),
         text: t(
-          `Phim này có tín hiệu gợi ý cần bác sĩ xem thêm ở ${findingText}. Bạn có thể mang bản tham khảo và phim X-quang gốc khi đi khám; kết luận cuối cùng luôn do bác sĩ chuyên khoa quyết định.`,
-          `This film shows signals worth physician review for ${findingText}. You can bring this reference sheet and original radiograph to your appointment; final diagnosis always belongs to your doctor.`
+          `Các dấu hiệu cần bác sĩ xem thêm trên phim bao gồm ${findingText}. Hãy mang phim gốc khi đi khám để bác sĩ đối chiếu.`,
+          `Findings for your doctor to review include ${findingText}. Bring the original image to your appointment. Only a clinician can confirm a diagnosis.`
         ),
       };
     }
-    if (skippedCount > 0) {
+    if (incomplete) {
       return {
         tone: "caution",
         title: t("Kết luận ngắn gọn dễ hiểu", "Plain-language takeaway"),
         text: t(
-          "Các mục đã có ngưỡng hiện chưa vượt ngưỡng cảnh báo, nhưng một số mục chưa có ngưỡng riêng nên cần bác sĩ đối chiếu trực tiếp phim gốc.",
-          "Evaluated items with active cutoffs are below threshold, but some items lack an active cutoff and require direct review of the original radiograph."
+          "Các mục đã đánh giá đều dưới ngưỡng cảnh báo. Một số mục thiếu điểm số hoặc ngưỡng đánh giá nên bác sĩ cần xem thêm phim gốc.",
+          "The items assessed were below cutoff. Some scores or cutoffs are missing, so please review the original image with a doctor."
         ),
       };
     }
@@ -347,7 +329,7 @@ export function buildTabSummary(tab: SummaryTab, ctx: PlainSummaryContext): Plai
   }
 
   // tab === "rag"
-  if (!isValidRatio(ctx.inLungRatio)) {
+  if (invalidRatio) {
     return {
       tone: "locked",
       title: t("Tạm khóa để đảm bảo an toàn", "Paused for safety"),
@@ -357,15 +339,22 @@ export function buildTabSummary(tab: SummaryTab, ctx: PlainSummaryContext): Plai
       ),
     };
   }
-  const topic = positives.length > 0
-    ? findingText
-    : plainDiseaseLabel(ctx.selectedDiseaseName, locale);
+  if (ctx.isExplaining || reportBlocked || !verifiedFocus || !positives.length) {
+    return {
+      tone: ctx.isExplaining ? "idle" : "caution",
+      title: t("Cách dùng tài liệu tham khảo", "Using the references"),
+      text: t(
+        "Bạn có thể tra cứu thông tin y khoa để trao đổi với bác sĩ. Tài liệu tham khảo không xác nhận chẩn đoán cho ca này.",
+        "You can look up medical information to discuss with your doctor. References cannot confirm a diagnosis for this scan."
+      ),
+    };
+  }
   return {
     tone: "safe",
     title: t("Tài liệu này giúp ích gì?", "What these references cover"),
     text: t(
-      `Phần dưới tổng hợp các đoạn trích y khoa đáng tin cậy liên quan tới ${topic}, giữ nguyên văn nguồn để bác sĩ và người bệnh cùng đối chiếu dễ dàng. Đây là thông tin nền tảng, không phải phác đồ điều trị cá nhân.`,
-      `Below are verbatim medical reference extracts related to ${topic}, preserved in their original wording so doctors and patients can check trusted context together. This is background information, not personalized treatment advice.`
+      `Bạn có thể tra cứu thêm về ${findingText} để trao đổi với bác sĩ. Các trích dẫn giữ nguyên ngôn ngữ gốc và chỉ dùng để tham khảo.`,
+      `You can look up ${findingText} to discuss with your doctor. Excerpts stay in their original language and provide general information only.`
     ),
   };
 }
