@@ -19,7 +19,7 @@ const prediction = () => ({
   head_b_tb_screening: { tb_probability: .82, threshold: .95, is_positive: false },
   head_c_covidx: { covid_probability: .95, threshold: .6123, model_is_positive: true, is_positive: false,
     status: "EXPLORATORY", guardrail_reasons: ["Only 23% of energy is inside lung mask."] },
-  report: { is_blocked: false, impression: "SOURCE_MEDICAL_IMPRESSION", recommendations: ["Original medical recommendation."], disclaimer: "Research only." },
+  report: { status: "GENERATED", is_blocked: false, impression: "SOURCE_MEDICAL_IMPRESSION", recommendations: ["Original medical recommendation."], disclaimer: "Research only." },
 });
 const dashboardProps = data => ({ prediction: data, selectedHead: "head_a", selectedClass: 1, onSelectPathology() {} });
 const reportProps = data => ({ prediction: data, filename: "sample.png", selectedModel: "convnext_tiny", previewUrl: null,

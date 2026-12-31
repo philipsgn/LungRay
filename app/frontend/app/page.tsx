@@ -17,6 +17,13 @@ import { Monitor, BarChart3, FileText, BookOpen, ArrowRight, ShieldCheck, Shield
 export default function Home() {
   const c = usePacsController();
   const { locale, tr } = useLocale();
+  const explanationContext = {
+    isExplaining: c.isExplaining || c.loading,
+    auditPass: c.explanationAuditPass,
+    inLungRatio: c.inLungRatio,
+    maskWarning: c.maskWarning,
+    noActivation: c.noActivation,
+  };
   const tabs = [
     { id: "viewport" as const, label: tr("Đọc phim", "Viewport"), detail: tr("Ảnh & công cụ", "Image & tools"), icon: Monitor },
     { id: "findings" as const, label: tr("Phát hiện", "Findings"), detail: tr("Điểm số & ngưỡng", "Scores & thresholds"), icon: BarChart3 },
@@ -62,7 +69,7 @@ export default function Home() {
         <div className="pacs-section-stack">
           <UploadDropzone onFileSelect={c.handleFileSelect} disabled={c.loading} hasFile={Boolean(c.file)} activeFileName={c.file?.name}
             actionSlot={<div className="flex gap-2">{(c.loading || c.isExplaining) && <button type="button" className="pacs-quiet" onClick={c.handleCancelAnalysis}>{tr("Hủy chờ", "Cancel request")}</button>}<button type="button" className="pacs-primary" disabled={!c.file || c.loading || c.isExplaining || !c.availableModels.includes(c.selectedModel)} onClick={c.handleAnalyze}>{c.loading ? tr("Đang phân tích…", "Analyzing…") : tr("Chạy phân tích AI", "Run AI Analysis")}<ArrowRight size={16}/></button></div>}/>
-          {c.prediction && <PlainSummaryCallout tab="viewport" prediction={c.prediction} locale={locale} selectedDiseaseName={c.selectedDiseaseName} isExplaining={c.isExplaining || c.loading} auditPass={c.explanationAuditPass} maskWarning={c.maskWarning} noActivation={c.noActivation} />}
+          {c.prediction && <PlainSummaryCallout tab="viewport" prediction={c.prediction} locale={locale} selectedDiseaseName={c.selectedDiseaseName} {...explanationContext} />}
           <div className="pacs-reading-grid">
             <HeatmapViewer key={c.previewUrl} isUnavailable={c.prediction?.inference_source==="unavailable"} original={c.previewUrl} heatmap={c.heatmapUrl} heatmapHasAlpha={c.heatmapHasAlpha}
               contour={c.contourUrl} contourHasAlpha={c.contourHasAlpha} alpha={c.alpha} diseaseName={c.selectedDiseaseName} isGrounded={c.clinicalGrounding && c.explanationAuditPass === true}
@@ -90,7 +97,7 @@ export default function Home() {
           canSignOff={c.capabilities.canSignOff} canExport={c.capabilities.canExport} withheldReason={c.reasonText} onSignOff={c.handleSignOffReport} onReopenReview={c.handleReopenReview} onOpenRag={()=>c.chooseTab("rag")}/> : empty(tr("Chưa có báo cáo", "No report yet"))}
       </section>
       <section id="panel-rag" role="tabpanel" aria-labelledby="tab-rag" tabIndex={0} hidden={c.activeTab!=="rag"} key={`rag-${c.caseVersion.current}`}>
-        {c.visitedTabs.includes("rag") && (c.prediction ? <div className="pacs-section-stack"><div className="pacs-panel-heading"><div><p className="pacs-eyebrow">{tr("TÀI LIỆU THAM KHẢO", "GROUNDED REFERENCES")}</p><h2>{tr("Tri thức theo ca, có dẫn nguồn", "Case-grounded knowledge")}</h2><p>{tr("Tài liệu tham khảo giữ nguyên ngôn ngữ nguồn. Không phải kết luận chẩn đoán.", "Source extracts retain their original language. References do not establish a diagnosis.")}</p></div></div><PlainSummaryCallout tab="rag" prediction={c.prediction} locale={locale} selectedDiseaseName={c.selectedDiseaseName} /><ClinicalRagAssistant prediction={c.prediction} ratio={c.inLungRatio}/></div> : empty(tr("Chưa có ngữ cảnh ca", "No study context yet")))}
+        {c.visitedTabs.includes("rag") && (c.prediction ? <div className="pacs-section-stack"><div className="pacs-panel-heading"><div><p className="pacs-eyebrow">{tr("TÀI LIỆU THAM KHẢO", "GROUNDED REFERENCES")}</p><h2>{tr("Tri thức theo ca, có dẫn nguồn", "Case-grounded knowledge")}</h2><p>{tr("Tài liệu tham khảo giữ nguyên ngôn ngữ nguồn. Không phải kết luận chẩn đoán.", "Source extracts retain their original language. References do not establish a diagnosis.")}</p></div></div><PlainSummaryCallout tab="rag" prediction={c.prediction} locale={locale} selectedDiseaseName={c.selectedDiseaseName} {...explanationContext} /><ClinicalRagAssistant prediction={c.prediction} ratio={c.inLungRatio}/></div> : empty(tr("Chưa có ngữ cảnh ca", "No study context yet")))}
       </section>
       <footer className="pacs-workspace-footer"><span>LUNGRAY / RESEARCH WORKSTATION</span><span>{tr("Lịch sử lưu trên trình duyệt · Bản duyệt demo cục bộ", "Browser-local history · Local demo review only")}</span></footer>
     </main>

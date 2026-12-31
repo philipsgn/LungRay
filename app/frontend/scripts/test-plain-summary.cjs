@@ -92,8 +92,33 @@ test("Uncalibrated TB (fitted=false) never appears as a positive plain-language 
   };
   assert.deepEqual(Array.from(collectPositivePlainFindings(tbOnly, {}, "confirm", "vi")), []);
   const s = buildTabSummary("findings", { prediction: tbOnly, locale: "vi", operatingMode: "confirm" });
-  assert.equal(s.tone, "safe");
+  assert.equal(s.tone, "caution");
   assert.doesNotMatch(s.text, /lao phổi/i);
+  assert.match(s.text, /chưa có ngưỡng đánh giá riêng/);
+});
+
+test("Hardened edge cases: pending audit, invalid ratio, empty scores, missing report status, explaining state", () => {
+  const vpPending = buildTabSummary("viewport", { prediction: baseSafe, locale: "vi", selectedDiseaseName: "Nodule", auditPass: null });
+  assert.equal(vpPending.tone, "caution");
+
+  const vpInvalid = buildTabSummary("viewport", { prediction: baseSafe, locale: "en", selectedDiseaseName: "Nodule", auditPass: true, inLungRatio: 1.5 });
+  assert.equal(vpInvalid.tone, "caution");
+
+  const ragInvalid = buildTabSummary("rag", { prediction: baseSafe, locale: "vi", selectedDiseaseName: "Nodule", inLungRatio: Number.NaN });
+  assert.equal(ragInvalid.tone, "locked");
+
+  const emptyPred = { ...baseSafe, head_a_prediction: {}, head_b_tb_screening: undefined };
+  const fEmpty = buildTabSummary("findings", { prediction: emptyPred, locale: "en", operatingMode: "confirm" });
+  assert.equal(fEmpty.tone, "caution");
+  assert.doesNotMatch(fEmpty.text, /no screening signal crossed/i);
+
+  const missingStatus = { ...baseSafe, report: { is_blocked: false, impression: "OK" } };
+  const rMissing = buildTabSummary("report", { prediction: missingStatus, locale: "en", canShowImpression: true });
+  assert.equal(rMissing.tone, "caution");
+  assert.match(rMissing.text, /withheld/i);
+
+  const rExplaining = buildTabSummary("report", { prediction: baseSafe, locale: "vi", isExplaining: true });
+  assert.equal(rExplaining.tone, "idle");
 });
 
 test("All 4 Demo tabs keep existing % dashboards while mounting PlainSummaryCallout", () => {

@@ -93,6 +93,44 @@ function formatList(items: string[], locale: Locale): string {
   return locale === "vi" ? `${head} và ${tail}` : `${head}, and ${tail}`;
 }
 
+function isValidRatio(value: number | null | undefined): boolean {
+  return value === undefined || value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1);
+}
+
+function summarizeCoverage(
+  prediction: PredictionResponse,
+  fallbackThresholds: Record<string, number>,
+  mode: OperatingMode
+): { evaluatedCount: number; skippedCount: number } {
+  let evaluatedCount = 0;
+  let skippedCount = 0;
+  const preds = prediction.head_a_prediction;
+  if (preds && typeof preds === "object") {
+    for (const [id, score] of Object.entries(preds)) {
+      if (RETIRED_RE.test(id)) continue;
+      if (typeof score !== "number" || !Number.isFinite(score) || score < 0 || score > 1) {
+        skippedCount += 1;
+        continue;
+      }
+      const cutoff = resolveOperatingThreshold(id, mode, prediction, fallbackThresholds);
+      if (Number.isFinite(cutoff)) evaluatedCount += 1;
+      else skippedCount += 1;
+    }
+  }
+  const tb = prediction.head_b_tb_screening;
+  if (tb) {
+    const validTb =
+      tb.fitted !== false &&
+      typeof tb.tb_probability === "number" &&
+      Number.isFinite(tb.tb_probability) &&
+      typeof tb.threshold === "number" &&
+      Number.isFinite(tb.threshold);
+    if (validTb) evaluatedCount += 1;
+    else skippedCount += 1;
+  }
+  return { evaluatedCount, skippedCount };
+}
+
 export interface PlainSummaryContext {
   prediction: PredictionResponse | null;
   locale: Locale;
@@ -100,6 +138,7 @@ export interface PlainSummaryContext {
   selectedDiseaseName?: string;
   isExplaining?: boolean;
   auditPass?: boolean | null;
+  inLungRatio?: number | null;
   maskWarning?: string;
   noActivation?: boolean;
   withheldReason?: string | null;
@@ -150,12 +189,9 @@ export function buildTabSummary(tab: SummaryTab, ctx: PlainSummaryContext): Plai
   }
 
   const mode = ctx.operatingMode ?? "confirm";
-  const positives = collectPositivePlainFindings(
-    prediction,
-    ctx.fallbackThresholds ?? NIH_THRESHOLDS,
-    mode,
-    locale
-  );
+  const fallback = ctx.fallbackThresholds ?? NIH_THRESHOLDS;
+  const positives = collectPositivePlainFindings(prediction, fallback, mode, locale);
+  const { evaluatedCount, skippedCount } = summarizeCoverage(prediction, fallback, mode);
   const findingText = formatList(positives, locale);
 
   if (tab === "viewport") {
@@ -170,13 +206,23 @@ export function buildTabSummary(tab: SummaryTab, ctx: PlainSummaryContext): Plai
       };
     }
     const target = plainDiseaseLabel(ctx.selectedDiseaseName, locale);
-    if (ctx.auditPass === false || Boolean(ctx.maskWarning) || ctx.noActivation) {
+    if (!isValidRatio(ctx.inLungRatio) || ctx.auditPass === false || Boolean(ctx.maskWarning) || ctx.noActivation) {
       return {
         tone: "caution",
         title: t("Cần xem kỹ phim gốc", "Inspect the original film"),
         text: t(
-          `Bản đồ màu khi kiểm tra ${target} chưa tập trung rõ trong vùng phổi. Bạn nên đối chiếu trực tiếp trên ảnh gốc và không dựa riêng vào lớp màu này.`,
-          `The highlight map for ${target} did not focus clearly inside the lung field. Please review the original radiograph directly rather than relying on the overlay alone.`
+          `Bản đồ màu khi kiểm tra ${target} chưa tập trung rõ trong vùng phổi hoặc dữ liệu kiểm tra vùng chưa hợp lệ. Bạn nên đối chiếu trực tiếp trên ảnh gốc và không dựa riêng vào lớp màu này.`,
+          `The highlight map for ${target} did not focus clearly inside the lung field or focus data is invalid. Please review the original radiograph directly rather than relying on the overlay alone.`
+        ),
+      };
+    }
+    if (ctx.auditPass !== true) {
+      return {
+        tone: "caution",
+        title: t("Bản đồ tham khảo chưa xác nhận vùng tập trung", "Focus check pending"),
+        text: t(
+          `Vùng màu đang minh họa vị trí mô hình chú ý khi kiểm tra ${target}, nhưng bước kiểm tra độ tập trung trong phổi chưa xác nhận xong. Hãy luôn đối chiếu trực tiếp với phim gốc.`,
+          `The overlay illustrates where the model looks when checking ${target}, though the lung-focus check is not yet confirmed. Always compare directly with the original film.`
         ),
       };
     }
@@ -191,14 +237,40 @@ export function buildTabSummary(tab: SummaryTab, ctx: PlainSummaryContext): Plai
   }
 
   if (tab === "findings") {
+    if (evaluatedCount === 0) {
+      return {
+        tone: "caution",
+        title: t("Chưa đủ dữ liệu để tóm tắt", "Insufficient data to summarize"),
+        text: t(
+          "Các chỉ số hoặc ngưỡng đánh giá cho ca này hiện chưa đầy đủ. Vui lòng xem trực tiếp phim gốc cùng bác sĩ chuyên khoa.",
+          "Scores or decision cutoffs are incomplete for this study. Please review the original radiograph directly with a specialist."
+        ),
+      };
+    }
+    const partialNote = skippedCount > 0
+      ? t(
+          " Một số mục chưa có ngưỡng đánh giá riêng nên cần bác sĩ xem thêm trực tiếp.",
+          " Some items do not have an active cutoff yet and require direct physician review."
+        )
+      : "";
     if (positives.length > 0) {
       return {
         tone: "caution",
         title: t("Tóm tắt dấu hiệu nổi bật", "Key signal summary"),
         text: t(
-          `Ở chế độ ${mode === "triage" ? "sàng lọc" : "xác nhận"}, hệ thống ghi nhận tín hiệu cần chú ý ở ${findingText}; các dấu hiệu còn lại hiện chưa vượt ngưỡng. Đây chỉ là gợi ý ban đầu — hãy bấm vào từng thẻ để xem vị trí trên phim và trao đổi cùng bác sĩ.`,
-          `In ${mode} view, the system flags signals worth reviewing for ${findingText}; the remaining items are below cutoff. These are preliminary cues — click any card to inspect its region and discuss with a doctor.`
-        ),
+          `Ở chế độ ${mode === "triage" ? "sàng lọc" : "xác nhận"}, hệ thống ghi nhận tín hiệu cần chú ý ở ${findingText}; các dấu hiệu đã có ngưỡng còn lại hiện chưa vượt ngưỡng. Đây chỉ là gợi ý ban đầu — hãy bấm vào từng thẻ để xem vị trí trên phim và trao đổi cùng bác sĩ.`,
+          `In ${mode} view, the system flags signals worth reviewing for ${findingText}; the remaining evaluated items are below cutoff. These are preliminary cues — click any card to inspect its region and discuss with a doctor.`
+        ) + partialNote,
+      };
+    }
+    if (skippedCount > 0) {
+      return {
+        tone: "caution",
+        title: t("Tóm tắt dấu hiệu nổi bật", "Key signal summary"),
+        text: t(
+          `Ở chế độ ${mode === "triage" ? "sàng lọc" : "xác nhận"}, các mục đã có ngưỡng chưa ghi nhận tín hiệu vượt ngưỡng.` ,
+          `In ${mode} view, evaluated items with active cutoffs did not cross the threshold.`
+        ) + partialNote,
       };
     }
     return {
@@ -212,13 +284,35 @@ export function buildTabSummary(tab: SummaryTab, ctx: PlainSummaryContext): Plai
   }
 
   if (tab === "report") {
-    if (ctx.withheldReason || ctx.canShowImpression === false) {
+    if (ctx.isExplaining) {
+      return {
+        tone: "idle",
+        title: t("Đang cập nhật bản tóm tắt", "Updating summary"),
+        text: t(
+          "Hệ thống đang hoàn thiện bản đồ vùng chú ý trước khi chốt tóm tắt cho bản báo cáo này.",
+          "The system is finishing the visual highlight before finalizing the summary for this report."
+        ),
+      };
+    }
+    const reportBlocked =
+      prediction.report?.is_blocked !== false || prediction.report?.status !== "GENERATED";
+    if (ctx.withheldReason || ctx.canShowImpression === false || reportBlocked) {
       return {
         tone: "caution",
         title: t("Chưa tự động đưa ra kết luận", "Automated conclusion withheld"),
         text: t(
-          "Bản kết luận tự động đang được tạm giữ vì vùng chú ý chưa đủ độ tập trung để tham chiếu. Bác sĩ nên xem trực tiếp phim gốc trước khi nhận định.",
-          "The automated impression is withheld because the highlighted evidence did not pass focus checks. A clinician should inspect the original film before drawing conclusions."
+          "Bản kết luận tự động đang được tạm giữ vì vùng chú ý hoặc trạng thái báo cáo chưa đủ điều kiện xác nhận. Bác sĩ nên xem trực tiếp phim gốc trước khi nhận định.",
+          "The automated impression is withheld because focus verification or report clearance is incomplete. A clinician should inspect the original film before drawing conclusions."
+        ),
+      };
+    }
+    if (evaluatedCount === 0) {
+      return {
+        tone: "caution",
+        title: t("Chưa đủ dữ liệu để kết luận ngắn", "Insufficient data for takeaway"),
+        text: t(
+          "Ca này chưa đủ dữ liệu điểm số hoặc ngưỡng đánh giá để tạo câu tóm tắt ngắn gọn. Vui lòng xem chi tiết bên dưới cùng bác sĩ.",
+          "This study lacks complete scores or cutoffs for a plain-language takeaway. Please review the details below with a clinician."
         ),
       };
     }
@@ -229,6 +323,16 @@ export function buildTabSummary(tab: SummaryTab, ctx: PlainSummaryContext): Plai
         text: t(
           `Phim này có tín hiệu gợi ý cần bác sĩ xem thêm ở ${findingText}. Bạn có thể mang bản tham khảo và phim X-quang gốc khi đi khám; kết luận cuối cùng luôn do bác sĩ chuyên khoa quyết định.`,
           `This film shows signals worth physician review for ${findingText}. You can bring this reference sheet and original radiograph to your appointment; final diagnosis always belongs to your doctor.`
+        ),
+      };
+    }
+    if (skippedCount > 0) {
+      return {
+        tone: "caution",
+        title: t("Kết luận ngắn gọn dễ hiểu", "Plain-language takeaway"),
+        text: t(
+          "Các mục đã có ngưỡng hiện chưa vượt ngưỡng cảnh báo, nhưng một số mục chưa có ngưỡng riêng nên cần bác sĩ đối chiếu trực tiếp phim gốc.",
+          "Evaluated items with active cutoffs are below threshold, but some items lack an active cutoff and require direct review of the original radiograph."
         ),
       };
     }
@@ -243,6 +347,16 @@ export function buildTabSummary(tab: SummaryTab, ctx: PlainSummaryContext): Plai
   }
 
   // tab === "rag"
+  if (!isValidRatio(ctx.inLungRatio)) {
+    return {
+      tone: "locked",
+      title: t("Tạm khóa để đảm bảo an toàn", "Paused for safety"),
+      text: t(
+        "Tài liệu tham khảo theo ca đang tạm khóa vì dữ liệu kiểm tra vùng phổi không hợp lệ. Vui lòng phân tích lại ca bệnh trước khi tra cứu.",
+        "Case-grounded references are locked because the lung-focus audit value is invalid. Please rerun the study before querying references."
+      ),
+    };
+  }
   const topic = positives.length > 0
     ? findingText
     : plainDiseaseLabel(ctx.selectedDiseaseName, locale);
