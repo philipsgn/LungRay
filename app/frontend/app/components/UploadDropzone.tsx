@@ -27,6 +27,7 @@ interface UploadDropzoneProps {
   activeFileName?: string;
   actionSlot?: React.ReactNode;
   compactInline?: boolean;
+  caseVersion?: number;
 }
 
 export default function UploadDropzone({
@@ -36,6 +37,7 @@ export default function UploadDropzone({
   activeFileName,
   actionSlot,
   compactInline = false,
+  caseVersion,
 }: UploadDropzoneProps) {
   const { tr } = useLocale();
   const PRESETS = [
@@ -79,6 +81,14 @@ export default function UploadDropzone({
   const presetsMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => () => { inspectionVersion.current += 1; sampleRequest.current?.abort(); }, []);
+
+  // Abort any in-flight sample fetch when the active case changes (e.g. history restore)
+  // without unmounting the toolbar or canceling the replacement file's dimension check.
+  useEffect(() => {
+    sampleRequest.current?.abort();
+    sampleRequest.current = null;
+    setLoadingPreset(null);
+  }, [caseVersion]);
 
   // Close presets menu when clicking outside
   useEffect(() => {

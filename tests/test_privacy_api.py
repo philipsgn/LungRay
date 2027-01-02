@@ -235,9 +235,17 @@ def test_oversized_content_length_rejected_before_multipart_parsing(monkeypatch:
     assert "UPLOAD_TOO_LARGE" in r.json()["reasons"]
 
 
-def test_chunked_streaming_upload_without_content_length_rejected_with_413(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_chunked_streaming_upload_without_content_length_rejected_with_413(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     import asyncio
+    import json
+    import logging
     import httpx
+    from starlette.formparsers import MultiPartException
+
+    assert issubclass(main_mod._UploadTooLargeError, MultiPartException)
 
     gate = EmbeddedMedDeidGate(
         profile=load_profile(DEFAULT_PROFILE_PATH),
@@ -269,10 +277,23 @@ def test_chunked_streaming_upload_without_content_length_rejected_with_413(monke
                 },
             )
 
-    r = asyncio.run(send())
+    with caplog.at_level(logging.INFO, logger=main_mod.__name__):
+        r = asyncio.run(send())
     assert r.status_code == 413
     assert r.headers.get("access-control-allow-origin") == "*"
     assert r.headers.get("access-control-expose-headers") == "X-Request-ID"
-    assert r.headers.get("x-request-id")
+    rid = r.headers.get("x-request-id")
+    assert rid
     assert r.json()["code"] == "UPLOAD_TOO_LARGE"
     assert "UPLOAD_TOO_LARGE" in r.json()["reasons"]
+
+    http_logs = []
+    for rec in caplog.records:
+        try:
+            payload = json.loads(rec.getMessage())
+        except ValueError:
+            continue
+        if payload.get("event") == "http_request":
+            http_logs.append(payload)
+    assert any(log["request_id"] == rid and log["status_code"] == 413 for log in http_logs)
+    assert not any(log["request_id"] == rid and log["status_code"] == 400 for log in http_logs)

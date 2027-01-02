@@ -73,7 +73,7 @@ DEFAULT_PROFILE_PATH = _REPO_ROOT / "configs" / "privacy" / "vn_strict_v1.yaml"
 DEFAULT_ONNX_PATH = _REPO_ROOT / "configs" / "privacy" / "meddeid_burnin_vn_v3.onnx"
 DEFAULT_MODEL_CARD_PATH = _REPO_ROOT / "configs" / "privacy" / "meddeid_burnin_vn_v3.model_card.json"
 
-PRIVACY_POLICY_VERSION = "meddeid_vn_strict_v1_cxr_1"
+PRIVACY_POLICY_VERSION = "meddeid_vn_strict_v1_cxr_2"
 DEFAULT_MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 DEFAULT_MAX_DECODED_PIXELS = 25_000_000
 DEFAULT_MAX_CONCURRENT_PRIVACY = 2
@@ -791,6 +791,17 @@ class EmbeddedMedDeidGate:
                 initial_post_mask = mask_resized > 0
                 rgb[initial_post_mask] = 0
 
+        # Enforce the cumulative redaction area cap on the delivered DICOM pixels even
+        # for unwindowed MONOCHROME2 images that skip the post-render OCR pass.
+        max_redacted_area_ratio = float(getattr(self._profile.quarantine, "max_redacted_area_ratio", 0.25))
+        if initial_post_mask is not None and float(initial_post_mask.mean()) > max_redacted_area_ratio:
+            return self._quarantine(
+                input_format="dicom",
+                pseudonym_id=result.hashed_case_id or fallback_case_id,
+                reasons=(QuarantineReason.VALIDATION_FAILED.value,),
+                audit_records=safe_audits,
+            )
+
         # Re-verify rendered RGB whenever MONOCHROME1 inversion or windowing LUT changed contrast.
         photometric = str(getattr(clean_ds, "PhotometricInterpretation", "") or "").upper()
         windowed = bool(
@@ -843,7 +854,22 @@ class EmbeddedMedDeidGate:
         native_rgb: np.ndarray,
         dst_rgb: np.ndarray,
     ) -> tuple[int, np.ndarray, list[str], bool]:
-        """Scan native-resolution non-overlapping border strips before downscaling affects small PHI text."""
+        """Scan overlapping <=800px native-resolution border tiles so neither OCR nor ONNX downscales."""
+        _TILE_MAX = 800
+        _TILE_OVERLAP = 96
+
+        def _tile_axis(start: int, end: int) -> list[tuple[int, int]]:
+            if end - start <= _TILE_MAX:
+                return [(start, end)]
+            step = _TILE_MAX - _TILE_OVERLAP
+            windows: list[tuple[int, int]] = []
+            pos = start
+            while pos + _TILE_MAX < end:
+                windows.append((pos, pos + _TILE_MAX))
+                pos += step
+            windows.append((max(start, end - _TILE_MAX), end))
+            return windows
+
         nat_h, nat_w = int(native_rgb.shape[0]), int(native_rgb.shape[1])
         dst_h, dst_w = int(dst_rgb.shape[0]), int(dst_rgb.shape[1])
         threshold = self._profile.quarantine.ocr_confidence_threshold
@@ -855,54 +881,61 @@ class EmbeddedMedDeidGate:
 
         bh = max(1, min(nat_h, math.ceil(nat_h * DEFAULT_BORDER_FRACTION)))
         bw = max(1, min(nat_w, math.ceil(nat_w * DEFAULT_BORDER_FRACTION)))
-        strips: list[tuple[int, int, int, int]] = [
+        # Include overlap across horizontal/vertical border joints so corner-straddling text stays intact.
+        bands: list[tuple[int, int, int, int]] = [
             (0, 0, nat_w, bh),
-            (0, max(bh, nat_h - bh), nat_w, nat_h),
+            (0, max(0, nat_h - bh), nat_w, nat_h),
         ]
-        if nat_h - bh > bh:
-            strips.append((0, bh, bw, nat_h - bh))
-            if nat_w - bw > bw:
-                strips.append((nat_w - bw, bh, nat_w, nat_h - bh))
+        if nat_h > 2 * bh:
+            v_y0 = max(0, bh - _TILE_OVERLAP)
+            v_y1 = min(nat_h, nat_h - bh + _TILE_OVERLAP)
+            bands.append((0, v_y0, bw, v_y1))
+            if nat_w > 2 * bw:
+                bands.append((max(0, nat_w - bw), v_y0, nat_w, v_y1))
 
         native_mask = np.zeros((dst_h, dst_w), dtype=bool)
         reasons: list[str] = []
         low_confidence_audited = False
         redacted_boxes = 0
 
-        for x_off, y_off, x_end, y_end in strips:
-            if x_end <= x_off or y_end <= y_off:
-                continue
-            strip = native_rgb[y_off:y_end, x_off:x_end]
-            try:
-                detections = self._ocr_engine.detect(strip)
-            except Exception:
-                return redacted_boxes, native_mask, [QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR.value], low_confidence_audited
-            for det in detections:
-                if det.confidence < threshold:
-                    if low_conf_action == "quarantine":
-                        if QuarantineReason.LOW_OCR_CONFIDENCE.value not in reasons:
-                            reasons.append(QuarantineReason.LOW_OCR_CONFIDENCE.value)
-                    else:
-                        low_confidence_audited = True
-                nx0 = max(0, x_off + int(det.box.x0) - pad)
-                ny0 = max(0, y_off + int(det.box.y0) - pad)
-                nx1 = min(nat_w, x_off + int(det.box.x1) + pad)
-                ny1 = min(nat_h, y_off + int(det.box.y1) + pad)
-                if nx1 <= nx0 or ny1 <= ny0:
-                    if QuarantineReason.VALIDATION_FAILED.value not in reasons:
-                        reasons.append(QuarantineReason.VALIDATION_FAILED.value)
-                    continue
-                dx0 = max(0, math.floor(nx0 * sx))
-                dy0 = max(0, math.floor(ny0 * sy))
-                dx1 = min(dst_w, math.ceil(nx1 * sx))
-                dy1 = min(dst_h, math.ceil(ny1 * sy))
-                if dx1 <= dx0 or dy1 <= dy0:
-                    if QuarantineReason.VALIDATION_FAILED.value not in reasons:
-                        reasons.append(QuarantineReason.VALIDATION_FAILED.value)
-                    continue
-                native_mask[dy0:dy1, dx0:dx1] = True
-                dst_rgb[dy0:dy1, dx0:dx1] = 0
-                redacted_boxes += 1
+        for bx0, by0, bx1, by1 in bands:
+            for ty0, ty1 in _tile_axis(by0, by1):
+                for tx0, tx1 in _tile_axis(bx0, bx1):
+                    if tx1 <= tx0 or ty1 <= ty0:
+                        continue
+                    tile = native_rgb[ty0:ty1, tx0:tx1]
+                    try:
+                        detections = self._ocr_engine.detect(tile)
+                    except Exception:
+                        return redacted_boxes, native_mask, [QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR.value], low_confidence_audited
+                    for det in detections:
+                        if det.confidence < threshold:
+                            if low_conf_action == "quarantine":
+                                if QuarantineReason.LOW_OCR_CONFIDENCE.value not in reasons:
+                                    reasons.append(QuarantineReason.LOW_OCR_CONFIDENCE.value)
+                            else:
+                                low_confidence_audited = True
+                        nx0 = max(0, tx0 + int(det.box.x0) - pad)
+                        ny0 = max(0, ty0 + int(det.box.y0) - pad)
+                        nx1 = min(nat_w, tx0 + int(det.box.x1) + pad)
+                        ny1 = min(nat_h, ty0 + int(det.box.y1) + pad)
+                        if nx1 <= nx0 or ny1 <= ny0:
+                            if QuarantineReason.VALIDATION_FAILED.value not in reasons:
+                                reasons.append(QuarantineReason.VALIDATION_FAILED.value)
+                            continue
+                        dx0 = max(0, math.floor(nx0 * sx))
+                        dy0 = max(0, math.floor(ny0 * sy))
+                        dx1 = min(dst_w, math.ceil(nx1 * sx))
+                        dy1 = min(dst_h, math.ceil(ny1 * sy))
+                        if dx1 <= dx0 or dy1 <= dy0:
+                            if QuarantineReason.VALIDATION_FAILED.value not in reasons:
+                                reasons.append(QuarantineReason.VALIDATION_FAILED.value)
+                            continue
+                        region = native_mask[dy0:dy1, dx0:dx1]
+                        if int(np.count_nonzero(~region)) > 0:
+                            redacted_boxes += 1
+                        region[:] = True
+                        dst_rgb[dy0:dy1, dx0:dx1] = 0
 
         if float(native_mask.mean()) > max_redacted_area_ratio:
             if QuarantineReason.VALIDATION_FAILED.value not in reasons:

@@ -16,6 +16,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request,
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
+from starlette.formparsers import MultiPartException
 
 from app.backend.database import create_db_engine, init_database
 from app.backend.gradio_mount import execute_model
@@ -101,8 +102,12 @@ _UPLOAD_PROTECTED_PATHS = frozenset({"/api/v1/predict", "/api/v1/explain", "/api
 _MULTIPART_OVERHEAD_BYTES = 512 * 1024
 
 
-class _UploadTooLargeError(Exception):
-    """Raised when a streaming upload body exceeds the configured byte cap."""
+class _UploadTooLargeError(MultiPartException):
+    """Raised when a streaming upload body exceeds the configured byte cap.
+
+    Subclasses Starlette's ``MultiPartException`` so ``MultiPartParser.parse()``
+    closes every spooled temporary upload file on early abort.
+    """
 
 
 def _upload_too_large_response(request_id: str) -> JSONResponse:
@@ -136,10 +141,18 @@ class _UploadSizeLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
-        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        raw_headers = list(scope.get("headers", []))
+        headers = {k.lower(): v for k, v in raw_headers}
         raw_rid = headers.get(b"x-request-id")
-        request_id = raw_rid.decode("latin-1") if raw_rid else str(uuid.uuid4())
+        if raw_rid:
+            request_id = raw_rid.decode("latin-1")
+        else:
+            request_id = str(uuid.uuid4())
+            raw_headers.append((b"x-request-id", request_id.encode("latin-1")))
+            scope["headers"] = raw_headers
+
         max_allowed = int(privacy_gate.max_upload_bytes) + int(_MULTIPART_OVERHEAD_BYTES)
+        started = time.perf_counter()
 
         raw_cl = headers.get(b"content-length")
         if raw_cl:
@@ -148,6 +161,19 @@ class _UploadSizeLimitMiddleware:
             except ValueError:
                 content_length = -1
             if content_length > max_allowed:
+                elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
+                logger.info(
+                    json.dumps(
+                        {
+                            "event": "http_request",
+                            "request_id": request_id,
+                            "method": scope.get("method"),
+                            "path": scope.get("path"),
+                            "status_code": status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                            "duration_ms": elapsed_ms,
+                        }
+                    )
+                )
                 resp = _upload_too_large_response(request_id)
                 await resp(scope, receive, send)
                 return
@@ -164,7 +190,8 @@ class _UploadSizeLimitMiddleware:
                 received += len(chunk)
                 if received > max_allowed:
                     too_large = True
-                    raise _UploadTooLargeError()
+                    scope["_lungray_upload_too_large"] = True
+                    raise _UploadTooLargeError("Upload too large")
             return message
 
         async def tracking_send(message: dict[str, Any]) -> None:
@@ -198,6 +225,11 @@ async def request_id_and_json_log_middleware(request: Request, call_next: Any) -
         _current_request_id.reset(token)
     elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
     response.headers["X-Request-ID"] = request_id
+    logged_status = (
+        status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
+        if request.scope.get("_lungray_upload_too_large")
+        else response.status_code
+    )
     logger.info(
         json.dumps(
             {
@@ -205,7 +237,7 @@ async def request_id_and_json_log_middleware(request: Request, call_next: Any) -
                 "request_id": request_id,
                 "method": request.method,
                 "path": request.url.path,
-                "status_code": response.status_code,
+                "status_code": logged_status,
                 "duration_ms": elapsed_ms,
             }
         )

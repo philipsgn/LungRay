@@ -496,8 +496,8 @@ def test_dicom_cumulative_redaction_cap_counts_already_zero_pixels_inside_stage3
 def test_oversized_raster_native_border_ocr_catches_small_text_missed_after_downscale() -> None:
     class _NativeStripOnlyOcr:
         def detect(self, frame: np.ndarray) -> list[OcrDetection]:
-            # Only fires on the native top border strip (width 2048, height 185 = ceil(1536 * 0.12)).
-            if frame.shape[1] == 2048 and frame.shape[0] < 300:
+            # Only fires on native top/bottom border tiles (height 185 = ceil(1536 * 0.12), width <= 800).
+            if frame.shape[1] <= 800 and frame.shape[0] == 185:
                 return [OcrDetection(text="TINY_PHI", confidence=0.95, box=BoundingBox(x0=40, y0=20, x1=120, y1=50))]
             return []
 
@@ -512,3 +512,74 @@ def test_oversized_raster_native_border_ocr_catches_small_text_missed_after_down
         arr = np.asarray(img)
         # Mapped top-left region (x=20..60, y=10..25 at 0.5x scale) must be zeroed.
         assert int(arr[12:23, 22:58].max()) == 0
+
+
+def test_dicom_unwindowed_monochrome2_enforces_25pct_cap_after_downscale() -> None:
+    # 2000x1003 unwindowed MONOCHROME2: box y=0..250 (raw 0..244 + 6px pad) is 250/1003=24.925% (<=25%) at native.
+    # After downscaling to 1024x514, ceil(250 * 514 / 1003) = 129 -> 129/514 = 25.097% (>25%) -> MUST QUARANTINE.
+    class _NearCapOcr:
+        def detect(self, frame: np.ndarray) -> list[OcrDetection]:
+            r = frame[0:244, :]
+            if r.size > 0 and int(np.max(r)) > 0:
+                return [OcrDetection(text="NEAR_CAP", confidence=0.95, box=BoundingBox(x0=0, y0=0, x1=2000, y1=244))]
+            return []
+
+    meta = FileMetaDataset()
+    meta.MediaStorageSOPClassUID = "1.2.840.10008.5.1.4.1.1.1"
+    meta.MediaStorageSOPInstanceUID = generate_uid()
+    meta.TransferSyntaxUID = ExplicitVRLittleEndian
+    ds = FileDataset("m2_cap.dcm", {}, file_meta=meta, preamble=b"\x00" * 128)
+    ds.Modality = "DX"
+    ds.SOPClassUID = meta.MediaStorageSOPClassUID
+    ds.SOPInstanceUID = meta.MediaStorageSOPInstanceUID
+    ds.StudyInstanceUID = generate_uid()
+    ds.SeriesInstanceUID = generate_uid()
+    ds.Rows = 1003
+    ds.Columns = 2000
+    ds.SamplesPerPixel = 1
+    ds.PhotometricInterpretation = "MONOCHROME2"
+    ds.BitsAllocated = 16
+    ds.BitsStored = 12
+    ds.HighBit = 11
+    ds.PixelRepresentation = 0
+    ds.PixelData = np.full((1003, 2000), 1000, dtype=np.uint16).tobytes()
+    buf = io.BytesIO()
+    pydicom.dcmwrite(buf, ds, enforce_file_format=True)
+
+    outcome = _make_gate(_NearCapOcr()).process(buf.getvalue())
+    assert outcome.status is PrivacyStatus.QUARANTINE
+    assert outcome.sanitized_png_bytes is None
+    assert "VALIDATION_FAILED" in outcome.reasons
+
+
+def test_oversized_raster_native_border_tiles_stay_at_most_800px_and_overlap() -> None:
+    seen_shapes: list[tuple[int, int]] = []
+
+    class _TiledBorderOcr:
+        def detect(self, frame: np.ndarray) -> list[OcrDetection]:
+            h, w = int(frame.shape[0]), int(frame.shape[1])
+            seen_shapes.append((h, w))
+            # Only detect text straddling x=800 when the tile covers [704, 1504] intact (width 800).
+            if h == 216 and w == 800 and int(frame[20:40, 80:120].max()) > 0:
+                # Marker placed at native x=784..824, which inside the second tile (x_off=704) is x=80..120.
+                return [OcrDetection(text="SEAM_PHI", confidence=0.95, box=BoundingBox(x0=80, y0=20, x1=120, y1=40))]
+            return []
+
+    canvas = np.full((1800, 2400, 3), 180, dtype=np.uint8)
+    # Paint bright patch only inside native x=784..824, y=20..40 so only the overlapping tile catches it cleanly.
+    canvas[20:40, 784:824] = 250
+    buf = io.BytesIO()
+    Image.fromarray(canvas).save(buf, format="PNG")
+
+    outcome = _make_gate(_TiledBorderOcr()).process(buf.getvalue())
+    assert outcome.status is PrivacyStatus.CLEAN
+    assert outcome.redacted_regions >= 1
+    assert outcome.sanitized_png_bytes is not None
+    # Every native border tile (excluding the final full downscaled 1024px image) must be <= 800px.
+    native_tile_shapes = [s for s in seen_shapes if max(s) != 1024]
+    assert native_tile_shapes
+    assert all(max(h, w) <= 800 for h, w in native_tile_shapes)
+    with Image.open(io.BytesIO(outcome.sanitized_png_bytes)) as img:
+        arr = np.asarray(img)
+        # Verify the seam region mapped to 1024x768 (x=784..824 -> 334..352, y=20..40 -> 8..17) is zeroed.
+        assert int(arr[10:15, 336:350].max()) == 0

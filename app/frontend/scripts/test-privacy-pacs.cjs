@@ -85,7 +85,7 @@ test("public Demo privacy copy obeys Rule 12 and includes current Vietnamese leg
   assert.match(page, /<span role="note" className="pacs-pill-summary">/);
   assert.match(page, /Không tải dữ liệu người bệnh thực/);
   assert.doesNotMatch(page, /<summary[^>]*role=/);
-  assert.match(page, /key=\{`toolbar-\$\{c\.caseVersion\.current\}`\}/);
+  assert.match(page, /caseVersion=\{c\.caseVersion\.current\}/);
   assert.match(page, /privacy-quarantine-card/);
   assert.match(page, /privacy-clean-banner/);
   assert.match(page, /c\.displayStudyName/);

@@ -154,3 +154,10 @@ test("Sample case menu uses mobile-safe inset positioning to avoid clipping at 3
   const src = fs.readFileSync(path.join(__dirname, "../app/components/UploadDropzone.tsx"), "utf8");
   assert.match(src, /id="sample-case-menu" className="[^"]*fixed left-4 right-4[^"]*sm:absolute sm:left-auto sm:right-0 sm:top-full sm:w-80/);
 });
+
+test("caseVersion change aborts pending sample fetch without canceling async dimension inspection", () => {
+  const src = fs.readFileSync(path.join(__dirname, "../app/components/UploadDropzone.tsx"), "utf8");
+  const match = src.match(/useEffect\(\(\) => \{[\s\S]*?sampleRequest\.current\?\.abort\(\);[\s\S]*?\}, \[caseVersion\]\);/);
+  assert.ok(match, "UploadDropzone must abort pending sampleRequest on caseVersion change");
+  assert.doesNotMatch(match[0], /inspectionVersion/, "caseVersion effect must not invalidate inspectionVersion");
+});
