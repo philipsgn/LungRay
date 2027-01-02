@@ -26,6 +26,7 @@ interface UploadDropzoneProps {
   hasFile?: boolean;
   activeFileName?: string;
   actionSlot?: React.ReactNode;
+  compactInline?: boolean;
 }
 
 export default function UploadDropzone({
@@ -34,6 +35,7 @@ export default function UploadDropzone({
   hasFile = false,
   activeFileName,
   actionSlot,
+  compactInline = false,
 }: UploadDropzoneProps) {
   const { tr } = useLocale();
   const PRESETS = [
@@ -195,11 +197,13 @@ export default function UploadDropzone({
   };
 
   return (
-    <div className="space-y-3 font-sans select-none">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] leading-relaxed text-[var(--muted)]">
-        <span>{tr("Chỉ dùng ảnh mẫu hoặc dữ liệu đã khử định danh.", "Use sample or de-identified images only.")}</span>
-        <span className="font-mono text-[10px] tracking-wider text-[var(--accent)]">DICOM · PNG · JPEG</span>
-      </div>
+    <div className={compactInline ? "font-sans select-none min-w-0" : "space-y-3 font-sans select-none"}>
+      {!compactInline && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] leading-relaxed text-[var(--muted)]">
+          <span>{tr("Chỉ dùng ảnh mẫu hoặc dữ liệu đã khử định danh.", "Use sample or de-identified images only.")}</span>
+          <span className="font-mono text-[10px] tracking-wider text-[var(--accent)]">DICOM · PNG · JPEG</span>
+        </div>
+      )}
       {sampleError && <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-950/25 px-4 py-3 text-xs text-rose-200">{sampleError}</p>}
       {/* Pre-Validation Dimension Warning */}
       {dimWarning && (
@@ -211,36 +215,29 @@ export default function UploadDropzone({
         </div>
       )}
 
-      {/* STATE A: A SCAN IS LOADED -> Unified 1-Line Study Action Strip */}
+      {/* STATE A: A SCAN IS LOADED -> Ultra-Compact Icon Toolbar */}
       {hasFile ? (
-        <div className="bg-[var(--panel)] border border-[var(--line)] rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 shadow-md">
-          {/* Active File Info */}
-          <div className="flex items-center gap-2 text-xs min-w-0">
-            <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#0A7A74]/20 border border-[#3FD0C4]/40 text-[#3FD0C4] font-medium font-mono shrink-0">
-              <FileCheck className="w-3.5 h-3.5" />
-              <span>{tr("Ca chụp", "Scan")}</span>
-            </span>
-            <span className="text-[#E6EDF4] font-mono truncate min-w-0 flex-1">
+        <div className={compactInline ? "flex items-center gap-1.5 min-w-0" : "bg-[var(--panel)] border border-[var(--line)] rounded-xl px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 shadow-sm"}>
+          <div className={`flex items-center gap-1.5 text-[11px] min-w-0 ${compactInline ? "max-w-[140px] xl:max-w-[190px]" : "flex-1"}`} title={activeFileName ?? tr("Ảnh đang mở", "Radiograph active")}>
+            <FileCheck className="w-3.5 h-3.5 text-[#3FD0C4] shrink-0" aria-hidden="true" />
+            <span className="text-[#E6EDF4] font-mono truncate">
               {activeFileName ?? tr("Ảnh đang mở", "Radiograph active")}
             </span>
           </div>
 
-          {/* Unified Action Strip: Change, Presets, and Primary Analyze Action */}
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="flex items-center gap-1.5 shrink-0">
             {loadingPreset && (
-              <span className="text-[11px] text-[#3FD0C4] flex items-center gap-1 animate-pulse mr-1 font-mono">
-                <Sparkles className="w-3 h-3 text-[#3FD0C4]" />
-                {tr("Đang tải...", "Loading...")}
-              </span>
+              <Sparkles className="w-3.5 h-3.5 text-[#3FD0C4] animate-spin" aria-label={tr("Đang tải...", "Loading...")} />
             )}
 
             <label
-              className={`inline-flex items-center gap-1.5 cursor-pointer focus-within:ring-2 focus-within:ring-[var(--accent)] focus-within:ring-offset-2 focus-within:ring-offset-[var(--bg)] rounded-xl bg-[var(--panel-card)] border border-[var(--line)] min-h-10 px-3 py-2 text-xs font-medium text-[#8C9DB0] hover:text-[#E6EDF4] hover:border-slate-600 transition shadow-sm ${
+              title={tr("Đổi ảnh X-quang (chỉ dữ liệu đã khử định danh)", "Change scan (de-identified images only)")}
+              className={`inline-flex items-center justify-center gap-1 cursor-pointer focus-within:ring-2 focus-within:ring-[var(--accent)] focus-within:ring-offset-2 focus-within:ring-offset-[var(--bg)] rounded-lg bg-[var(--panel-card)] border border-[var(--line)] h-8 px-2 text-[11px] font-medium text-[#9DB0C4] hover:text-[#E6EDF4] hover:border-slate-500 transition ${
                 disabled ? "opacity-50 pointer-events-none" : ""
               }`}
             >
-              <FolderOpen className="w-3.5 h-3.5" />
-              <span>{tr("Đổi ảnh", "Change")}</span>
+              <FolderOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="sr-only sm:not-sr-only sm:inline lg:sr-only">{tr("Đổi ảnh", "Change")}</span>
               <input
                 type="file"
                 accept=".png,.jpg,.jpeg,.webp,.dcm,application/dicom,image/png,image/jpeg,image/webp"
@@ -254,23 +251,25 @@ export default function UploadDropzone({
             <div className="relative" ref={presetsMenuRef}>
               <button
                 type="button"
+                title={tr("Chọn ca mẫu", "Clinical sample cases")}
+                aria-label={tr("Chọn ca mẫu", "Clinical sample cases")}
                 onClick={() => setShowPresetsMenu((prev) => !prev)}
                 aria-expanded={showPresetsMenu}
                 aria-controls="sample-case-menu"
                 disabled={disabled || Boolean(loadingPreset)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--panel-card)] border border-[var(--line)] min-h-10 px-3 py-2 text-xs font-medium text-[#8C9DB0] hover:text-[#E6EDF4] hover:border-slate-600 transition disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1 rounded-lg bg-[var(--panel-card)] border border-[var(--line)] h-8 px-2 text-[11px] font-medium text-[#9DB0C4] hover:text-[#E6EDF4] hover:border-slate-500 transition disabled:opacity-50"
               >
-                <Layers className="w-3.5 h-3.5" />
-                <span>{tr("Ca mẫu", "Samples")}</span>
+                <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <ChevronDown
                   className={`w-3 h-3 transition-transform ${
                     showPresetsMenu ? "rotate-180" : ""
                   }`}
+                  aria-hidden="true"
                 />
               </button>
 
               {showPresetsMenu && (
-                <div id="sample-case-menu" className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 w-[min(20rem,calc(100vw-2rem))] bg-[#0D1520] border border-[#1C2937] rounded-xl p-2.5 shadow-2xl z-50 animate-in fade-in slide-in-from-top-1">
+                <div id="sample-case-menu" className="absolute right-0 top-full mt-2 w-[min(20rem,calc(100vw-2rem))] bg-[#0D1520] border border-[#1C2937] rounded-xl p-2.5 shadow-2xl z-50 animate-in fade-in slide-in-from-top-1">
                   <div className="text-[10px] text-[#8C9DB0] font-semibold uppercase tracking-wider pb-2 mb-2 border-b border-[#1C2937]">
                     {tr("Chọn ca mẫu", "Select Clinical Sample Case")}
                   </div>

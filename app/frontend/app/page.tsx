@@ -12,7 +12,7 @@ import ScanHistoryDrawer from "./components/ScanHistoryDrawer";
 import PlainSummaryCallout from "./components/PlainSummaryCallout";
 import { usePacsController } from "./hooks/usePacsController";
 import { useLocale } from "./lib/locale";
-import { Monitor, BarChart3, FileText, BookOpen, ArrowRight, ShieldCheck, ShieldAlert, ArrowLeft } from "lucide-react";
+import { Monitor, BarChart3, FileText, BookOpen, ArrowRight, ShieldCheck, ShieldAlert, ArrowLeft, Play, X } from "lucide-react";
 
 export default function Home() {
   const c = usePacsController();
@@ -50,29 +50,44 @@ export default function Home() {
     <ScanHistoryDrawer isOpen={c.historyOpen} onClose={() => c.setHistoryOpen(false)} items={c.scanHistory} activeId={c.activeHistoryId}
       onSelect={c.handleRestoreHistory} onDeleteItem={c.handleDeleteHistoryItem} onClear={c.handleClearHistory}/>
     <main className="pacs-workspace">
-      <div className="pacs-workspace-heading">
-        <div><p className="pacs-eyebrow">LUNGRAY WORKSPACE</p><h1>{tr("Không gian đọc phim", "Imaging workspace")}</h1><p className="pacs-subtitle">{tr("Tải phim, phân tích và đối chiếu dẫn chứng.", "Upload, analyze, and review clinical evidence.")}</p></div>
-        <div className="pacs-case-chip"><span className="pacs-status-dot"/><div><small>{tr("CA HIỆN TẠI", "CURRENT STUDY")}</small><strong title={c.displayStudyName}>{c.displayStudyName ?? tr("Chưa có ảnh", "No scan loaded")}</strong></div></div>
+      {/* Slim 2-Tier Command Row: 4-Tab Bar + Integrated Study Action Toolbar when loaded */}
+      <div className="pacs-command-bar">
+        <nav className="pacs-tabs" role="tablist" aria-label={tr("Các bước đọc phim", "Workstation Tabs")}>
+          {tabs.map((tab,index) => <button key={tab.id} type="button" role="tab" id={`tab-${tab.id}`} aria-controls={`panel-${tab.id}`} aria-selected={c.activeTab===tab.id}
+            tabIndex={c.activeTab===tab.id ? 0 : -1} onKeyDown={onTabKey} onClick={()=>c.chooseTab(tab.id)} className={`pacs-tab ${c.activeTab===tab.id ? "is-active" : ""}`}>
+            <span className="pacs-tab-number">0{index+1}</span><tab.icon aria-hidden="true" size={16}/><span><strong>{tab.label}</strong></span>
+            {tab.id==="findings" && c.capabilities.caseSafe && <span className="pacs-count">{c.findingsCount}</span>}
+          </button>)}
+        </nav>
+        {c.file && (
+          <UploadDropzone compactInline onFileSelect={c.handleFileSelect} disabled={c.loading} hasFile={true} activeFileName={c.displayStudyName}
+            actionSlot={<div className="flex items-center gap-1.5">{(c.loading || c.isExplaining) && <button type="button" title={tr("Hủy chờ", "Cancel request")} aria-label={tr("Hủy chờ", "Cancel request")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--line)] bg-[var(--panel-card)] text-[var(--muted)] hover:text-white" onClick={c.handleCancelAnalysis}><X size={14}/></button>}<button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0D9488] hover:bg-[#0A7A74] px-3 text-[11px] font-semibold text-white transition disabled:opacity-40 whitespace-nowrap" disabled={!c.file || c.loading || c.isExplaining || !c.availableModels.includes(c.selectedModel)} onClick={c.handleAnalyze}><Play size={12} aria-hidden="true"/>{c.privacyState === "checking" && c.loading ? tr("Kiểm tra…", "Checking…") : c.loading ? tr("Đang chạy…", "Running…") : tr("Phân tích", "Analyze")}</button></div>}/>
+        )}
       </div>
-      <div className="pacs-demo-note" role="note"><ShieldCheck size={16} aria-hidden="true"/><span>{tr("Công cụ hỗ trợ nghiên cứu, không phải thiết bị chẩn đoán và không bảo đảm ẩn danh tuyệt đối. Không tải dữ liệu người bệnh thực. Cần rà soát pháp lý theo quy định bảo vệ dữ liệu cá nhân hiện hành tại Việt Nam (Luật 91/2025/QH15, Nghị định 356/2025/NĐ-CP; trước đây là Nghị định 13/2023/NĐ-CP) trước khi dùng lâm sàng.", "Research support only; not a diagnostic device and not a guarantee of complete anonymization. Do not upload real patient data. Legal review under current Vietnamese personal data protection law (Law 91/2025/QH15, Decree 356/2025/ND-CP; formerly Decree 13/2023/ND-CP) is required prior to clinical use.")}</span></div>
-      {c.privacyState === "checking" && <div role="status" className="pacs-demo-note"><ShieldCheck size={16} aria-hidden="true"/><span>{tr("Đang kiểm tra và ẩn danh hình ảnh trước khi phân tích…", "Checking and anonymizing image before analysis…")}</span></div>}
-      {c.privacyState === "clean" && c.privacySummary && <div role="status" data-testid="privacy-clean-banner" className="pacs-demo-note"><ShieldCheck size={16} aria-hidden="true"/><span>{tr(`Đã xác minh ẩn danh (${c.privacySummary.pseudonym_id} · đã che ${c.privacySummary.redacted_regions} vùng chữ).`, `Privacy check cleared (${c.privacySummary.pseudonym_id} · ${c.privacySummary.redacted_regions} region(s) masked).`)}</span></div>}
-      {c.privacyState === "quarantined" && <div role="alert" data-testid="privacy-quarantine-card" className="pacs-warning"><ShieldAlert size={16} aria-hidden="true"/><span>{tr("Đã tạm dừng phân tích để duyệt thủ công: không thể xác nhận ảnh đã sạch thông tin nhận dạng.", "Analysis stopped for manual review: identifying information could not be confirmed removed.")}</span></div>}
+
+      {/* Ultra-Slim Status Pill Strip: Legal Notice + Privacy Status (click pill to expand full text) */}
+      <div className="pacs-status-strip">
+        <details className="pacs-pill-detail">
+          <summary className="pacs-pill-summary" role="note">
+            <ShieldCheck size={13} aria-hidden="true"/>
+            <span>{tr("Lưu ý nghiên cứu & pháp lý", "Research & legal notice")}</span>
+          </summary>
+          <p className="pacs-pill-body">{tr("Công cụ hỗ trợ nghiên cứu, không phải thiết bị chẩn đoán và không bảo đảm ẩn danh tuyệt đối. Không tải dữ liệu người bệnh thực. Cần rà soát pháp lý theo quy định bảo vệ dữ liệu cá nhân hiện hành tại Việt Nam (Luật 91/2025/QH15, Nghị định 356/2025/NĐ-CP; trước đây là Nghị định 13/2023/NĐ-CP) trước khi dùng lâm sàng.", "Research support only; not a diagnostic device and not a guarantee of complete anonymization. Do not upload real patient data. Legal review under current Vietnamese personal data protection law (Law 91/2025/QH15, Decree 356/2025/ND-CP; formerly Decree 13/2023/ND-CP) is required prior to clinical use.")}</p>
+        </details>
+        {c.privacyState === "checking" && <span role="status" className="pacs-pill-summary is-checking"><ShieldCheck size={13} aria-hidden="true"/><span>{tr("Đang kiểm tra ẩn danh…", "Checking privacy…")}</span></span>}
+        {c.privacyState === "clean" && c.privacySummary && <span role="status" data-testid="privacy-clean-banner" className="pacs-pill-summary is-clean"><ShieldCheck size={13} aria-hidden="true"/><span>{tr(`Ẩn danh OK · ${c.privacySummary.redacted_regions} vùng che`, `Privacy OK · ${c.privacySummary.redacted_regions} masked`)}</span></span>}
+        {c.privacyState === "quarantined" && <span role="alert" data-testid="privacy-quarantine-card" className="pacs-pill-summary is-warn"><ShieldAlert size={13} aria-hidden="true"/><span>{tr("Đã tạm dừng phân tích để duyệt thủ công: không thể xác nhận ảnh đã sạch thông tin nhận dạng.", "Analysis stopped for manual review: identifying information could not be confirmed removed.")}</span></span>}
+      </div>
+
       {!c.availableModels.includes(c.selectedModel) && <p role="status" className="pacs-warning">{tr("Mô hình của ca đã lưu hiện không khả dụng. Hãy chọn mô hình đang có để phân tích lại.", "This saved model is unavailable. Select an available model before reanalysis.")}</p>}
       {c.historyStorageIssue && <p role="status" className="pacs-warning">{tr("Không thể cập nhật lịch sử cục bộ. Phiên hiện tại vẫn dùng được; kiểm tra lại sau khi tải lại trang.", "Local history could not be updated. This session remains usable; verify after reload.")}</p>}
-      <nav className="pacs-tabs" role="tablist" aria-label={tr("Các bước đọc phim", "Workstation Tabs")}>
-        {tabs.map((tab,index) => <button key={tab.id} type="button" role="tab" id={`tab-${tab.id}`} aria-controls={`panel-${tab.id}`} aria-selected={c.activeTab===tab.id}
-          tabIndex={c.activeTab===tab.id ? 0 : -1} onKeyDown={onTabKey} onClick={()=>c.chooseTab(tab.id)} className={`pacs-tab ${c.activeTab===tab.id ? "is-active" : ""}`}>
-          <span className="pacs-tab-number">0{index+1}</span><tab.icon aria-hidden="true" size={18}/><span><strong>{tab.label}</strong><small>{tab.detail}</small></span>
-          {tab.id==="findings" && c.capabilities.caseSafe && <span className="pacs-count">{c.findingsCount}</span>}
-        </button>)}
-      </nav>
       {c.error && <div role="alert" className="pacs-warning">{c.error}</div>}
       {c.prediction && c.reasonText && !c.loading && !c.isExplaining && <div role="status" data-testid="report-policy-warning" className="pacs-warning"><ShieldAlert size={16}/><span>{c.reasonText}</span></div>}
       <section id="panel-viewport" role="tabpanel" aria-labelledby="tab-viewport" tabIndex={0} hidden={c.activeTab!=="viewport"} key={`viewport-${c.caseVersion.current}`}>
         <div className="pacs-section-stack">
-          <UploadDropzone onFileSelect={c.handleFileSelect} disabled={c.loading} hasFile={Boolean(c.file)} activeFileName={c.displayStudyName}
-            actionSlot={<div className="flex gap-2">{(c.loading || c.isExplaining) && <button type="button" className="pacs-quiet" onClick={c.handleCancelAnalysis}>{tr("Hủy chờ", "Cancel request")}</button>}<button type="button" className="pacs-primary" disabled={!c.file || c.loading || c.isExplaining || !c.availableModels.includes(c.selectedModel)} onClick={c.handleAnalyze}>{c.privacyState === "checking" && c.loading ? tr("Đang kiểm tra ẩn danh…", "Checking privacy…") : c.loading ? tr("Đang phân tích…", "Analyzing…") : tr("Chạy phân tích AI", "Run AI Analysis")}<ArrowRight size={16}/></button></div>}/>
+          {!c.file && (
+            <UploadDropzone onFileSelect={c.handleFileSelect} disabled={c.loading} hasFile={false} activeFileName={c.displayStudyName}/>
+          )}
           {c.prediction && <PlainSummaryCallout tab="viewport" prediction={c.prediction} locale={locale} selectedDiseaseName={c.selectedDiseaseName} {...explanationContext} />}
           <div className="pacs-reading-grid">
             <HeatmapViewer key={c.previewUrl} isUnavailable={c.prediction?.inference_source==="unavailable"} original={c.previewUrl} heatmap={c.heatmapUrl} heatmapHasAlpha={c.heatmapHasAlpha}

@@ -1048,6 +1048,7 @@ class LungRayService:
         prob, heat, binary = self.v5.localize(image, label)
         threshold = self.v5.thresholds[label]["triage"]
         alpha = self.v5.alphas.get(label)
+        has_box_alpha = alpha is not None
         ratio = None
         if self.dense_unet is not None and heat.sum() > 0:
             try:
@@ -1069,8 +1070,10 @@ class LungRayService:
         cv2.drawContours(outline, contours, -1, (255, 215, 0, 255), 2)
         composite = np.where(outline[:, :, 3:] > 0, outline[:, :, :3], image)
         return {
-            "active_model": V5_ID, "localization_method": "fpn_64x64_native",
-            "cam_resolution": "64x64 native FPN", "spatial_alpha": alpha,
+            "active_model": V5_ID,
+            "localization_method": "fpn_64x64_native" if has_box_alpha else "convnext_gradcam_pp",
+            "cam_resolution": "64x64 native FPN" if has_box_alpha else "32x32+16x16 Grad-CAM++",
+            "spatial_alpha": alpha,
             "target_head": head, "target_class": index, "target_disease_name": label,
             "target_probability": prob, "target_threshold": threshold,
             "is_target_positive": prob >= threshold if threshold is not None else None,

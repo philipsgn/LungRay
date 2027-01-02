@@ -161,8 +161,19 @@ def test_v5_unavailable_audit_and_unsupported_targets(sample, monkeypatch):
     assert result["audit_pass"] is result["in_lung_energy_ratio"] is None
     assert result["mask_warning"] and result["mask_source"] == "unavailable"
     assert result["spatial_alpha"] is result["target_threshold"] is result["is_target_positive"] is None
+    assert result["localization_method"] == "convnext_gradcam_pp"
+    assert result["cam_resolution"] == "32x32+16x16 Grad-CAM++"
     with pytest.raises(ValueError, match="retired"):
         service.explain(sample[1], "head_c", 0, model_name=V5_ID)
+
+
+def test_v5_unboxed_emphysema_uses_sparse_gradcam_pp(sample):
+    result = service.explain(sample[1], "head_a", 10, target_disease_name="Emphysema", model_name=V5_ID)
+    assert result["localization_method"] == "convnext_gradcam_pp"
+    assert result["spatial_alpha"] is None
+    with Image.open(io.BytesIO(base64.b64decode(result["heatmap_rgba_base64"]))) as rgba:
+        alpha = np.asarray(rgba)[:, :, 3]
+        assert float((alpha == 0).mean()) >= 0.30
 
 
 def test_production_bypass(sample, monkeypatch):

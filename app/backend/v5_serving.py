@@ -96,13 +96,66 @@ class UnifiedServing:
         probs = torch.sigmoid(self.a * logits[0] + self.b)
         return logits, probs, spatial[0], window
 
+    def _gradcam_pp_fallback(self, image: np.ndarray, index: int) -> tuple[float, np.ndarray]:
+        """Compute multi-scale ConvNeXt Grad-CAM++ (0.60*f16 + 0.40*f32) for unboxed classes."""
+        tensor, window = letterbox(image)
+        x = tensor.to(self.device)
+        self.model.zero_grad(set_to_none=True)
+        try:
+            with torch.enable_grad():
+                _, _, f32, f16 = self.model.forward_pyramid(x)
+                f32.retain_grad()
+                f16.retain_grad()
+                pooled = self.model.classifier.pool(f16).flatten(1)
+                normed = self.model.classifier.norm(pooled)
+                logits = self.model.classifier.head(normed)
+                prob = float(torch.sigmoid(self.a[index] * logits[0, index] + self.b[index]).detach().item())
+                logits[0, index].backward()
+                g16 = f16.grad
+                g32 = f32.grad
+                if g16 is None or g32 is None:
+                    return prob, np.zeros((64, 64), dtype=np.float32)
+
+                def _cam_pp(feat: torch.Tensor, grad: torch.Tensor) -> np.ndarray:
+                    g2 = grad * grad
+                    g3 = g2 * grad
+                    denom = 2.0 * g2 + (feat * g3).sum(dim=(2, 3), keepdim=True)
+                    denom = torch.where(denom.abs() > 1e-12, denom, torch.ones_like(denom))
+                    weights = ((g2 / denom) * torch.relu(grad)).sum(dim=(2, 3), keepdim=True)
+                    cam = torch.relu((weights * feat).sum(dim=1, keepdim=True))
+                    arr = cam[0, 0].detach().cpu().numpy().astype(np.float32)
+                    cmax = float(arr.max())
+                    if cmax > 1e-8 and np.isfinite(cmax):
+                        return arr / cmax
+                    return np.zeros_like(arr)
+
+                c16 = cv2.resize(_cam_pp(f16, g16), (64, 64), interpolation=cv2.INTER_LINEAR)
+                c32 = cv2.resize(_cam_pp(f32, g32), (64, 64), interpolation=cv2.INTER_LINEAR)
+                blend = 0.60 * c16 + 0.40 * c32
+                bmax = float(blend.max())
+                if bmax > 1e-8 and np.isfinite(bmax):
+                    blend = blend / bmax
+                else:
+                    blend = np.zeros_like(blend)
+                # Suppress low-energy background wash so inactive pixels stay fully transparent.
+                grid = np.clip((blend - 0.20) / 0.80, 0.0, 1.0).astype(np.float32)
+        finally:
+            self.model.zero_grad(set_to_none=True)
+
+        canvas = cv2.resize(grid, (512, 512), interpolation=cv2.INTER_LINEAR)
+        return prob, cv2.resize(canvas[window], image.shape[1::-1], interpolation=cv2.INTER_LINEAR)
+
     def localize(self, image: np.ndarray, label: str) -> tuple[float, np.ndarray, np.ndarray]:
-        """Threshold sigmoid cells on the native grid before undoing the 512 letterbox."""
-        _, probs, spatial, window = self.forward(image)
+        """Use native FPN-64 for box-supervised classes and Grad-CAM++ fallback for unboxed classes."""
         index = UNIFIED_15_CLASSES.index(label)
-        grid = torch.sigmoid(spatial[index]).cpu().numpy()
         alpha = self.alphas.get(label)
-        mask = (grid >= alpha).astype(np.uint8) if alpha is not None else np.zeros_like(grid, np.uint8)
+        if alpha is None:
+            prob, heat = self._gradcam_pp_fallback(image, index)
+            return prob, heat, np.zeros(image.shape[:2], dtype=np.uint8)
+
+        _, probs, spatial, window = self.forward(image)
+        grid = torch.sigmoid(spatial[index]).cpu().numpy()
+        mask = (grid >= alpha).astype(np.uint8)
 
         def restore(array: np.ndarray, interpolation: int) -> np.ndarray:
             canvas = cv2.resize(array, (512, 512), interpolation=interpolation)
