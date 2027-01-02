@@ -432,13 +432,13 @@ export default function HeatmapViewer({
                 setViewMode(m);
                 setSplitView(false);
               }}
-              className={`min-h-8 px-3 py-1 rounded-xl text-[11px] font-semibold transition-all ${
+              className={`min-h-8 px-3 py-1 rounded-xl text-[11px] font-semibold whitespace-nowrap transition-all ${
                 !splitView && viewMode === m
                   ? "bg-[#0A7A74] text-white shadow-sm shadow-[#3FD0C4]/25"
                   : "text-[var(--muted)] hover:text-[var(--ink)] hover:bg-white/[0.04]"
               }`}
             >
-              {m === "both" ? tr("Kết hợp", "Dual") : m === "heatmap" ? "CAM" : m === "contour" ? tr("Đường viền", "Contours") : tr("Gốc", "Raw")}
+              {m === "both" ? tr("Kết hợp", "Dual") : m === "heatmap" ? "CAM" : m === "contour" ? tr("Viền", "Edge") : tr("Gốc", "Raw")}
             </button>
           ))}
           <span className="h-3.5 w-px bg-[var(--line)] mx-0.5" />

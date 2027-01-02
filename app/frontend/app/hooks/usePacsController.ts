@@ -40,6 +40,7 @@ export function usePacsController() {
   const [modelLabels, setModelLabels] = useState<Record<string, string>>({});
   const [availableModels, setAvailableModels] = useState<string[]>(["standard"]);
   const [selectedModel, setSelectedModel] = useState<string>("standard");
+  const userSelectedModelRef = useRef(false);
   const [ttaEnabled, setTtaEnabled] = useState(true);
   const [failsafeEnabled, setFailsafeEnabled] = useState<boolean>(true);
 
@@ -168,7 +169,11 @@ export function usePacsController() {
           try {
             const models = await getModels(request.signal);
             if (active) {
-              setAvailableModels(availableModelIds(models));
+              const ids = availableModelIds(models);
+              setAvailableModels(ids);
+              if (!userSelectedModelRef.current && !activeHistoryRef.current && !analysisRequest.current && ids.includes("unified_convnext_v5_fpn64")) {
+                setSelectedModel("unified_convnext_v5_fpn64");
+              }
               setModelLabels(Object.fromEntries(models.filter(model => model && typeof model === "object" && model.id !== "standard" && typeof model.name === "string").map(model => [model.id, model.name])));
             }
           } catch {
@@ -355,6 +360,7 @@ export function usePacsController() {
     setTtaEnabled(item.prediction.tta_enabled ?? true);
     lastExplanation.current = null;
     setAudit(null);
+    userSelectedModelRef.current = true;
     setSelectedModel(item.prediction.active_model ?? item.modelName ?? "standard");
     setClinicalGrounding(item.clinicalGrounding ?? true);
     setExplanationAuditPass(item.auditPass ?? null);
@@ -679,6 +685,7 @@ export function usePacsController() {
     caseVersion.current += 1;
     selectHistory(null);
     setLoading(false); setIsExplaining(false); setSignedOffAt(null);
+    userSelectedModelRef.current = true;
     setSelectedModel(newModel);
     setError(null);
     lastExplanation.current = null;

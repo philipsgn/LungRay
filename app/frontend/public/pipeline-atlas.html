@@ -125,14 +125,14 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; line-height: 1.25; }
   .site-nav { order: 3; margin: 0 auto; }
 }
 .brand-mark {
-  width: 36px; height: 36px; object-fit: contain; padding: 4px;
+  width: 36px; height: 36px; object-fit: contain; padding: 2px;
   background: #0D1520; border-radius: 10px;
-  border: 1px solid rgba(15, 23, 42, 0.14);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.10);
+  border: none;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
 }
 [data-theme="dark"] .brand-mark {
-  background: #0D1520; padding: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0D1520; padding: 2px;
+  border: none;
   box-shadow: 0 0 12px rgba(63, 208, 196, 0.14);
 }
 .brand-title {
@@ -848,11 +848,10 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
       <div>
         <div class="chapter-kicker" data-vi="Chương 01 · Chuyên khảo Kiến trúc Mạng nơ-ron" data-en="Chapter 01 · Neural Architecture Monograph">Chapter 01 · Neural Architecture Monograph</div>
         <h2 data-vi="Sơ đồ Khối 3D Kiến trúc Đa nhiệm &amp; FPN-64" data-en="Interactive 3D Multi-Task &amp; FPN-64 Topology">Interactive 3D Multi-Task &amp; FPN-64 Topology</h2>
-        <p class="chapter-lead" data-vi="Bấm trực tiếp vào từng khối tensor 3D để xem kích thước, phép toán chuẩn hóa và vai trò lâm sàng trên ConvNeXt-Tiny 512 + FPN-64 (hiện hành), cổng giải phẫu Dense-UNet, và mô hình nền DenseNet-121." data-en="Click any 3D tensor slab below to inspect spatial resolution, normalization operators, and clinical role across the unified ConvNeXt-Tiny 512 + FPN-64 flagship, the Dense-UNet Anatomical Gate, and the DenseNet-121 baseline.">Click any 3D tensor slab below to inspect spatial resolution, normalization operators, and clinical role across the unified ConvNeXt-Tiny 512 + FPN-64 flagship, the Dense-UNet Anatomical Gate, and the DenseNet-121 baseline.</p>
+        <p class="chapter-lead" data-vi="Bấm trực tiếp vào từng khối để xem kích thước tensor, phép toán chuẩn hóa và vai trò lâm sàng trên 2 mô hình chẩn đoán: ConvNeXt-Tiny 512 + FPN-64 (hiện hành, tích hợp sẵn cổng ẩn danh &amp; mặt nạ phổi Dense-UNet bên trong) và mô hình nền đối chiếu DenseNet-121." data-en="Click any block below to inspect spatial resolution, normalization operators, and clinical role across the 2 diagnostic models: the unified ConvNeXt-Tiny 512 + FPN-64 flagship (with embedded Privacy Gate and Dense-UNet Lung Mask sub-modules) and the DenseNet-121 comparison baseline.">Click any block below to inspect spatial resolution, normalization operators, and clinical role across the 2 diagnostic models: the unified ConvNeXt-Tiny 512 + FPN-64 flagship (with embedded Privacy Gate and Dense-UNet Lung Mask sub-modules) and the DenseNet-121 comparison baseline.</p>
       </div>
-      <div class="seg" id="arch-switcher" role="group" aria-label="Select verified architecture">
+      <div class="seg" id="arch-switcher" role="group" aria-label="Select verified diagnostic model">
         <button type="button" data-model="convnext" aria-pressed="true">ConvNeXt-Tiny + FPN-64</button>
-        <button type="button" data-model="denseunet" aria-pressed="false">Dense-UNet Gate</button>
         <button type="button" data-model="densenet" aria-pressed="false">DenseNet-121 Baseline</button>
       </div>
     </div>
@@ -874,9 +873,9 @@ details .inner { margin-top: 10px; display: flex; flex-direction: column; gap: 8
   <section id="screen-wsol" class="screen" role="tabpanel">
     <div class="chapter-head">
       <div>
-        <div class="chapter-kicker" data-vi="Chương 02 · Định vị Tổn thương Không gian" data-en="Chapter 02 · Spatial Weakly-Supervised Localization">Chapter 02 · Spatial Weakly-Supervised Localization</div>
-        <h2 data-vi="Mô hình Lồng ngực 3D &amp; Chuỗi Định vị 6 Lớp" data-en="Interactive 3D Thoracic Stage &amp; 6-Layer WSOL Stack">Interactive 3D Thoracic Stage &amp; 6-Layer WSOL Stack</h2>
-        <p class="chapter-lead" data-vi="Minh họa cách bản đồ kích hoạt 16×16 lan truyền qua giãn mặt nạ phổi, nội suy song tuyến, ngưỡng thích nghi α và tách vùng tổn thương lớn nhất bên trong khung lồng ngực 3D. Phiên bản đa tỉ lệ kết hợp bản đồ 32×32 (0.40) và 16×16 (0.60)." data-en="Synthetic teaching stack illustrating how coarse 16×16 spatial activations propagate through anatomical dilation, bilinear upsampling, adaptive α binarization, and largest-component bounding localization inside a procedural 3D ribcage frame. Multi-scale fusion combines 32×32 (0.40) and 16×16 (0.60) maps.">Synthetic teaching stack illustrating how coarse 16×16 spatial activations propagate through anatomical dilation, bilinear upsampling, adaptive α binarization, and largest-component bounding localization inside a procedural 3D ribcage frame. Multi-scale fusion combines 32×32 (0.40) and 16×16 (0.60) maps.</p>
+        <div class="chapter-kicker" data-vi="Chương 02 · Giải phẫu Lồng ngực 3D &amp; Định vị Không gian" data-en="Chapter 02 · 3D Thoracic Anatomy &amp; Spatial Localization">Chapter 02 · 3D Thoracic Anatomy &amp; Spatial Localization</div>
+        <h2 data-vi="Giải phẫu Lồng ngực 3D &amp; Định vị Đa tỉ lệ (FPN-64)" data-en="3D Thoracic Anatomy &amp; Spatial Localization Stack (FPN-64 + Multi-Scale Teaching Stage)">3D Thoracic Anatomy &amp; Spatial Localization Stack (FPN-64 + Multi-Scale Teaching Stage)</h2>
+        <p class="chapter-lead" data-vi="Giai đoạn minh họa trực quan giải phẫu lồng ngực 3D cho thấy cách bản đồ kích hoạt đi qua mặt nạ phổi giãn mềm Dense-UNet, hợp nhất đặc trưng đa tỉ lệ (tương ứng nhánh FPN-64 độ phân giải cao ở mô hình hiện hành và pha trộn 32×32/16×16 trên mô hình nền), ngưỡng thích nghi α và tách vùng tổn thương lớn nhất." data-en="Interactive 3D thoracic anatomy teaching stage illustrating how spatial activations pass through the embedded Dense-UNet soft lung mask, multi-scale localization fusion (mirroring the flagship FPN-64 head and legacy 32×32/16×16 teaching maps), adaptive α binarization, and largest-component extraction.">Interactive 3D thoracic anatomy teaching stage illustrating how spatial activations pass through the embedded Dense-UNet soft lung mask, multi-scale localization fusion (mirroring the flagship FPN-64 head and legacy 32×32/16×16 teaching maps), adaptive α binarization, and largest-component extraction.</p>
       </div>
     </div>
 
@@ -1917,6 +1916,7 @@ var ARCHS = {
       { type:"swatch", c:"#F59E0B", l:"Refine DW3×3→GN→GELU" },
       { type:"swatch", c:"#2DD4BF", l:"64×64 Spatial / αᶜ" },
       { type:"swatch", c:"#FB7185", l:"15-Class + Platt-L2" },
+      { type:"swatch", c:"#0D9488", l:"Embedded Gates (G0/G1)" },
       { type:"add", l:"Add ⊕" },
       { type:"circle", l:"Concat ©" }
     ],
@@ -1968,6 +1968,23 @@ var ARCHS = {
         formula:"pᶜᵃˡ = σ(aₛ · z + bₛ),  aₛ > 0",
         desc:"Preserves holdout AUROC (VinDr Maj. 0.9825, VinDr Union 0.9685, CheXpert-8 0.8610, NIH-14 0.8276) while cutting 15-bin ECE by 44.3%–68.8%.",
         descVi:"Giữ nguyên AUROC (VinDr Maj. 0.9825, VinDr Union 0.9685, CheXpert-8 0.8610, NIH-14 0.8276) và giảm sai số hiệu chuẩn 15-bin ECE từ 44.3% đến 68.8%."
+      },
+      {
+        idx:"G0", name:"Privacy Gate (Fail-Closed Pre-Check)", sub:"Embedded Input Gate · DICOM / Raster",
+        shape:"CR / DX · Single-Frame", act:"Fail-Closed Gate", actClass:"warn",
+        op:"Metadata whitelist → Pseudonymized study identifier → Dual-pass burned-in text redaction → Format & dimension verification",
+        formula:"CLEAN → Inference  |  QUARANTINE → Blocked",
+        desc:"Embedded pre-inference privacy gate executed before classification. Non-chest modalities, multi-frame volumes, corrupted uploads, or images with unverified residual text are quarantined for manual review.",
+        descVi:"Cổng ẩn danh nội bộ chạy ngay trước bước phân loại. Ảnh không phải X-quang ngực, chuỗi đa khung, tệp lỗi hoặc ảnh còn nghi ngờ sót chữ định danh đều bị chặn để duyệt thủ công."
+      },
+      {
+        idx:"G1", name:"Dense-UNet Lung Mask (Sub-Module)", sub:"Embedded Anatomical Pre-Gate · Frozen",
+        shape:"3 × 512 × 512 (Soft Mask)", act:"Dice 0.9630 · IoU 0.9300", actClass:"cyan",
+        op:"DenseNet-121 encoder + Bridge (512×8²) + 4 skip-connected decoders → 6% elliptical dilation + 10% background residual",
+        formula:"x̃ = x · (0.10 + 0.90 · Blur(dilate₆%(M_lung)))",
+        desc:"Internal lung segmentation sub-module embedded inside the ConvNeXt-Tiny + FPN-64 pipeline (not a standalone diagnostic model). Attenuates off-lung markers and borders to 10% while keeping costophrenic context.",
+        descVi:"Mô-đun con phân đoạn phế trường tích hợp trực tiếp bên trong ConvNeXt-Tiny + FPN-64 (không phải mô hình chẩn đoán độc lập). Làm dịu ký tự và viền ngoài phổi xuống 10% mà vẫn giữ ngữ cảnh góc sườn hoành.",
+        subArch:"denseunet"
       }
     ]
   },
@@ -2184,6 +2201,21 @@ function renderArchDiagram(archKey, activeIdx){
       '<text x="929" y="268" text-anchor="middle" font-family="var(--mono)" font-size="9.8" font-weight="700" fill="var(--ink)">Holdout AUROC (Preserved)</text>'+
       '<text x="929" y="286" text-anchor="middle" font-family="var(--mono)" font-size="9.5" fill="var(--accent-ink)">VinDr 0.9825 · CheXpert 0.8610</text>'+
       '<text x="929" y="302" text-anchor="middle" font-family="var(--mono)" font-size="9.5" fill="var(--ink-soft)">NIH-14 0.8276 · ECE −44%–69%</text>'+
+      /* Embedded Pre-Inference Sub-Modules (Not Standalone Models) */
+      isoPath("M 58 254 L 58 316",true,"#0D9488")+
+      '<g class="iso-node'+(activeIdx===6?' active':'')+'" data-idx="6" role="button" tabindex="0" aria-label="G0 Privacy Gate Fail-Closed">'+
+        '<rect x="20" y="318" width="190" height="48" rx="8" fill="var(--surface-subtle)" stroke="'+(activeIdx===6?'#0F766E':'#0D9488')+'" stroke-width="'+(activeIdx===6?'2.2':'1.4')+'" stroke-dasharray="'+(activeIdx===6?'none':'4 2')+'"/>'+
+        '<text x="115" y="338" text-anchor="middle" font-family="var(--mono)" font-size="9.4" font-weight="700" fill="var(--ink)">G0 · Privacy Gate</text>'+
+        '<text x="115" y="354" text-anchor="middle" font-family="var(--mono)" font-size="8.2" fill="var(--accent-ink)">Fail-Closed · CR/DX · Redact</text>'+
+      '</g>'+
+      isoArrow(210,342,234,342,false,"#0D9488")+
+      '<g class="iso-node'+(activeIdx===7?' active':'')+'" data-idx="7" role="button" tabindex="0" aria-label="G1 Dense-UNet Lung Mask Sub-Module">'+
+        '<rect x="236" y="318" width="226" height="48" rx="8" fill="var(--surface-subtle)" stroke="'+(activeIdx===7?'#0F766E':'#0D9488')+'" stroke-width="'+(activeIdx===7?'2.2':'1.4')+'" stroke-dasharray="'+(activeIdx===7?'none':'4 2')+'"/>'+
+        '<text x="349" y="338" text-anchor="middle" font-family="var(--mono)" font-size="9.4" font-weight="700" fill="var(--ink)">G1 · Dense-UNet Lung Mask</text>'+
+        '<text x="349" y="354" text-anchor="middle" font-family="var(--mono)" font-size="8.2" fill="var(--accent-ink)">Dice 0.9630 · IoU 0.9300 · Soft 6%</text>'+
+      '</g>'+
+      isoPath("M 349 318 L 349 304 L 110 304 L 110 192",true,"#0D9488")+
+      '<text x="241" y="381" text-anchor="middle" font-family="var(--mono)" font-size="8.6" font-weight="600" fill="var(--muted)">EMBEDDED PRE-GATES (SUB-MODULES OF CONVNEXT-TINY + FPN-64)</text>'+
     '</svg>';
   }
   if(archKey==="denseunet"){
@@ -2277,6 +2309,12 @@ function renderArch(){
   }
   var L=A.layers[curLayer];
   var desc=(lang==="vi"&&L.descVi)?L.descVi:L.desc;
+  var subNav="";
+  if(L.subArch){
+    subNav='<button type="button" class="meta-chip" data-open-sub="'+L.subArch+'" style="cursor:pointer;border-color:var(--accent-border);color:var(--accent-ink);font-weight:600">'+(lang==="vi"?"Xem sơ đồ nội bộ Dense-UNet →":"Inspect internal Dense-UNet diagram →")+'</button>';
+  }else if(curArch==="denseunet"){
+    subNav='<button type="button" class="meta-chip" data-open-sub="convnext" style="cursor:pointer;border-color:var(--accent-border);color:var(--accent-ink);font-weight:600">'+(lang==="vi"?"← Quay lại ConvNeXt-Tiny + FPN-64":"← Back to ConvNeXt-Tiny + FPN-64")+'</button>';
+  }
   $("#arch-inspector").innerHTML=
     '<div class="insp-col">'+
       '<div class="insp-head"><div><h3>'+L.idx+' · '+L.name+'</h3><div style="font:400 11.5px var(--mono);color:var(--accent-ink);margin-top:4px">'+A.name+'</div></div><span class="act-pill '+L.actClass+'">'+L.act+'</span></div>'+
@@ -2289,8 +2327,20 @@ function renderArch(){
     '<div class="insp-col">'+
       '<div class="kv"><div class="k">'+(lang==="vi"?"Đặc tả phép toán":"Module Specification")+'</div><div class="v" style="font-size:11.5px;font-weight:400">'+L.op+'</div></div>'+
       '<div class="insp-formula">'+L.formula+'</div>'+
-      '<div class="meta-strip">'+A.meta.map(function(m){return '<span class="meta-chip">'+m[0]+'<b>'+m[1]+'</b></span>';}).join("")+'</div>'+
+      '<div class="meta-strip">'+A.meta.map(function(m){return '<span class="meta-chip">'+m[0]+'<b>'+m[1]+'</b></span>';}).join("")+subNav+'</div>'+
     '</div>';
+  $$("#arch-inspector [data-open-sub]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      var target=btn.getAttribute("data-open-sub");
+      curArch=target;
+      curLayer=target==="convnext"?7:0;
+      $$("#arch-switcher button").forEach(function(x){
+        var match=x.dataset.model===(target==="denseunet"?"convnext":target);
+        x.setAttribute("aria-pressed", match?"true":"false");
+      });
+      renderArch();
+    });
+  });
 }
 $$("#arch-switcher button").forEach(function(b){
   b.addEventListener("click", function(){

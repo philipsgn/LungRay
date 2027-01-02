@@ -2,6 +2,8 @@
 
 import React, { useState } from "react";
 import {
+  ChevronDown,
+  ChevronUp,
   Columns,
   RotateCcw,
   Ruler,
@@ -111,6 +113,33 @@ export default function ViewportControlDock({
   const tbFitted = visible?.head_b_tb_screening?.fitted !== false && validScore(tb) && validScore(tbThreshold);
   const activePreset = brightness === WL_PRESETS[wlPreset]?.brightness && contrast === WL_PRESETS[wlPreset]?.contrast ? wlPreset : null;
   const [mobileSection, setMobileSection] = useState<"controls" | "pathologies">("controls");
+  const [showAllPathologies, setShowAllPathologies] = useState(false);
+
+  const rankedHeadA = visible
+    ? NIH_14_DISEASES.map((d, idx) => {
+        const prob = visible.head_a_prediction?.[d.id];
+        const valid = validScore(prob);
+        const isPos = Boolean(
+          valid && Number.isFinite(visible.head_a_thresholds?.[d.id]) && prob >= resolveDiseaseThreshold(visible, d.id, NIH_THRESHOLDS)
+        );
+        return { d, idx, prob: valid ? prob : -1, valid, isPos };
+      })
+        .filter((item) => item.valid)
+        .sort((a, b) => b.prob - a.prob)
+    : [];
+  const topThreeIds = new Set(rankedHeadA.slice(0, 3).map((item) => item.d.id));
+  const showTbButton = !visible || showAllPathologies || !tbFitted || (Boolean(visible.head_b_tb_screening?.is_positive) || selectedHead === "head_b");
+  const visibleHeadA = NIH_14_DISEASES.map((d, idx) => {
+    const isSelected = selectedHead === "head_a" && selectedClass === idx;
+    const prob = visible?.head_a_prediction?.[d.id];
+    const isPos = Boolean(
+      validScore(prob) && Number.isFinite(visible?.head_a_thresholds?.[d.id]) && prob >= resolveDiseaseThreshold(visible, d.id, NIH_THRESHOLDS)
+    );
+    const keep = !visible || showAllPathologies || isPos || isSelected || topThreeIds.has(d.id);
+    return { d, idx, prob, isSelected, isPos, keep };
+  });
+  const displayedCount = (showTbButton ? 1 : 0) + visibleHeadA.filter((item) => item.keep).length;
+  const hiddenCount = visible ? classCount - displayedCount : 0;
 
   return (
     <aside
@@ -249,13 +278,13 @@ export default function ViewportControlDock({
                     onViewModeChange(m);
                     onSplitViewChange(false);
                   }}
-                  className={`min-h-9 py-1 rounded-lg text-[11px] font-semibold transition-all ${
+                  className={`min-h-9 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-all ${
                     !splitView && viewMode === m
                       ? "bg-[#0A7A74] text-white shadow-sm"
                       : "text-[var(--muted)] hover:text-[var(--ink)]"
                   } disabled:opacity-40`}
                 >
-                  {m === "both" ? tr("Kết hợp", "Dual") : m === "heatmap" ? "CAM" : m === "contour" ? tr("Đường viền", "Edge") : tr("Gốc", "Raw")}
+                  {m === "both" ? tr("Kết hợp", "Dual") : m === "heatmap" ? "CAM" : m === "contour" ? tr("Viền", "Edge") : tr("Gốc", "Raw")}
                 </button>
               ))}
             </div>
@@ -394,43 +423,40 @@ export default function ViewportControlDock({
             <h3 className="text-xs font-semibold uppercase tracking-[.1em] text-[var(--ink)]">
               {tr("Bệnh lý cần giải thích", "Target Pathology")}
             </h3>
-            <p className="text-[10px] text-[var(--muted)]">
-              {tr("Chọn để xem định vị", "Select to inspect localization")}
-            </p>
+            {!visible && (
+              <p className="text-[10px] text-[var(--muted)]">
+                {tr("Chọn để xem định vị", "Select to inspect localization")}
+              </p>
+            )}
           </div>
           <span className="text-[10px] font-mono text-[var(--accent)]">{tr(`${classCount} nhãn bệnh`, `${classCount} Classes`)}</span>
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => onSelectPathology("head_b", 0, "Tuberculosis")}
-            aria-pressed={selectedHead === "head_b"}
-            disabled={!tbFitted || busy}
-            className={`min-h-9 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition-all flex items-center gap-1 ${
-              selectedHead === "head_b"
-                ? "bg-[#0A7A74] text-white border-[var(--accent)] shadow-sm shadow-[var(--accent)]/20"
-                : tbFitted && visible?.head_b_tb_screening?.is_positive
-                ? "bg-amber-950/60 text-amber-300 border-amber-700"
-                : "bg-[var(--panel-card)] text-[var(--muted)] border-[var(--line)] hover:text-[var(--ink)]"
-            } disabled:opacity-40`}
-          >
-            <span>TB</span>
-            {tbFitted && validScore(tb) && (
-              <span className="font-mono text-[10px] opacity-80">
-                {(tb * 100).toFixed(0)}%
-              </span>
-            )}
-          </button>
+          {showTbButton && (
+            <button
+              type="button"
+              onClick={() => onSelectPathology("head_b", 0, "Tuberculosis")}
+              aria-pressed={selectedHead === "head_b"}
+              disabled={!tbFitted || busy}
+              className={`min-h-9 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition-all flex items-center gap-1 ${
+                selectedHead === "head_b"
+                  ? "bg-[#0A7A74] text-white border-[var(--accent)] shadow-sm shadow-[var(--accent)]/20"
+                  : tbFitted && visible?.head_b_tb_screening?.is_positive
+                  ? "bg-amber-950/60 text-amber-300 border-amber-700"
+                  : "bg-[var(--panel-card)] text-[var(--muted)] border-[var(--line)] hover:text-[var(--ink)]"
+              } disabled:opacity-40`}
+            >
+              <span>TB</span>
+              {tbFitted && validScore(tb) && (
+                <span className="font-mono text-[10px] opacity-80">
+                  {(tb * 100).toFixed(0)}%
+                </span>
+              )}
+            </button>
+          )}
 
-          {NIH_14_DISEASES.map((d, idx) => {
-            const isSelected = selectedHead === "head_a" && selectedClass === idx;
-            const prob = visible?.head_a_prediction?.[d.id];
-            const isPos = Boolean(
-              validScore(prob) && Number.isFinite(visible?.head_a_thresholds?.[d.id]) && prob >= resolveDiseaseThreshold(visible, d.id, NIH_THRESHOLDS)
-            );
-
-            return (
+          {visibleHeadA.filter((item) => item.keep).map(({ d, idx, prob, isSelected, isPos }) => (
               <button
                 key={d.id}
                 type="button"
@@ -452,8 +478,29 @@ export default function ViewportControlDock({
                   </span>
                 )}
               </button>
-            );
-          })}
+            ))}
+
+          {visible && (hiddenCount > 0 || showAllPathologies) && (
+            <button
+              type="button"
+              data-testid="toggle-low-score-pathologies"
+              aria-expanded={showAllPathologies}
+              onClick={() => setShowAllPathologies((prev) => !prev)}
+              className="min-h-9 px-2.5 py-1.5 rounded-xl border border-dashed border-[var(--line)] bg-[var(--bg)]/60 text-[11px] font-medium text-[var(--muted)] hover:text-[var(--ink)] hover:border-[var(--accent)]/50 transition-all inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              {showAllPathologies ? (
+                <>
+                  <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{tr("Thu gọn", "Show fewer")}</span>
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{tr(`+${hiddenCount} nhãn thấp hơn`, `+${hiddenCount} lower`)}</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
 
         {/* Compact Telemetry & Guidance Footer */}
