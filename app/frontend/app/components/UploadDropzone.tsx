@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import NextImage from "next/image";
 import {
   UploadCloud,
   AlertTriangle,
@@ -215,7 +216,7 @@ export default function UploadDropzone({
   };
 
   return (
-    <div className={compactInline ? "font-sans select-none min-w-0" : "mx-auto my-4 max-w-2xl space-y-2.5 font-sans select-none"}>
+    <div className={compactInline ? "font-sans select-none min-w-0" : "mx-auto w-full max-w-4xl space-y-2.5 font-sans select-none"}>
       {!compactInline && hasFile && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] leading-relaxed text-[var(--muted)]">
           <span>{tr("Chỉ dùng ảnh mẫu hoặc dữ liệu đã khử định danh.", "Use sample or de-identified images only.")}</span>
@@ -324,52 +325,71 @@ export default function UploadDropzone({
           </div>
         </div>
       ) : (
-        /* STATE B: NO SCAN LOADED -> Frameless Single-Icon Drop Stage + External Sample Strip */
+        /* STATE B: NO SCAN LOADED -> Optical Radiology Lightbox + Real X-Ray Film-Strip Dock */
         <div
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          className={`mx-auto flex min-h-[54vh] max-w-xl flex-col items-center justify-center rounded-3xl px-4 py-8 text-center transition-colors duration-200 ${
-            isDragging ? "bg-[#0A7A74]/10 ring-1 ring-[var(--accent)]/40" : ""
+          className={`relative mx-auto mt-2 flex min-h-[60vh] w-full max-w-4xl flex-col items-center justify-center overflow-hidden rounded-3xl px-5 py-10 text-center transition-all duration-300 ${
+            isDragging ? "ring-1 ring-[#3FD0C4]/50" : ""
           }`}
+          style={{
+            background:
+              "radial-gradient(520px 300px at 50% 40%, rgba(63,208,196,0.11), rgba(11,19,31,0.52) 55%, rgba(5,8,15,0) 100%)",
+          }}
         >
-          <label
-            title={tr("Chọn hoặc kéo thả ảnh X-quang (chỉ dữ liệu đã khử định danh)", "Click or drop chest radiograph (de-identified images only)")}
-            className={`group flex flex-col items-center cursor-pointer focus-within:outline-none ${
-              disabled ? "opacity-50 pointer-events-none" : ""
-            }`}
-          >
-            <span
-              className={`flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--panel-card)]/90 text-[var(--accent)] ring-1 transition-all duration-200 group-hover:scale-[1.04] group-hover:bg-[#0D9488]/15 group-hover:ring-[var(--accent)]/60 group-active:scale-[0.96] group-focus-within:ring-2 group-focus-within:ring-[var(--accent)] group-focus-within:ring-offset-4 group-focus-within:ring-offset-[var(--bg)] ${
-                isDragging ? "scale-[1.08] bg-[#0D9488]/20 ring-[var(--accent)]" : "ring-white/[0.08]"
+          {/* Vanishing medical coordinate dot-grid */}
+          <div aria-hidden="true" className="pacs-lightbox-grid pointer-events-none absolute inset-0" />
+
+          {/* Optical viewfinder drop centerpiece with 4 hairline corner reticles */}
+          <div className="group/vf relative flex w-full max-w-md flex-col items-center justify-center px-10 py-12">
+            <span aria-hidden="true" className={`pointer-events-none absolute left-0 top-0 h-4 w-4 border-l border-t transition-colors duration-200 ${isDragging ? "border-[#3FD0C4]" : "border-[#3FD0C4]/35 group-hover/vf:border-[#3FD0C4]/80"}`} />
+            <span aria-hidden="true" className={`pointer-events-none absolute right-0 top-0 h-4 w-4 border-r border-t transition-colors duration-200 ${isDragging ? "border-[#3FD0C4]" : "border-[#3FD0C4]/35 group-hover/vf:border-[#3FD0C4]/80"}`} />
+            <span aria-hidden="true" className={`pointer-events-none absolute bottom-0 left-0 h-4 w-4 border-b border-l transition-colors duration-200 ${isDragging ? "border-[#3FD0C4]" : "border-[#3FD0C4]/35 group-hover/vf:border-[#3FD0C4]/80"}`} />
+            <span aria-hidden="true" className={`pointer-events-none absolute bottom-0 right-0 h-4 w-4 border-b border-r transition-colors duration-200 ${isDragging ? "border-[#3FD0C4]" : "border-[#3FD0C4]/35 group-hover/vf:border-[#3FD0C4]/80"}`} />
+
+            <label
+              title={tr("Chọn hoặc kéo thả ảnh X-quang (chỉ dữ liệu đã khử định danh)", "Click or drop chest radiograph (de-identified images only)")}
+              className={`group relative flex flex-col items-center cursor-pointer focus-within:outline-none ${
+                disabled ? "opacity-50 pointer-events-none" : ""
               }`}
             >
-              <UploadCloud className="h-7 w-7" aria-hidden="true" />
-            </span>
-            <span className="mt-3 text-sm font-medium tracking-tight text-[var(--ink)]">
-              {tr("Tải ảnh X-quang", "Open CXR")}
-            </span>
-            <span className="mt-0.5 font-mono text-[10.5px] tracking-wider text-[var(--muted)]/75">
-              DICOM · PNG · JPEG
-            </span>
-            <span id="cxr-upload-scope" className="sr-only">
-              {tr("Chỉ dùng ảnh mẫu hoặc dữ liệu đã khử định danh.", "Use sample or de-identified images only.")}
-            </span>
-            <input
-              type="file"
-              accept=".png,.jpg,.jpeg,.webp,.dcm,application/dicom,image/png,image/jpeg,image/webp"
-              className="sr-only"
-              aria-label={tr("Tải ảnh X-quang (chỉ dữ liệu đã khử định danh)", "Open CXR (de-identified images only)")}
-              aria-describedby="cxr-upload-scope"
-              onChange={handleChange}
-              disabled={disabled}
-            />
-          </label>
+              <span
+                className={`flex h-16 w-16 items-center justify-center rounded-2xl bg-[#0D1A26]/90 text-[#3FD0C4] ring-1 backdrop-blur-md transition-all duration-200 group-hover:scale-[1.06] group-hover:bg-[#0D9488]/20 group-hover:ring-[#3FD0C4]/65 group-active:scale-[0.95] group-focus-within:ring-2 group-focus-within:ring-[var(--accent)] group-focus-within:ring-offset-4 group-focus-within:ring-offset-[var(--bg)] ${
+                  isDragging
+                    ? "scale-[1.08] bg-[#0D9488]/25 ring-[#3FD0C4] shadow-[0_0_52px_-6px_rgba(63,208,196,0.55)]"
+                    : "ring-[#3FD0C4]/25 shadow-[0_0_38px_-10px_rgba(63,208,196,0.38)]"
+                }`}
+              >
+                <UploadCloud className="h-7 w-7" aria-hidden="true" />
+              </span>
+              <span className="mt-4 text-[15px] font-semibold tracking-tight text-[var(--ink)]">
+                {tr("Tải ảnh X-quang", "Open CXR")}
+              </span>
+              <span className="mt-1 font-mono text-[10.5px] tracking-[0.18em] text-[var(--muted)]/80">
+                DICOM · PNG · JPEG
+              </span>
+              <span id="cxr-upload-scope" className="sr-only">
+                {tr("Chỉ dùng ảnh mẫu hoặc dữ liệu đã khử định danh.", "Use sample or de-identified images only.")}
+              </span>
+              <input
+                type="file"
+                accept=".png,.jpg,.jpeg,.webp,.dcm,application/dicom,image/png,image/jpeg,image/webp"
+                className="sr-only"
+                aria-label={tr("Tải ảnh X-quang (chỉ dữ liệu đã khử định danh)", "Open CXR (de-identified images only)")}
+                aria-describedby="cxr-upload-scope"
+                onChange={handleChange}
+                disabled={disabled}
+              />
+            </label>
+          </div>
 
-          {/* External Minimal Sample Strip (No boxes inside boxes, zero duplicate badges) */}
-          <div className="mt-10 flex w-full flex-col items-center">
-            <div aria-hidden="true" className="mb-4 h-px w-24 bg-white/[0.08]" />
-            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-2">
+          {/* Real X-Ray Film-Strip Sample Dock */}
+          <div className="relative z-10 mt-8 w-full max-w-2xl">
+            <p className="mb-2.5 font-mono text-[10px] uppercase tracking-[0.2em] text-[var(--muted)]/65">
+              {tr("Ca mẫu nhanh", "Quick samples")}
+            </p>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {PRESETS.map((p) => (
                 <button
                   key={p.id}
@@ -377,10 +397,21 @@ export default function UploadDropzone({
                   title={p.desc}
                   onClick={() => handleLoadPreset(p.id)}
                   disabled={disabled || Boolean(loadingPreset)}
-                  className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-white/[0.03] px-3 py-1.5 text-[11.5px] text-[var(--muted)] ring-1 ring-white/[0.06] transition hover:bg-white/[0.07] hover:text-[var(--ink)] hover:ring-[var(--accent)]/40 active:scale-[0.96] disabled:opacity-50"
+                  className="group flex min-h-[56px] items-center gap-2.5 rounded-xl bg-[#0B131F]/85 p-2 text-left ring-1 ring-white/[0.07] backdrop-blur-md transition duration-150 hover:bg-[#0F1B2B] hover:ring-[#3FD0C4]/50 active:scale-[0.97] disabled:opacity-50"
                 >
-                  <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${p.dotColor}`} />
-                  <span className="whitespace-nowrap">{p.shortName}</span>
+                  <NextImage
+                    src={`/demo_samples/${p.id}`}
+                    alt=""
+                    width={40}
+                    height={40}
+                    className="h-10 w-10 shrink-0 rounded-lg bg-black object-cover ring-1 ring-white/10 transition group-hover:ring-[#3FD0C4]/40"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5 text-[11.5px] font-medium leading-tight text-[var(--ink)] group-hover:text-[#3FD0C4]">
+                      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${p.dotColor}`} />
+                      <span className="truncate">{p.shortName}</span>
+                    </span>
+                  </span>
                 </button>
               ))}
             </div>

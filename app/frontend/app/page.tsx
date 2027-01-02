@@ -53,6 +53,24 @@ export default function Home() {
     document.getElementById(`tab-${tabs[next].id}`)?.focus();
   }
   const empty = (message: string) => <div className="pacs-empty"><Monitor aria-hidden="true" size={32}/><h2>{message}</h2><p>{tr("Chọn ảnh mẫu đã khử định danh và chạy phân tích để bắt đầu.", "Choose a deidentified sample and run analysis to begin.")}</p><button className="pacs-primary" onClick={() => c.chooseTab("viewport")}>{tr("Đến vùng đọc phim", "Go to viewport")} <ArrowRight size={15}/></button></div>;
+  const statusPills = (
+    <>
+      <span role="note" className="pacs-pill-summary">
+        <ShieldCheck size={13} aria-hidden="true"/>
+        <span>{tr("Hỗ trợ nghiên cứu · Không tải dữ liệu người bệnh thực", "Research only · Do not upload real patient data")}</span>
+      </span>
+      <details className="pacs-pill-detail group">
+        <summary className="pacs-pill-summary">
+          <span>{tr("Chi tiết pháp lý", "Legal details")}</span>
+          <ChevronDown size={12} aria-hidden="true" className="transition-transform group-open:rotate-180"/>
+        </summary>
+        <p className="pacs-pill-body">{tr("Công cụ hỗ trợ nghiên cứu, không phải thiết bị chẩn đoán và không bảo đảm ẩn danh tuyệt đối. Không tải dữ liệu người bệnh thực. Cần rà soát pháp lý theo quy định bảo vệ dữ liệu cá nhân hiện hành tại Việt Nam (Luật 91/2025/QH15, Nghị định 356/2025/NĐ-CP; trước đây là Nghị định 13/2023/NĐ-CP) trước khi dùng lâm sàng.", "Research support only; not a diagnostic device and not a guarantee of complete anonymization. Do not upload real patient data. Legal review under current Vietnamese personal data protection law (Law 91/2025/QH15, Decree 356/2025/ND-CP; formerly Decree 13/2023/ND-CP) is required prior to clinical use.")}</p>
+      </details>
+      {c.privacyState === "checking" && <span role="status" className="pacs-pill-summary is-checking"><ShieldCheck size={13} aria-hidden="true"/><span>{tr("Đang kiểm tra ẩn danh…", "Checking privacy…")}</span></span>}
+      {c.privacyState === "clean" && c.privacySummary && <span role="status" data-testid="privacy-clean-banner" className="pacs-pill-summary is-clean"><ShieldCheck size={13} aria-hidden="true"/><span>{tr(`Ẩn danh OK · ${c.privacySummary.redacted_regions} vùng che`, `Privacy OK · ${c.privacySummary.redacted_regions} masked`)}</span></span>}
+      {c.privacyState === "quarantined" && <span role="alert" data-testid="privacy-quarantine-card" className="pacs-pill-summary is-warn"><ShieldAlert size={13} aria-hidden="true"/><span>{tr("Đã tạm dừng phân tích để duyệt thủ công: không thể xác nhận ảnh đã sạch thông tin nhận dạng.", "Analysis stopped for manual review: identifying information could not be confirmed removed.")}</span></span>}
+    </>
+  );
   return <div className="pacs-shell">
     <PacsHeader selectedModel={c.selectedModel} onSelectModel={c.handleModelChange} availableModels={c.availableModels} modelLabels={c.modelLabels}
       failsafeEnabled={c.failsafeEnabled} onToggleFailsafe={c.handleToggleFailsafe} ttaEnabled={c.ttaEnabled} onToggleTta={c.setTtaEnabled}
@@ -60,7 +78,7 @@ export default function Home() {
     <ScanHistoryDrawer isOpen={c.historyOpen} onClose={() => c.setHistoryOpen(false)} items={c.scanHistory} activeId={c.activeHistoryId}
       onSelect={c.handleRestoreHistory} onDeleteItem={c.handleDeleteHistoryItem} onClear={c.handleClearHistory}/>
     <main className="pacs-workspace">
-      {/* Slim 2-Tier Command Row: 4-Tab Bar + Integrated Study Action Toolbar when loaded */}
+      {/* Slim Command Row: 4-Tab Bar + Legal Pills (empty) or Study Action Toolbar (loaded) */}
       <div className="pacs-command-bar">
         <nav className="pacs-tabs" role="tablist" aria-label={tr("Các bước đọc phim", "Workstation Tabs")}>
           {tabs.map((tab,index) => <button key={tab.id} type="button" role="tab" id={`tab-${tab.id}`} aria-controls={`panel-${tab.id}`} aria-selected={c.activeTab===tab.id}
@@ -69,29 +87,16 @@ export default function Home() {
             {tab.id==="findings" && c.capabilities.caseSafe && <span className="pacs-count">{c.findingsCount}</span>}
           </button>)}
         </nav>
-        {c.file && (
+        {c.file ? (
           <UploadDropzone compactInline caseVersion={c.caseVersion.current} onFileSelect={c.handleFileSelect} disabled={c.loading} hasFile={true} activeFileName={c.displayStudyName}
             actionSlot={<div className="flex items-center gap-1.5">{c.activeTab==="viewport" && <button type="button" data-testid="toggle-inspector-sidebar" aria-expanded={inspectorOpen} title={tr("Ẩn/mở bảng bên", "Toggle side panel")} aria-label={tr("Ẩn/mở bảng bên", "Toggle side panel")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--line)] bg-[var(--panel-card)] text-[var(--muted)] transition hover:border-[var(--accent)]/50 hover:text-white active:scale-[0.96]" onClick={()=>setInspectorOpen(v=>!v)}>{inspectorOpen ? <PanelRightClose size={14} aria-hidden="true"/> : <PanelRightOpen size={14} aria-hidden="true"/>}</button>}{(c.loading || c.isExplaining) && <button type="button" title={tr("Hủy chờ", "Cancel request")} aria-label={tr("Hủy chờ", "Cancel request")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--line)] bg-[var(--panel-card)] text-[var(--muted)] hover:text-white active:scale-[0.96]" onClick={c.handleCancelAnalysis}><X size={14}/></button>}<button ref={analyzeBtnRef} type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0A7A74] hover:bg-[#086661] px-3 text-[11px] font-semibold text-white transition active:scale-[0.96] disabled:opacity-40 whitespace-nowrap" disabled={!c.file || c.loading || c.isExplaining || !c.availableModels.includes(c.selectedModel)} onClick={c.handleAnalyze}><Play size={12} aria-hidden="true"/>{c.privacyState === "checking" && c.loading ? tr("Kiểm tra…", "Checking…") : c.loading ? tr("Đang chạy…", "Running…") : tr("Phân tích", "Analyze")}</button></div>}/>
+        ) : (
+          <div className="pacs-inline-status">{statusPills}</div>
         )}
       </div>
 
-      {/* Ultra-Slim Status Pill Strip: Always-visible Anti-PHI Warning + Expandable Statutory Details */}
-      <div className="pacs-status-strip">
-        <span role="note" className="pacs-pill-summary">
-          <ShieldCheck size={13} aria-hidden="true"/>
-          <span>{tr("Hỗ trợ nghiên cứu · Không tải dữ liệu người bệnh thực", "Research only · Do not upload real patient data")}</span>
-        </span>
-        <details className="pacs-pill-detail group">
-          <summary className="pacs-pill-summary">
-            <span>{tr("Chi tiết pháp lý", "Legal details")}</span>
-            <ChevronDown size={12} aria-hidden="true" className="transition-transform group-open:rotate-180"/>
-          </summary>
-          <p className="pacs-pill-body">{tr("Công cụ hỗ trợ nghiên cứu, không phải thiết bị chẩn đoán và không bảo đảm ẩn danh tuyệt đối. Không tải dữ liệu người bệnh thực. Cần rà soát pháp lý theo quy định bảo vệ dữ liệu cá nhân hiện hành tại Việt Nam (Luật 91/2025/QH15, Nghị định 356/2025/NĐ-CP; trước đây là Nghị định 13/2023/NĐ-CP) trước khi dùng lâm sàng.", "Research support only; not a diagnostic device and not a guarantee of complete anonymization. Do not upload real patient data. Legal review under current Vietnamese personal data protection law (Law 91/2025/QH15, Decree 356/2025/ND-CP; formerly Decree 13/2023/ND-CP) is required prior to clinical use.")}</p>
-        </details>
-        {c.privacyState === "checking" && <span role="status" className="pacs-pill-summary is-checking"><ShieldCheck size={13} aria-hidden="true"/><span>{tr("Đang kiểm tra ẩn danh…", "Checking privacy…")}</span></span>}
-        {c.privacyState === "clean" && c.privacySummary && <span role="status" data-testid="privacy-clean-banner" className="pacs-pill-summary is-clean"><ShieldCheck size={13} aria-hidden="true"/><span>{tr(`Ẩn danh OK · ${c.privacySummary.redacted_regions} vùng che`, `Privacy OK · ${c.privacySummary.redacted_regions} masked`)}</span></span>}
-        {c.privacyState === "quarantined" && <span role="alert" data-testid="privacy-quarantine-card" className="pacs-pill-summary is-warn"><ShieldAlert size={13} aria-hidden="true"/><span>{tr("Đã tạm dừng phân tích để duyệt thủ công: không thể xác nhận ảnh đã sạch thông tin nhận dạng.", "Analysis stopped for manual review: identifying information could not be confirmed removed.")}</span></span>}
-      </div>
+      {/* Status Pill Strip (shown beneath toolbar only when a study is loaded) */}
+      {c.file && <div className="pacs-status-strip">{statusPills}</div>}
 
       {!c.availableModels.includes(c.selectedModel) && <p role="status" className="pacs-warning">{tr("Mô hình của ca đã lưu hiện không khả dụng. Hãy chọn mô hình đang có để phân tích lại.", "This saved model is unavailable. Select an available model before reanalysis.")}</p>}
       {c.historyStorageIssue && <p role="status" className="pacs-warning">{tr("Không thể cập nhật lịch sử cục bộ. Phiên hiện tại vẫn dùng được; kiểm tra lại sau khi tải lại trang.", "Local history could not be updated. This session remains usable; verify after reload.")}</p>}
