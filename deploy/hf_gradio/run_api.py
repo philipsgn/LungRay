@@ -9,16 +9,21 @@ ROOT = next((path for path in (Path(__file__).resolve().parent, *Path(__file__).
              if (path / "src").is_dir()), Path(__file__).resolve().parent)
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+VENDOR_DIR = ROOT / "src" / "vendor"
+if VENDOR_DIR.is_dir() and str(VENDOR_DIR) not in sys.path:
+    sys.path.insert(0, str(VENDOR_DIR))
 
+os.environ.setdefault("LUNGRAY_ENV", "production")
 os.environ.setdefault("LUNGRAY_SERVING_PROFILE", "standard")
 os.environ.setdefault("LUNGRAY_DEVICE", "cpu")
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 os.environ.setdefault("OMP_NUM_THREADS", "2")
 os.environ.setdefault("NO_ALBUMENTATIONS_UPDATE", "1")
 
-from deploy.hf.start import configure_verified_serving
+from deploy.hf.start import configure_verified_serving, validate_serving_artifacts
 
 os.chdir(ROOT)  # Threshold and OOD configs must resolve beside the verified checkpoint.
+validate_serving_artifacts(ROOT)
 checkpoint_path, convnext_path = configure_verified_serving(ROOT)
 
 import gradio as gr
