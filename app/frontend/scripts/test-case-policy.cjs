@@ -68,9 +68,9 @@ test("Changing the study during the health probe never submits the stale predict
   let initializer;function walk(n){if(ts.isVariableDeclaration(n)&&n.name.getText(tree)==="handleAnalyze") initializer=n.initializer.getText(tree);ts.forEachChild(n,walk);}walk(tree);
   const caseVersion={current:4};let submitted=0;
   const context={exports:{},file:{name:"old.png"},previewUrl:"blob:old",selectedModel:"standard",availableModels:["standard"],
-    AbortController,analysisRequest:{current:null},caseVersion,checkBackendHealth:async()=>{caseVersion.current++;},predictImage:()=>{submitted++;},
+    AbortController,analysisRequest:{current:null},privacyReceiptRef:{current:null},caseVersion,checkBackendHealth:async()=>{caseVersion.current++;},predictImage:()=>{submitted++;},
     cancelRequests(){},resetPanels(){},reviseReport(){},selectHistory(){}};
-  for(const name of ["setError","setPrediction","setHeatmapUrl","setNoActivation","setMaskWarning","setContourUrl","setInLungRatio","setExplanationAuditPass","setSignedOffAt","setLoading","setConnected"]) context[name]=()=>{};
+  for(const name of ["setError","setPrediction","setHeatmapUrl","setNoActivation","setMaskWarning","setContourUrl","setInLungRatio","setExplanationAuditPass","setSignedOffAt","setLoading","setConnected","setPrivacySummary","setPrivacyState"]) context[name]=()=>{};
   vm.runInNewContext(ts.transpileModule(`exports.run=${initializer}`,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context);
   await context.exports.run();assert.equal(submitted,0);
 });

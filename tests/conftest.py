@@ -3,6 +3,7 @@ Shared PyTest fixtures for LungRay platform testing.
 """
 import os
 os.environ["NO_ALBUMENTATIONS_UPDATE"] = "1"
+os.environ.setdefault("MEDDEID_K_PROJECT", "pytest-ephemeral-local-key-32-bytes!!")
 import pytest
 import torch
 import numpy as np

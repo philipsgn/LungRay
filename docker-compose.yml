@@ -18,6 +18,10 @@ services:
       - PORT=8000
       - PYTHONUNBUFFERED=1
       - CHECKPOINT_PATH=checkpoints/best_wsol_finetune.pth
+      - LUNGRAY_ENV=${LUNGRAY_ENV:-production}
+      - MEDDEID_K_PROJECT=${MEDDEID_K_PROJECT:-}
+      - LUNGRAY_PRIVACY_RECEIPT_SECRET=${LUNGRAY_PRIVACY_RECEIPT_SECRET:-}
+      - LUNGRAY_ALLOW_DEV_EPHEMERAL_PRIVACY_KEY=${LUNGRAY_ALLOW_DEV_EPHEMERAL_PRIVACY_KEY:-0}
     volumes:
       - ./checkpoints:/app/checkpoints
       - ./configs:/app/configs

@@ -854,23 +854,21 @@ class LungRayService:
 
     @classmethod
     def _decode_uploaded_image(cls, image_bytes: bytes) -> Image.Image:
-        """Decode standard raster images or DICOM bytes into an RGB PIL image."""
+        """Decode sanitized raster images (PNG/JPEG/WEBP) into an RGB PIL image.
+
+        Raw DICOM bytes are intentionally rejected here so inference cannot bypass
+        the fail-closed PrivacyGate (src.safety.privacy_gate).
+        """
+        if len(image_bytes) >= 132 and image_bytes[128:132] == b"DICM":
+            raise ValueError(
+                "Raw DICOM input must pass through the PrivacyGate before inference."
+            )
         try:
             with Image.open(io.BytesIO(image_bytes)) as image:
                 return image.convert("RGB")
         except Exception as raster_error:
-            if pydicom is not None:
-                try:
-                    dataset = pydicom.dcmread(io.BytesIO(image_bytes), force=True)
-                    rgb = cls._dicom_to_rgb(dataset)
-                    return Image.fromarray(rgb)
-                except Exception as dicom_error:
-                    raise ValueError(
-                        "Cannot decode uploaded image as PNG/JPEG or DICOM "
-                        f"(raster: {raster_error}; DICOM: {dicom_error})."
-                    ) from dicom_error
             raise ValueError(
-                f"Cannot decode uploaded image as PNG/JPEG (error: {raster_error})."
+                f"Cannot decode sanitized image as PNG/JPEG/WEBP (error: {raster_error})."
             ) from raster_error
 
     def _standard_batch(self, image: np.ndarray, tta: bool = False) -> torch.Tensor:

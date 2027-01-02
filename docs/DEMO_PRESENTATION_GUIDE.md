@@ -537,3 +537,12 @@ Nghiệm thu MVP 2D ngày 13-12-2026: Python xác nhận 456 bài qua lượt to
    - Standard 256×256 vẫn là mặc định để duy trì tương thích. Trong cấu hình `auto`, kiểm tra `v5_available` sau khi khởi động hoặc nạp lại mô hình. Chọn **Unified ConvNeXt-Tiny FPN-64** trong trình đơn và so sánh hai chế độ sàng lọc và xác nhận. Dấu gạch ngang biểu thị thiếu ngưỡng. Điểm lao chưa hiệu chuẩn. Bản đồ định vị sử dụng trực tiếp lưới 64×64. Mô hình chỉ phục vụ nghiên cứu vì ngưỡng OOD riêng và hiệu năng trên tập độc lập vẫn cần được xác nhận.
 5. **Những hạn chế định lượng nào còn tồn tại ở NB18-B?**
    - *Trả lời*: (a) `Global`, `Cardiomegaly` và `Pleural Thickening` chạm biên trên `α = 0.90`; (b) `Nodule` không đạt ràng buộc `≤ 10%` hộp rỗng trên validation nên quay về `α = 0.90` (`23.6%` hộp rỗng trên holdout); (c) cỡ mẫu `Pneumothorax` nhỏ (`n = 16` cặp) nên khoảng tin cậy rộng và vẫn thấp hơn NB16 (`0.3428`); (d) một số điểm vận hành Confirm trên holdout có PPV thấp hơn mục tiêu validation (như `Nodule` majority Confirm) nên cần tiếp tục hiệu chuẩn theo bối cảnh bệnh viện.
+
+
+---
+
+## Bổ sung Kịch bản Trình diễn: Cổng Ẩn danh DICOM (MedDeID-VN — 02/01/2027)
+
+1. **Tải ảnh DICOM 2D (`CR`/`DX`)**: Trình duyệt không hiển thị trực tiếp ảnh `.dcm` thô và không lưu vào lịch sử trình duyệt; giao diện hiển thị trạng thái `Đang kiểm tra ẩn danh...`, sau đó hiển thị ảnh PNG đã làm sạch với mã giả danh `case_<hash>.png` trước khi chạy phân loại và bản đồ nhiệt.
+2. **Tải ảnh không hợp lệ (ví dụ `CT`, `MR`, `US`, đa khung hoặc sót chữ)**: Hệ thống dừng hẳn trước bước phân loại (`422 PRIVACY_BLOCKED`) và hiển thị thông báo song ngữ yêu cầu duyệt thủ công, tuyệt đối không trả JSON thô hoặc thông tin bệnh nhân.
+3. **Lưu ý hỏi đáp phản biện**: Công cụ chỉ phục vụ nghiên cứu, không bảo đảm ẩn danh tuyệt đối 100% (`1/1.000` chuỗi tổng hợp còn sót theo thẻ mô hình) và cần rà soát pháp lý theo Luật 91/2025/QH15, Nghị định 356/2025/NĐ-CP (trước đây là Nghị định 13/2023/NĐ-CP) trước khi sử dụng lâm sàng.

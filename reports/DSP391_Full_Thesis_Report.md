@@ -931,3 +931,12 @@ Kiểm toán độc lập trên 32 tổ hợp lớp–nguồn (`max_abs_err = 4.
 Mỗi tập được chia đôi theo bệnh nhân ở NIH và CheXpert, theo mã ảnh ở VinDr-CXR. Ngưỡng được xác định trên nửa hiệu chuẩn. Trên nửa đánh giá, FPN-64 giữ lại 22.306/22.442 ảnh (99,39%). Trên riêng VinDr-CXR, ConvNeXt-Tiny giữ lại 1.477/1.500 ảnh (98,47%) và DenseNet-121 ở 256 pixel giữ lại 1.479/1.500 ảnh (98,60%). Các tỷ lệ này chỉ xét năng lượng và entropy. Dữ liệu DenseNet lưu trước đó chưa xác nhận tính tương đương với quy trình che phổi khi suy luận.
 
 Khi kết hợp kiểm tra chất lượng ảnh, mỗi mô hình từ chối 20/25 mẫu thử. Cả năm ảnh đảo mức xám đều được chấp nhận. Cần bộ phân loại riêng để xác định tính phù hợp của đầu vào và kiểm định độc lập trên phim nghiêng, phim trẻ em, ảnh CT và ảnh ngoài miền X-quang ngực.
+
+
+## Phụ lục Bổ sung: Tích hợp Lớp Kiểm soát Quyền riêng tư MedDeID-VN (02/01/2027)
+
+Hệ thống LungRay được bổ sung cổng kiểm soát quyền riêng tư và ẩn danh tự động MedDeID-VN đứng ngay trước bước suy luận phân loại X-quang ngực. Kiến trúc đóng gói trực tiếp bộ lọc whitelist metadata, cơ chế giả danh hóa định danh bệnh nhân và mô-đun phát hiện, che phủ chữ in đè tiếng Việt hai lượt trên CPU (`meddeid_burnin_vn_v3.onnx`, `12,84 MB`, xác thực SHA-256 `0d233f08b64e715e92cee44a498eb0fc975b3a3d6cc34e114181f5b3efe0c2db`).
+
+Cơ chế Fail-Closed chỉ cho phép ảnh X-quang ngực 2D đơn khung (`CR`/`DX`) đạt trạng thái `CLEAN` đi tiếp vào mô hình phân loại; các ảnh `CT`, `MR`, `US`, `MG`, ảnh đa khung, tệp lỗi hoặc còn sót chữ ở lượt kiểm chứng thứ hai đều bị chuyển sang `QUARANTINE` với không lượt gọi mô hình chẩn đoán. Đo đạc thực tế trên ảnh RSNA `1024×1024` nén JPEG-Baseline cho kết quả `CLEAN` trong `5,1–8,5` giây CPU (trung bình warm `7.359 ms`) với bộ nhớ đỉnh `382,7 MB`.
+
+Hạn chế bắt buộc công bố: thẻ mô hình ghi nhận `1/1.000` chuỗi ký tự tổng hợp còn sót, do đó kết quả `CLEAN` không đồng nghĩa ẩn danh tuyệt đối. Hệ thống chỉ phục vụ mục đích nghiên cứu, không tải dữ liệu người bệnh thực và yêu cầu rà soát pháp lý theo Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP (thay thế Nghị định 13/2023/NĐ-CP từ ngày 01/01/2026) trước khi xem xét triển khai lâm sàng.

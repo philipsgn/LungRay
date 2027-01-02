@@ -100,7 +100,7 @@ def test_telemetry_thresholds_and_denominators():
 def test_hf_bundle_and_hash_checks(tmp_path):
     allowed = (ROOT / "Dockerfile.hf.dockerignore").read_text().splitlines()
     assert {"!alembic/", "!alembic/**", "!alembic.ini", "!configs/v5_serving/", "!configs/v5_serving/**",
-            "!configs/model_registry.json"} <= set(allowed)
+            "!configs/privacy/", "!configs/privacy/**", "!configs/model_registry.json"} <= set(allowed)
     requirements = (ROOT / "requirements.hf.txt").read_text().lower().splitlines()
     for dependency in ("sqlalchemy", "alembic"):
         assert any(line.startswith(dependency + ">=") for line in requirements)
@@ -108,6 +108,8 @@ def test_hf_bundle_and_hash_checks(tmp_path):
         validate_serving_artifacts(tmp_path)
     config = tmp_path / "configs"
     shutil.copytree(ROOT / "configs/v5_serving", config / "v5_serving")
+    shutil.copytree(ROOT / "configs/privacy", config / "privacy")
+    shutil.copytree(ROOT / "src/vendor", tmp_path / "src/vendor")
     for name in ("model_registry.json", "optimal_thresholds_20_11.json", "optimal_thresholds_convnext.json"):
         shutil.copyfile(ROOT / "configs" / name, config / name)
     validate_serving_artifacts(tmp_path)

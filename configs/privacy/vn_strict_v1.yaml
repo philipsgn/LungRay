@@ -1,0 +1,67 @@
+profile_id: vn_strict_v1
+version: "1.0.0"
+mode: whitelist_only
+
+deidentification_markers:
+  patient_identity_removed: "YES"
+  deidentification_method: "MedDeID-VN profile=vn_strict_v1@1.0.0"
+
+drop_classes:
+  private_tags: true
+  overlay_60xx: true
+  curve_50xx: true
+  icon_image_0088_0200: true
+  free_text_tags: true
+  dicom_sr_free_text: true
+  recurse_sequences: true
+
+allowed_tags:
+  - Modality
+  - SOPClassUID
+  - SOPInstanceUID
+  - StudyInstanceUID
+  - SeriesInstanceUID
+  - Rows
+  - Columns
+  - BitsAllocated
+  - BitsStored
+  - HighBit
+  - PixelRepresentation
+  - PhotometricInterpretation
+  - SamplesPerPixel
+  - PlanarConfiguration
+  - NumberOfFrames
+  - PixelSpacing
+  - ImagerPixelSpacing
+  - SequenceOfUltrasoundRegions
+  - RegionSpatialFormat
+  - RegionDataType
+  - RegionFlags
+  - RegionLocationMinX0
+  - RegionLocationMinY0
+  - RegionLocationMaxX1
+  - RegionLocationMaxY1
+  - PhysicalUnitsXDirection
+  - PhysicalUnitsYDirection
+  - PhysicalDeltaX
+  - PhysicalDeltaY
+  - TransferSyntaxUID
+  - PatientID
+  - AccessionNumber
+  - StudyDate
+  - SeriesDate
+  - ContentDate
+  - PatientIdentityRemoved
+  - DeidentificationMethod
+  - BurnedInAnnotation
+
+crypto:
+  date_shift_min_days: -365
+  date_shift_max_days: -1
+  uid_root: "2.25"
+
+quarantine:
+  ocr_confidence_threshold: 0.75
+  require_second_pass_ocr: true
+  quarantine_on_unknown_review_tag: true
+  redaction_padding_px: 6

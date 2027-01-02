@@ -1,6 +1,7 @@
 """LungRay FastAPI microservice backend."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -11,8 +12,9 @@ import uuid
 from contextvars import ContextVar
 from typing import Any, Optional
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.backend.database import create_db_engine, init_database
@@ -33,6 +35,7 @@ from app.backend.schemas import (
     MetricsSummaryResponse,
     ModelInfo,
     PredictionResponse,
+    PrivacySummary,
     RagQueryRequest,
     RagQueryResponse,
     StudyDetailResponse,
@@ -40,6 +43,14 @@ from app.backend.schemas import (
 )
 from app.backend.services import LungRayService
 from app.backend.v5_serving import V5_ID
+from src.safety.privacy_gate import (
+    EmbeddedMedDeidGate,
+    PUBLIC_DISCLAIMER_EN,
+    PUBLIC_DISCLAIMER_VI,
+    PrivacyGateError,
+    PrivacyGateOutcome,
+    PrivacyStatus,
+)
 from src.safety.reject_policy import safety_bypass_allowed
 from src.safety.rag_knowledge import query_clinical_rag
 
@@ -49,8 +60,18 @@ _current_request_id: ContextVar[str] = ContextVar("lungray_request_id", default=
 
 WRITE_ROLES = frozenset({"clinician", "radiologist", "admin"})
 READ_ROLES = WRITE_ROLES | frozenset({"auditor", "viewer"})
+_UPLOAD_CHUNK_BYTES = 1024 * 1024
+_NO_STORE_HEADERS = {"Cache-Control": "no-store", "Pragma": "no-cache"}
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(override=False)
+except ImportError:  # pragma: no cover - optional in slim container images
+    pass
 
 service = LungRayService()
+privacy_gate = EmbeddedMedDeidGate.from_env()
 engine = create_db_engine()
 session_factory = init_database(engine)
 repository = ClinicalRepository(session_factory)
@@ -167,6 +188,61 @@ def _require_clinician_write(request: Request) -> tuple[str, str]:
     return _authenticate_request(request, WRITE_ROLES)
 
 
+async def _read_upload_bounded(upload: UploadFile, max_bytes: int) -> bytes:
+    buf = bytearray()
+    while True:
+        chunk = await upload.read(_UPLOAD_CHUNK_BYTES)
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if len(buf) > max_bytes:
+            raise PrivacyGateError(
+                http_status=413,
+                error_code="UPLOAD_TOO_LARGE",
+                public_message="The uploaded file exceeds the maximum allowed size.",
+                reason_codes=("UPLOAD_TOO_LARGE",),
+            )
+    return bytes(buf)
+
+
+def _privacy_error_response(exc: PrivacyGateError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.http_status,
+        content=exc.to_public_payload(),
+        headers=_NO_STORE_HEADERS,
+    )
+
+
+def _sanitize_upload(
+    raw_bytes: bytes,
+    *,
+    privacy_receipt: str | None = None,
+    expected_study_id: str | None = None,
+) -> tuple[bytes, dict[str, Any] | None, PrivacyGateOutcome | None]:
+    if privacy_receipt:
+        try:
+            verified = privacy_gate.verify_receipt(
+                privacy_receipt,
+                raw_bytes,
+                expected_study_id=expected_study_id,
+            )
+            return raw_bytes, verified, None
+        except PrivacyGateError as exc:
+            # Only a legitimately signed, digest- and study-matched receipt whose TTL elapsed
+            # may fall through to fresh fail-closed re-verification; all other errors block immediately.
+            if exc.reason_codes != ("RECEIPT_EXPIRED",):
+                raise
+    outcome = privacy_gate.process(raw_bytes)
+    if outcome.status is not PrivacyStatus.CLEAN or outcome.sanitized_png_bytes is None:
+        raise PrivacyGateError(
+            http_status=422,
+            error_code="PRIVACY_BLOCKED",
+            public_message="Unable to verify removal of identifying information. Analysis has stopped.",
+            reason_codes=outcome.reasons or ("PRIVACY_BLOCKED",),
+        )
+    return outcome.sanitized_png_bytes, None, outcome
+
+
 @app.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
     try:
@@ -175,9 +251,11 @@ def health() -> HealthResponse:
     except Exception:
         database_ready = False
     loaded = list(service.models)
+    gate_ready = bool(privacy_gate.is_ready)
     return HealthResponse(
-        status="healthy" if database_ready and "standard" in loaded and service.registry else "degraded",
+        status="healthy" if database_ready and gate_ready and "standard" in loaded and service.registry else "degraded",
         database_ready=database_ready,
+        privacy_gate_ready=gate_ready,
         models_loaded=loaded,
         registry_loaded=bool(service.registry),
         v5_available=V5_ID in loaded,
@@ -222,6 +300,7 @@ async def reload_models() -> dict[str, Any]:
 @app.post("/api/v1/predict", response_model=PredictionResponse)
 async def predict(
     request: Request,
+    response: Response,
     file: UploadFile = File(...),
     model: str = Query(
         default="standard",
@@ -230,43 +309,77 @@ async def predict(
     demo: bool = Query(default=False, description="Limit clinical output to NIH and TB"),
     failsafe_enabled: bool = Query(default=True, description="Whether OOD Fail-Safe policy is enforced"),
     tta_enabled: bool = Query(default=True, description="Use three test-time views"),
-) -> PredictionResponse:
+) -> Any:
     if not failsafe_enabled and not safety_bypass_allowed():
         raise HTTPException(status_code=403, detail="Safety bypass is disabled in production.")
     try:
-        image_bytes = await file.read()
+        raw_bytes = await _read_upload_bounded(file, privacy_gate.max_upload_bytes)
+        sanitized_bytes, _verified, outcome = await run_in_threadpool(_sanitize_upload, raw_bytes)
+        assert outcome is not None and outcome.sanitized_sha256 is not None
         result = await run_in_threadpool(
             execute_model,
             service.predict,
-            image_bytes,
+            sanitized_bytes,
             model_name=model,
             failsafe_enabled=failsafe_enabled,
             tta_enabled=tta_enabled,
             **({"demo": True} if demo else {}),
         )
         request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
+        opaque_filename = f"{outcome.pseudonym_id}.png"
         study_id, effective_cal_ver, resolved_thresholds = await run_in_threadpool(
             repository.record_prediction,
             result,
-            image_bytes,
-            file.filename or "study.png",
+            sanitized_bytes,
+            opaque_filename,
             request_id,
             calibration_version,
             operating_thresholds,
         )
+        receipt = privacy_gate.issue_receipt(
+            sanitized_sha256=outcome.sanitized_sha256,
+            pseudonym_id=outcome.pseudonym_id,
+            input_format=outcome.input_format,
+            redacted_regions=outcome.redacted_regions,
+            study_id=study_id,
+        )
         result["study_id"] = study_id
         result["calibration_version"] = effective_cal_ver
         result["operating_thresholds"] = resolved_thresholds
+        result["privacy"] = PrivacySummary(
+            status=outcome.status.value,
+            input_format=outcome.input_format,
+            pseudonym_id=outcome.pseudonym_id,
+            redacted_regions=outcome.redacted_regions,
+            profile_version=outcome.profile_version,
+            disclaimer_vi=PUBLIC_DISCLAIMER_VI,
+            disclaimer_en=PUBLIC_DISCLAIMER_EN,
+        ).model_dump()
+        result["sanitized_image_base64"] = base64.b64encode(sanitized_bytes).decode("ascii")
+        result["privacy_receipt"] = receipt
+        for k, v in _NO_STORE_HEADERS.items():
+            response.headers[k] = v
         return PredictionResponse(**result)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
-    except Exception as exc:
+    except PrivacyGateError as exc:
+        return _privacy_error_response(exc)
+    except ValueError:
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            content={"code": "INVALID_INPUT", "message": "Invalid image input."},
+            headers=_NO_STORE_HEADERS,
+        )
+    except Exception:
         logger.exception("Prediction failed")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"code": "INFERENCE_FAILED", "message": "Analysis failed unexpectedly."},
+            headers=_NO_STORE_HEADERS,
+        )
 
 
 @app.post("/api/v1/explain", response_model=ExplainResponse)
 async def explain(
+    response: Response,
     file: UploadFile = File(...),
     target_head: str = Form(default="head_a"),
     target_class: int = Form(default=0),
@@ -274,13 +387,21 @@ async def explain(
     target_disease_name: str = Form(default=""),
     model: str = Form(default="standard"),
     study_id: Optional[str] = Form(default=None),
-) -> ExplainResponse:
+    privacy_receipt: Optional[str] = Form(default=None),
+) -> Any:
     try:
-        image_bytes = await file.read()
+        raw_bytes = await _read_upload_bounded(file, privacy_gate.max_upload_bytes)
+        sanitized_bytes, _verified, _outcome = await run_in_threadpool(
+            lambda: _sanitize_upload(
+                raw_bytes,
+                privacy_receipt=privacy_receipt,
+                expected_study_id=study_id,
+            )
+        )
         result = await run_in_threadpool(
             execute_model,
             service.explain,
-            image_bytes,
+            sanitized_bytes,
             target_head=target_head,
             target_class=target_class,
             clinical_grounding=clinical_grounding,
@@ -291,30 +412,61 @@ async def explain(
             await run_in_threadpool(
                 repository.record_study_xai,
                 study_id,
-                image_bytes,
+                sanitized_bytes,
                 result.get("in_lung_energy_ratio"),
                 result.get("audit_pass"),
                 model_id=model,
             )
+        for k, v in _NO_STORE_HEADERS.items():
+            response.headers[k] = v
         return ExplainResponse(**result)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
-    except Exception as exc:
+    except PrivacyGateError as exc:
+        return _privacy_error_response(exc)
+    except ValueError:
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            content={"code": "INVALID_INPUT", "message": "Invalid image input."},
+            headers=_NO_STORE_HEADERS,
+        )
+    except Exception:
         logger.exception("Explainability failed")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"code": "EXPLAIN_FAILED", "message": "Explanation generation failed."},
+            headers=_NO_STORE_HEADERS,
+        )
 
 
 @app.post("/api/v1/audit", response_model=AuditResponse)
-async def audit(file: UploadFile = File(...)) -> AuditResponse:
+async def audit(
+    response: Response,
+    file: UploadFile = File(...),
+    privacy_receipt: Optional[str] = Form(default=None),
+) -> Any:
     try:
-        image_bytes = await file.read()
-        result = await run_in_threadpool(execute_model, service.audit, image_bytes)
+        raw_bytes = await _read_upload_bounded(file, privacy_gate.max_upload_bytes)
+        sanitized_bytes, _verified, _outcome = await run_in_threadpool(
+            lambda: _sanitize_upload(raw_bytes, privacy_receipt=privacy_receipt)
+        )
+        result = await run_in_threadpool(execute_model, service.audit, sanitized_bytes)
+        for k, v in _NO_STORE_HEADERS.items():
+            response.headers[k] = v
         return AuditResponse(**result)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
-    except Exception as exc:
+    except PrivacyGateError as exc:
+        return _privacy_error_response(exc)
+    except ValueError:
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            content={"code": "INVALID_INPUT", "message": "Invalid image input."},
+            headers=_NO_STORE_HEADERS,
+        )
+    except Exception:
         logger.exception("Shortcut audit failed")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"code": "AUDIT_FAILED", "message": "Audit failed."},
+            headers=_NO_STORE_HEADERS,
+        )
 
 
 @app.post("/api/v1/rag-query", response_model=RagQueryResponse)

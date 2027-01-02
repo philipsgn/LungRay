@@ -383,24 +383,27 @@ def test_audit_endpoint(client: TestClient) -> None:
 
 
 def test_corrupted_image_returns_422(client: TestClient) -> None:
-    response = client.post(
+    corrupt_png = b"\x89PNG\r\n\x1a\n" + b"corrupt-payload"
+    for endpoint, data in (
+        ("/api/v1/predict", None),
+        ("/api/v1/explain", {"target_head": "head_c", "target_class": 0}),
+        ("/api/v1/audit", None),
+    ):
+        response = client.post(
+            endpoint,
+            files={"file": ("bad.png", corrupt_png, "image/png")},
+            **({"data": data} if data is not None else {}),
+        )
+        assert response.status_code == 422
+        assert response.json()["code"] == "PRIVACY_BLOCKED"
+
+    # Unknown non-image magic bytes are rejected upfront with 415 UNSUPPORTED_FORMAT.
+    unknown = client.post(
         "/api/v1/predict",
         files={"file": ("bad.png", b"not-an-image", "image/png")},
     )
-    assert response.status_code == 422
-
-    response = client.post(
-        "/api/v1/explain",
-        files={"file": ("bad.png", b"not-an-image", "image/png")},
-        data={"target_head": "head_c", "target_class": 0},
-    )
-    assert response.status_code == 422
-
-    response = client.post(
-        "/api/v1/audit",
-        files={"file": ("bad.png", b"not-an-image", "image/png")},
-    )
-    assert response.status_code == 422
+    assert unknown.status_code == 415
+    assert unknown.json()["code"] == "UNSUPPORTED_FORMAT"
 
 
 def test_explain_multiscale_contour_contract(client: TestClient) -> None:

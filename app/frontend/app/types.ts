@@ -66,11 +66,24 @@ export interface HeadCScreening {
   in_lung_energy_ratio?: number | null;
 }
 
+export interface PrivacySummary {
+  status: "CLEAN";
+  input_format: string;
+  pseudonym_id: string;
+  redacted_regions: number;
+  profile_version: string;
+  disclaimer_vi?: string;
+  disclaimer_en?: string;
+}
+
 export interface PredictionResponse {
   study_id?: string | null;
   calibration_version?: string | null;
   operating_thresholds?: Record<string, OperatingThresholdPair>;
   inference_source?: "backend" | "unavailable";
+  privacy?: PrivacySummary | null;
+  sanitized_image_base64?: string | null;
+  privacy_receipt?: string | null;
   head_a_prediction: Record<string, number>;
   head_a_thresholds?: Record<string, number | null>;
   head_b_tb_screening: HeadBScreening;

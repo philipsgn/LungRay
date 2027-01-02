@@ -1,0 +1,56 @@
+{
+  "schema_version": "1.0.0",
+  "model_filename": "meddeid_burnin_vn_v3.onnx",
+  "sha256": "0d233f08b64e715e92cee44a498eb0fc975b3a3d6cc34e114181f5b3efe0c2db",
+  "supported_modalities": [
+    "CR",
+    "DX"
+  ],
+  "unsupported_modalities_fallback": "rapidocr",
+  "conf_threshold": 0.75,
+  "dataset_provenance": {
+    "phi_pool": "TUNING_PHI_VALUES only (zero real patient PHI)",
+    "eval_pool_overlap": false,
+    "train_sizes_disjoint_from_eval": true,
+    "max_tuning_cxrs": 13,
+    "report_source": "latest_report_v5.json",
+    "risk_report_source": "risk_verification_v5.json",
+    "report_model_sha256_bound": true,
+    "historical_v4_overlap_disclosed": true,
+    "seed": 42
+  },
+  "observed_metrics": [
+    {
+      "cohort": "hybrid_onnx_primary_cxr_synthetic_vn",
+      "n_images": 125,
+      "n_spans": 1000,
+      "unit": "burned-in Vietnamese synthetic PHI span",
+      "emitted_spans": 416,
+      "observed_leaks": 1,
+      "system_level_ci95": [
+        0.00002531748749129404,
+        0.005558924279826672
+      ],
+      "emitted_only_ci95": [
+        0.00006085826340760058,
+        0.01332001138965766
+      ],
+      "system_level_cluster_ci95": [
+        0.0,
+        0.003
+      ],
+      "emitted_only_cluster_ci95": [
+        0.0,
+        0.007211538461538462
+      ]
+    }
+  ],
+  "limitations": [
+    "Research and operational-support tooling; not a diagnostic device.",
+    "Requires legal review under Nghị định 13/2023/NĐ-CP before clinical use.",
+    "2D scope only (CR/DX routing); US/MG/XA/RF/SC/OT route to RapidOCR v3.",
+    "LiverUS-107 multi-frame US E2E (risk_verification_v5.json): 3/3 (100.0%, 95% CI [29.24%, 100.00%]) CLEAN.",
+    "Benchmark report embeds matching onnx_model_sha256 digest; legacy [:13] tuning-split overlap before BUG-004 is disclosed in docs/BENCHMARK_RESULTS.md.",
+    "Metrics reflect synthetic Vietnamese overlays and reported Clopper-Pearson 95% CIs."
+  ]
+}

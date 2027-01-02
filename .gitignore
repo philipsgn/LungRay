@@ -35,6 +35,7 @@ checkpoints/
 *.pt
 *.bin
 *.onnx
+!configs/privacy/meddeid_burnin_vn_v3.onnx
 *.safetensors
 
 # Large datasets, raw archives & images (> 50MB)

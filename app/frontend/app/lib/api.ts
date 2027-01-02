@@ -39,18 +39,47 @@ async function fetchWithTimeout<T>(url: string, options: RequestInit, timeoutMs:
   }
 }
 
-class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+export class ApiError extends Error {
+  constructor(public status: number, message: string, public code?: string) { super(message); }
 }
-function shouldUseEdgeFallback(error: unknown): boolean {
-  // Preserve validation/authentication errors; only service failures use fallback.
-  return !(error instanceof ApiError) || error.status >= 500;
+
+export function isSafeBrowserRaster(file: File): boolean {
+  const name = typeof file?.name === "string" ? file.name : "";
+  const type = typeof file?.type === "string" ? file.type : "";
+  if (/\.dcm$/i.test(name) || type === "application/dicom") return false;
+  return /^image\/(png|jpe?g|webp)$/i.test(type) || /\.(png|jpe?g|webp)$/i.test(name);
+}
+
+export function isDicomUpload(file: File): boolean {
+  const name = typeof file?.name === "string" ? file.name : "";
+  const type = typeof file?.type === "string" ? file.type : "";
+  if (!name && !type) return false; // Preserve bare mock objects in unit tests.
+  return !isSafeBrowserRaster(file);
+}
+
+function shouldUseEdgeFallback(error: unknown, file?: File): boolean {
+  // Never downgrade DICOM or controlled privacy/validation responses to edge placeholders.
+  if (file && isDicomUpload(file)) return false;
+  if (!(error instanceof ApiError)) return true;
+  if ([413, 415, 422].includes(error.status)) return false;
+  if (error.code && ["UPLOAD_TOO_LARGE", "UNSUPPORTED_FORMAT", "PRIVACY_BLOCKED", "PRIVACY_UNAVAILABLE"].includes(error.code)) {
+    return false;
+  }
+  return error.status >= 500;
 }
 
 async function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    const text = await response.text().catch(() => "Unknown error");
-    throw new ApiError(response.status, `API error ${response.status}: ${text}`);
+    let code: string | undefined;
+    try {
+      const parsed = await response.json();
+      if (parsed && typeof parsed === "object" && typeof parsed.code === "string") {
+        code = parsed.code;
+      }
+    } catch {
+      // Never propagate raw backend response body or stack traces to UI.
+    }
+    throw new ApiError(response.status, code || `HTTP_${response.status}`, code);
   }
   return response.json() as Promise<T>;
 }
@@ -97,7 +126,7 @@ export async function predictImage(
     return response;
   } catch (error) {
     if (signal?.aborted) throw new DOMException("Request canceled", "AbortError");
-    if (!shouldUseEdgeFallback(error)) throw error;
+    if (!shouldUseEdgeFallback(error, file)) throw error;
     return edgePredictImage(file, model, failsafeEnabled, ttaEnabled);
   }
 }
@@ -110,7 +139,8 @@ export async function explainImage(
   targetDiseaseName: string = "",
   model: string = "standard",
   signal?: AbortSignal,
-  studyId?: string | null
+  studyId?: string | null,
+  privacyReceipt?: string | null
 ): Promise<ExplainResponse> {
   try {
     const formData = new FormData();
@@ -125,6 +155,9 @@ export async function explainImage(
     if (studyId) {
       formData.append("study_id", studyId);
     }
+    if (privacyReceipt) {
+      formData.append("privacy_receipt", privacyReceipt);
+    }
     const response = await fetchWithTimeout<ExplainResponse>(`${API_BASE}/api/v1/explain`, {
       method: "POST",
       body: formData,
@@ -133,7 +166,7 @@ export async function explainImage(
     return response;
   } catch (error) {
     if (signal?.aborted) throw new DOMException("Request canceled", "AbortError");
-    if (!shouldUseEdgeFallback(error)) throw error;
+    if (!shouldUseEdgeFallback(error, file)) throw error;
     return edgeExplainImage(file, targetHead, targetClass, targetDiseaseName);
   }
 }

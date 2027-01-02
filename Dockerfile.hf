@@ -1,9 +1,9 @@
 FROM python:3.11-slim
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/home/user HF_HOME=/home/user/.cache/huggingface LUNGRAY_ENV=production LUNGRAY_SERVING_PROFILE=standard OMP_NUM_THREADS=2 NO_ALBUMENTATIONS_UPDATE=1
-RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 libgl1 libglib2.0-0 libxcb1 && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --uid 1000 user
 WORKDIR /app
-ENV PYTHONPATH=/app
+ENV PYTHONPATH=/app:/app/src/vendor
 COPY requirements.hf.txt ./
 RUN pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu && pip install --no-cache-dir -r requirements.hf.txt
 # Include the migration tree and frozen serving contracts through the HF allowlist.

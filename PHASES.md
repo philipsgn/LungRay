@@ -577,3 +577,11 @@ Nghiệm thu MVP 2D ngày 13-12-2026: Python xác nhận 456 bài qua lượt to
 | Kiểm thử ngày 31-12-2026 | Đạt chuẩn kiểm thử | 111 kiểm thử mục tiêu nằm trong tổng số 503 kiểm thử Python đạt yêu cầu. Phía giao diện có 83 kiểm thử đạt yêu cầu, không có cảnh báo khi kiểm tra mã và đã biên dịch thành công. |
 
 - **5 giới hạn bắt buộc giữ nguyên khi nghiệm thu**: (1) chạm trần `α = 0.90` ở `Global`, `Cardiomegaly`, `Pleural Thickening`; (2) `Nodule` fallback `0.90` (`23.6%` hộp rỗng trên holdout); (3) `Pneumothorax` chỉ `n = 16` cặp; (4) holdout đã tái kiểm tra sau NB17 (kết quả mang tính khám phá, cần tập xác nhận độc lập); (5) định vị FPN-64 dùng **semi-supervised box-guided localization**, không phải WSOL thuần.
+
+
+| Hạng mục tích hợp MedDeID-VN (02-01-2027) | Trạng thái nghiệm thu | Bằng chứng xác nhận |
+|:---|:---|:---|
+| Đóng gói nội bộ và ghim SHA-256 | Đáp ứng tiêu chuẩn kỹ thuật | Đã xác nhận `meddeid_burnin_vn_v3.onnx` (`0d233f08...fe0c2db`), `vn_strict_v1.yaml`, Python `3.11` trên cả `Dockerfile.backend` và `Dockerfile.hf`, cùng kiểm tra chữ ký khi khởi động. |
+| Cổng ẩn danh Fail-Closed (`EmbeddedMedDeidGate`) | Đáp ứng tiêu chuẩn kỹ thuật | Chặn tuyệt đối nhánh DICOM thô, chỉ nhận `CR`/`DX` đơn khung 2D, xử lý JPEG-Baseline RSNA `1024×1024` đạt `CLEAN` (`peak RSS 382,7 MB`, warm mean `7.359 ms`), biên nhận ký số ngắn hạn cho `/explain` và `/audit`. |
+| Giao diện PACS tuân thủ Rule 12 và lưu trữ không PHI | Đáp ứng tiêu chuẩn kỹ thuật | Không lưu/hiển thị DICOM thô, tắt fallback cho `.dcm`, bổ sung thông báo pháp lý Luật 91/2025/QH15, Nghị định 356/2025/NĐ-CP (trước đây là Nghị định 13/2023/NĐ-CP). |
+| Bộ kiểm thử hồi quy toàn hệ thống (02-01-2027) | Đạt chuẩn kiểm thử | `540` kiểm thử Python (gồm `35` kiểm thử quyền riêng tư mới và `9` kiểm thử cổng sản xuất đạt yêu cầu), `133/133` kiểm thử giao diện và báo cáo trên đủ `12` tệp (`node --test scripts/test-*.cjs`), `next build` hoàn tất 7/7 trang tĩnh không cảnh báo. Kiểm toán độc lập được thực hiện nội bộ do Codex CLI tạm hết hạn mức credit. |

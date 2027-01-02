@@ -10,6 +10,8 @@
 !alembic/**
 !configs/
 !configs/model_registry.json
+!configs/privacy/
+!configs/privacy/**
 !configs/v5_serving/
 !configs/v5_serving/**
 !configs/operating_thresholds_v2.json

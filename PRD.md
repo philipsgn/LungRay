@@ -458,3 +458,12 @@ Nghiệm thu MVP 2D ngày 13-12-2026: Python xác nhận 456 bài qua lượt to
 - **Yêu cầu vận hành bền vững đã hoàn tất (Milestones 1–3)**: Lưu trữ dữ liệu chuẩn hóa SQLAlchemy/Alembic (PostgreSQL & SQLite), chuỗi ký duyệt HITL băm SHA-256 `v2`, phân quyền RBAC khóa máy chủ, 16 hướng dẫn Markdown có phiên bản nạp vào SQL (`384D`), chế độ vận hành kép `Triage`/`Confirm` (không thay ngưỡng thiếu bằng ngưỡng Phase A) và telemetry trực tiếp trên giao diện PACS.
 - **Trạng thái phát hành & 5 giới hạn công bố**: Cho phép chọn `unified_convnext_v5_fpn64` để nghiên cứu khi xác minh thành công trọng số và bốn tệp cấu hình. Standard vẫn là mặc định ở 256×256. Ngưỡng sàng lọc và xác nhận độc lập, để trống khi không đủ dữ liệu. Không đưa ra kết luận lao từ điểm chưa hiệu chuẩn. Bắt buộc công bố rõ: (1) chạm trần `α = 0.90` ở `Global`, `Cardiomegaly`, `Pleural Thickening`; (2) `Nodule` quay về `α = 0.90` (`23.6%` hộp rỗng trên holdout); (3) `Pneumothorax` chỉ `n = 16` cặp; (4) holdout đã được tái kiểm tra sau NB17 nên kết quả NB18 cần tập xác nhận độc lập; (5) bản chất semi-supervised box-guided, không phải thuần WSOL.
 - **Hình minh họa chuẩn bài báo**: 4 biểu đồ 300 DPI sinh từ dữ liệu JSON đã kiểm toán tại `results/paper_figures/` (`scripts/generate_paper_figures.py`).
+
+
+---
+
+## Yêu cầu Bảo mật & Ẩn danh Đầu vào (MedDeID-VN Privacy Gate — 02/01/2027)
+
+- **Chức năng bắt buộc**: Mọi ảnh tải lên (`/api/v1/predict`, `/api/v1/explain`, `/api/v1/audit`) phải đi qua cổng ẩn danh Fail-Closed trước khi suy luận; chỉ `CLEAN` mới được phân loại, mọi ca `QUARANTINE` (`CT`/`MR`/`US`/`MG`/multi-frame/lỗi định dạng/OCR độ tin cậy thấp/sót chữ lần 2) trả `422 PRIVACY_BLOCKED` với 0 lần gọi mô hình phổi.
+- **Không lưu PHI & tuân thủ Rule 12**: Không ghi tên tệp gốc hay ảnh DICOM thô vào cơ sở dữ liệu, log hoặc `IndexedDB`; tắt `edgeFallback` cho tệp `.dcm` và các mã lỗi kiểm tra quyền riêng tư (`413`, `415`, `422`, `PRIVACY_UNAVAILABLE`); giao diện công khai hiển thị song ngữ VN/EN, không lộ tên engine nội bộ và ghi rõ lưu ý pháp lý hiện hành (Luật 91/2025/QH15, Nghị định 356/2025/NĐ-CP; trước đây là Nghị định 13/2023/NĐ-CP).
+- **Trạng thái kiểm tra**: Đã xác nhận kiểm tra ở mức nghiên cứu và trình diễn (tổng cộng `540` kiểm thử Python và `133` kiểm thử giao diện/báo cáo đạt chuẩn); hiệu năng đo thực tế trên RSNA `1024×1024` JPEG-Baseline CR đạt `CLEAN` với peak RSS `382,7 MB`.

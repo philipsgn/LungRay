@@ -75,6 +75,38 @@ def validate_serving_artifacts(root: Path = Path("/app")) -> None:
     weights = root / entry["checkpoint_path"]
     if weights.exists() and _sha256_file(weights) != entry["checkpoint_sha256"]:
         raise RuntimeError(f"Bundled V5 checkpoint SHA-256 mismatch at {weights}")
+    validate_privacy_artifacts(root)
+
+
+def validate_privacy_artifacts(root: Path = Path("/app")) -> None:
+    """Verify vendored MedDeID-VN profile, model card, and ONNX digest (reject LFS pointers)."""
+    import sys
+
+    privacy_dir = root / "configs" / "privacy"
+    profile_path = privacy_dir / "vn_strict_v1.yaml"
+    card_path = privacy_dir / "meddeid_burnin_vn_v3.model_card.json"
+    onnx_path = privacy_dir / "meddeid_burnin_vn_v3.onnx"
+    for p in (profile_path, card_path, onnx_path):
+        if not p.is_file():
+            raise RuntimeError(f"Missing vendored privacy artifact: {p}")
+    # Reject unresolved Git LFS pointers before hashing/parsing.
+    if onnx_path.stat().st_size < 1_000_000 or onnx_path.read_bytes()[:40].startswith(b"version https://git-lfs"):
+        raise RuntimeError(f"Privacy ONNX artifact is invalid or an unresolved LFS pointer: {onnx_path}")
+    card = _read_config(card_path)
+    expected_sha = str(card.get("sha256", "")).strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
+        raise RuntimeError("Invalid sha256 in meddeid_burnin_vn_v3.model_card.json")
+    actual_sha = _sha256_file(onnx_path)
+    if actual_sha != expected_sha:
+        raise RuntimeError(f"Privacy ONNX SHA-256 mismatch at {onnx_path}: expected {expected_sha}, got {actual_sha}")
+    vendor_dir = str((root / "src" / "vendor").resolve())
+    if vendor_dir not in sys.path:
+        sys.path.insert(0, vendor_dir)
+    from meddeid_vn.config import load_profile  # noqa: PLC0415
+
+    profile = load_profile(profile_path)
+    if profile.mode != "whitelist_only" or not profile.quarantine.require_second_pass_ocr:
+        raise RuntimeError("Privacy profile vn_strict_v1.yaml violates fail-closed whitelist/2nd-pass invariants")
 
 
 def ensure_database_ready(root: Path = Path("/app")) -> None:

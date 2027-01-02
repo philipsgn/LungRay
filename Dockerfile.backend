@@ -3,12 +3,13 @@
 # Multi-Task CADx + WSOL Grounding Engine (FastAPI Microservice)
 # ==============================================================================
 
-FROM python:3.10-slim AS base
+FROM python:3.11-slim AS base
 
 # System environment configurations
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DEBIAN_FRONTEND=noninteractive \
+    PYTHONPATH=/app:/app/src/vendor \
     PORT=8000
 
 WORKDIR /app
@@ -17,6 +18,9 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     libgomp1 \
+    libgl1 \
+    libglib2.0-0 \
+    libxcb1 \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python production dependencies

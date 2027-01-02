@@ -3,13 +3,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NIH_14_DISEASES, NIH_THRESHOLDS } from "../components/DiagnosisDashboard";
 import { ViewMode, WL_PRESETS, WindowPreset } from "../components/ViewportControlDock";
 import { ScanHistoryItem } from "../components/ScanHistoryDrawer";
-import { checkBackendHealth, explainImage, predictImage, getModels } from "../lib/api";
+import { ApiError, checkBackendHealth, explainImage, getModels, isDicomUpload, predictImage } from "../lib/api";
 import { pacsPrediction, pacsHistoryItem, availableModelIds, countDetectedFindings, selectExplanationTarget } from "../lib/pacsUtils";
 import { clearHistoryDb, deleteHistoryItemFromDb, loadHistoryFromDb, saveHistoryItemToDb, releaseHistoryPreviews, createScanPreview, patchScanHistory } from "../lib/scanHistoryDb";
-import { AuditResponse, PredictionResponse } from "../types";
+import { AuditResponse, PredictionResponse, PrivacySummary } from "../types";
 import { useLocale } from "../lib/locale";
 import { deriveCaseCapabilities, hasCurrentReview } from "../lib/casePolicy";
 export type TabScreen = "viewport" | "findings" | "report" | "rag";
+export type PrivacyUiState = "idle" | "selected" | "checking" | "clean" | "quarantined" | "unavailable";
+
+function base64PngToFile(base64: string, filename: string): File {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new File([bytes], filename, { type: "image/png" });
+}
 export function usePacsController() {
   const { tr } = useLocale();
   const analysisRequest = useRef<AbortController | null>(null);
@@ -37,6 +45,9 @@ export function usePacsController() {
 
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [privacyState, setPrivacyState] = useState<PrivacyUiState>("idle");
+  const [privacySummary, setPrivacySummary] = useState<PrivacySummary | null>(null);
+  const privacyReceiptRef = useRef<string | null>(null);
 
   const [heatmapUrl, setHeatmapUrl] = useState<string | null>(null);
   const [heatmapHasAlpha, setHeatmapHasAlpha] = useState(false);
@@ -136,9 +147,9 @@ export function usePacsController() {
     explanationVersion.current += 1;
     releaseHistoryPreviews(historyRef.current);
   }, [cancelRequests]);
-  // Active image owns its own URL, independent of history thumbnails.
+  // Active image owns its own URL, independent of history thumbnails. Never preview raw DICOM.
   useEffect(() => {
-    if (!file) { setPreviewUrl(null); return; }
+    if (!file || isDicomUpload(file)) { setPreviewUrl(null); return; }
     const url = createScanPreview(file);
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
@@ -250,7 +261,8 @@ export function usePacsController() {
         diseaseName,
         modelName,
         request.signal,
-        studyIdOverride === undefined ? prediction?.study_id : studyIdOverride
+        studyIdOverride === undefined ? prediction?.study_id : studyIdOverride,
+        privacyReceiptRef.current
       );
       if (request.signal.aborted || currentCase !== caseVersion.current || currentExplanation !== explanationVersion.current) return;
       const proxy = modelName === "ensemble" && explainResult.active_model === "wsol";
@@ -307,6 +319,9 @@ export function usePacsController() {
     setIsExplaining(false);
     handleResetViewport();
     setFile(selectedFile);
+    setPrivacyState("selected");
+    setPrivacySummary(null);
+    privacyReceiptRef.current = null;
     selectHistory(null);
     setError(null);
     setSignedOffAt(null);
@@ -334,6 +349,9 @@ export function usePacsController() {
     selectHistory(item.id);
     handleResetViewport();
     setFile(item.file);
+    setPrivacyState(item.prediction.privacy?.status === "CLEAN" ? "clean" : "idle");
+    setPrivacySummary(item.prediction.privacy ?? null);
+    privacyReceiptRef.current = null;
     setTtaEnabled(item.prediction.tta_enabled ?? true);
     lastExplanation.current = null;
     setAudit(null);
@@ -382,10 +400,17 @@ export function usePacsController() {
   const handleCancelAnalysis = () => {
     cancelRequests(); caseVersion.current += 1; explanationVersion.current += 1;
     setLoading(false); setIsExplaining(false);
+    setPrivacyState(prev => (prev === "checking" ? (file ? "selected" : "idle") : prev));
   };
 
+  const displayStudyName = useMemo(() => {
+    if (!file) return undefined;
+    if (isDicomUpload(file)) return tr("Tệp DICOM · Chờ kiểm tra ẩn danh", "DICOM file · Pending privacy check");
+    return privacySummary?.pseudonym_id ? `${privacySummary.pseudonym_id}.png` : file.name;
+  }, [file, privacySummary, tr]);
+
   const handleAnalyze = async () => {
-    if (!file || !previewUrl) return;
+    if (!file) return;
     if (!availableModels.includes(selectedModel)) {
       setError("Mô hình không khả dụng. Hãy đổi mô hình trong cài đặt phân tích. / Model unavailable. Select another model in Analysis Settings.");
       return;
@@ -404,6 +429,9 @@ export function usePacsController() {
     setInLungRatio(null);
     setExplanationAuditPass(null);
     setSignedOffAt(null);
+    setPrivacySummary(null);
+    privacyReceiptRef.current = null;
+    setPrivacyState("checking");
     setLoading(true);
 
     try {
@@ -418,24 +446,105 @@ export function usePacsController() {
 
     if (request.signal.aborted || currentCase !== caseVersion.current) return;
     try {
-      const predResult = pacsPrediction(await predictImage(selectedFile, selectedModel, failsafeEnabled, ttaEnabled, request.signal));
+      const rawResult = await predictImage(selectedFile, selectedModel, failsafeEnabled, ttaEnabled, request.signal);
       if (request.signal.aborted || currentCase !== caseVersion.current) return;
+      const predResult = pacsPrediction(rawResult);
       if (predResult.inference_source !== "unavailable" && predResult.active_model && predResult.active_model !== selectedModel) {
         setError(tr("Mô hình trả kết quả khác với lựa chọn.", "The returned model does not match your selection."));
         return;
       }
       const sanitizedImpression = (predResult.report?.impression ?? "").replace(/<[^>]*>/g, "");
+      if (rawResult.privacy?.status === "CLEAN" && rawResult.sanitized_image_base64) {
+        const safeName = `${rawResult.privacy.pseudonym_id}.png`;
+        const sanitizedFile = base64PngToFile(rawResult.sanitized_image_base64, safeName);
+        privacyReceiptRef.current = rawResult.privacy_receipt ?? null;
+        setPrivacySummary(rawResult.privacy);
+        setPrivacyState("clean");
+        // Strip heavy transient fields before saving prediction metadata to IndexedDB.
+        const storedPrediction: PredictionResponse = {
+          ...predResult,
+          sanitized_image_base64: undefined,
+          privacy_receipt: undefined,
+        };
+        setFile(sanitizedFile);
+        setPrediction(storedPrediction);
+        setCustomImpression(sanitizedImpression);
+        setAudit(null);
+        setLoading(false);
+        setConnected(true);
+
+        const target = selectExplanationTarget(storedPrediction, NIH_14_DISEASES, NIH_THRESHOLDS);
+        const bestHead = target?.head ?? "head_a";
+        const bestClass = target?.index ?? 0;
+        const bestName = target?.name ?? "";
+        const tbProb = storedPrediction.head_b_tb_screening?.tb_probability;
+        let summaryLabel = target ? tr("Dưới ngưỡng", "Below thresholds") : tr("Thiếu điểm số", "Scores unavailable");
+        let tone: ScanHistoryItem["tone"] = "clear";
+        if (storedPrediction.safety?.decision !== "ACCEPT" || storedPrediction.safety.is_safe !== true) {
+          summaryLabel = storedPrediction.safety?.decision === "REJECT" ? tr("Ảnh bị từ chối", "Input rejected") : tr("Chưa xác nhận an toàn", "Safety unverified");
+          tone = "rejected";
+        } else if (storedPrediction.head_b_tb_screening?.is_positive && Number.isFinite(tbProb) && tbProb >= 0 && tbProb <= 1) {
+          summaryLabel = `${tr("Cảnh báo lao", "TB Alert")} ${(tbProb * 100).toFixed(0)}%`;
+          tone = "critical";
+        } else if (target?.positive) {
+          summaryLabel = `${bestName.replace(/_/g, " ")} ${(target.score * 100).toFixed(0)}%`;
+          tone = "alert";
+        }
+        const createdAt = Date.now();
+        const historyId = `SCAN-${createdAt}-${globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
+        const newEntry: ScanHistoryItem = {
+          id: historyId,
+          createdAt, modelName: selectedModel, clinicalGrounding,
+          customImpression: sanitizedImpression,
+          maskWarning: "", auditPass: null, noActivation: false,
+          filename: safeName,
+          previewUrl: createScanPreview(sanitizedFile),
+          analyzedAt: new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
+          summaryLabel,
+          tone,
+          file: sanitizedFile,
+          prediction: storedPrediction,
+          heatmapUrl: null,
+          heatmapHasAlpha: false,
+          contourUrl: null,
+          contourHasAlpha: false,
+          inLungRatio: null,
+          selectedHead: bestHead,
+          selectedClass: bestClass,
+          selectedDiseaseName: bestName,
+          signedOffAt: null, reportRevision: revisionRef.current, signedRevision: null,
+        };
+        selectHistory(historyId);
+        replaceHistory([newEntry, ...historyRef.current].slice(0, 20));
+        persistHistory(newEntry);
+
+        if (target && storedPrediction.safety?.decision === "ACCEPT" && storedPrediction.safety.is_safe === true) {
+          await fetchExplanation(
+            sanitizedFile,
+            bestHead,
+            bestClass,
+            bestName,
+            clinicalGrounding,
+            selectedModel,
+            storedPrediction.study_id ?? null
+          );
+        }
+        return;
+      }
+
       setPrediction(predResult);
       setCustomImpression(sanitizedImpression);
       setAudit(null);
       setLoading(false);
 
       if (predResult.inference_source === "unavailable") {
+        setPrivacyState("unavailable");
         setConnected(false);
         setError(tr("Dịch vụ phân tích chưa sẵn sàng. Vui lòng thử lại.", "Analysis unavailable. Please retry."));
         return;
       }
       setConnected(true);
+      setPrivacyState("idle");
 
       const target = selectExplanationTarget(predResult, NIH_14_DISEASES, NIH_THRESHOLDS);
       const bestHead = target?.head ?? "head_a";
@@ -498,9 +607,40 @@ export function usePacsController() {
       }
     } catch (err) {
       if (request.signal.aborted || currentCase !== caseVersion.current) return;
-      if (err instanceof Error && err.name === "AbortError") {
+      if (err instanceof ApiError) {
+        if (err.status === 422 || err.code === "PRIVACY_BLOCKED") {
+          setPrivacyState("quarantined");
+          setError(tr(
+            "Không thể xác nhận ảnh đã được loại bỏ thông tin nhận dạng. Quá trình phân tích đã dừng để duyệt thủ công.",
+            "Privacy verification could not be completed. Analysis has stopped for manual review."
+          ));
+        } else if (err.status === 413 || err.code === "UPLOAD_TOO_LARGE") {
+          setPrivacyState("quarantined");
+          setError(tr(
+            "Tệp tải lên vượt quá dung lượng cho phép.",
+            "The uploaded file exceeds the maximum allowed size."
+          ));
+        } else if (err.status === 415 || err.code === "UNSUPPORTED_FORMAT") {
+          setPrivacyState("quarantined");
+          setError(tr(
+            "Định dạng ảnh chưa được hỗ trợ. Vui lòng chọn ảnh X-quang ngực 2D (.dcm, .png, .jpg hoặc .webp).",
+            "Unsupported file format. Please select a 2D chest radiograph (.dcm, .png, .jpg, or .webp)."
+          ));
+        } else if (err.status === 503 || err.code === "PRIVACY_UNAVAILABLE") {
+          setPrivacyState("unavailable");
+          setError(tr(
+            "Bước kiểm tra ẩn danh hiện tạm gián đoạn. Quá trình phân tích đã dừng.",
+            "Privacy verification is temporarily unavailable. Analysis has stopped."
+          ));
+        } else {
+          setPrivacyState("unavailable");
+          setError(tr("Không thể phân tích ảnh. Hãy kiểm tra tệp và thử lại.", "Unable to analyze the radiograph. Check the file and retry."));
+        }
+      } else if (err instanceof Error && err.name === "AbortError") {
+        setPrivacyState("selected");
         setError(tr("Đã hết thời gian phân tích. Vui lòng thử lại.", "Analysis timed out. Please retry."));
       } else {
+        setPrivacyState("unavailable");
         setError(tr("Không thể phân tích ảnh. Hãy kiểm tra tệp và thử lại.", "Unable to analyze the radiograph. Check the file and retry."));
       }
     } finally {
@@ -542,6 +682,9 @@ export function usePacsController() {
     setSelectedModel(newModel);
     setError(null);
     lastExplanation.current = null;
+    privacyReceiptRef.current = null;
+    setPrivacySummary(null);
+    setPrivacyState(file ? "selected" : "idle");
     setPrediction(null);
     setHeatmapUrl(null);
     setNoActivation(false);
@@ -558,6 +701,9 @@ export function usePacsController() {
     selectHistory(null); setSignedOffAt(null);
     setError(null);
     lastExplanation.current = null;
+    privacyReceiptRef.current = null;
+    setPrivacySummary(null);
+    setPrivacyState(file ? "selected" : "idle");
     setLoading(false); setIsExplaining(false);
     setFailsafeEnabled(enabled);
     setPrediction(null);
@@ -570,5 +716,5 @@ export function usePacsController() {
   };
 
 
-  return { handleCancelAnalysis, modelLabels, handleReopenReview, activeTab, visitedTabs, chooseTab, file, prediction, audit, availableModels, selectedModel, ttaEnabled, setTtaEnabled, failsafeEnabled, connected, loading, isExplaining, error, setError, previewUrl, heatmapUrl, heatmapHasAlpha, contourUrl, contourHasAlpha, alpha, setAlpha, selectedHead, selectedClass, selectedDiseaseName, clinicalGrounding, inLungRatio, explanationAuditPass, noActivation, maskWarning, viewMode, setViewMode, splitView, setSplitView, inverted, setInverted, zoom, setZoom, wlPreset, brightness, setBrightness, contrast, setContrast, ctrActive, setCtrActive, resetSignal, findingsCount, scanHistory, activeHistoryId, historyOpen, setHistoryOpen, historyStorageIssue, customImpression, signedOffAt, signedRevision, reportRevision, capabilities, reasonText, handleFileSelect, handleRestoreHistory, handleDeleteHistoryItem, handleClearHistory, handleSignOffReport, handleImpressionChange, handleAnalyze, handleSelectPathology, handleToggleGrounding, handleModelChange, handleToggleFailsafe, handleWlPresetChange, handleResetViewport, caseVersion };
+  return { handleCancelAnalysis, modelLabels, handleReopenReview, activeTab, visitedTabs, chooseTab, file, displayStudyName, privacyState, privacySummary, prediction, audit, availableModels, selectedModel, ttaEnabled, setTtaEnabled, failsafeEnabled, connected, loading, isExplaining, error, setError, previewUrl, heatmapUrl, heatmapHasAlpha, contourUrl, contourHasAlpha, alpha, setAlpha, selectedHead, selectedClass, selectedDiseaseName, clinicalGrounding, inLungRatio, explanationAuditPass, noActivation, maskWarning, viewMode, setViewMode, splitView, setSplitView, inverted, setInverted, zoom, setZoom, wlPreset, brightness, setBrightness, contrast, setContrast, ctrActive, setCtrActive, resetSignal, findingsCount, scanHistory, activeHistoryId, historyOpen, setHistoryOpen, historyStorageIssue, customImpression, signedOffAt, signedRevision, reportRevision, capabilities, reasonText, handleFileSelect, handleRestoreHistory, handleDeleteHistoryItem, handleClearHistory, handleSignOffReport, handleImpressionChange, handleAnalyze, handleSelectPathology, handleToggleGrounding, handleModelChange, handleToggleFailsafe, handleWlPresetChange, handleResetViewport, caseVersion };
 }

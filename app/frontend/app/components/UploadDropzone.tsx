@@ -103,7 +103,7 @@ export default function UploadDropzone({
       setDimWarning(null);
       setSampleError(null);
 
-      if (file.type.startsWith("image/") || file.name.match(/\.(png|jpe?g|webp)$/i)) {
+      if (!/\.dcm$/i.test(file.name) && file.type !== "application/dicom" && (file.type.startsWith("image/") || file.name.match(/\.(png|jpe?g|webp)$/i))) {
         const objectUrl = URL.createObjectURL(file);
         const img = new Image();
         img.onload = () => {
@@ -243,7 +243,7 @@ export default function UploadDropzone({
               <span>{tr("Đổi ảnh", "Change")}</span>
               <input
                 type="file"
-                accept=".png,.jpg,.jpeg,.dcm,image/png,image/jpeg,image/jpg"
+                accept=".png,.jpg,.jpeg,.webp,.dcm,application/dicom,image/png,image/jpeg,image/webp"
                 className="sr-only"
                 aria-label={tr("Chọn ảnh X-quang đã khử định danh", "Select a de-identified chest radiograph")}
                 onChange={handleChange}
@@ -343,7 +343,7 @@ export default function UploadDropzone({
               <span>{tr("Chọn ảnh X-quang", "Select CXR File")}</span>
               <input
                 type="file"
-                accept=".png,.jpg,.jpeg,.dcm,image/png,image/jpeg,image/jpg"
+                accept=".png,.jpg,.jpeg,.webp,.dcm,application/dicom,image/png,image/jpeg,image/webp"
                 className="sr-only"
                 aria-label={tr("Chọn ảnh X-quang đã khử định danh", "Select a de-identified chest radiograph")}
                 onChange={handleChange}

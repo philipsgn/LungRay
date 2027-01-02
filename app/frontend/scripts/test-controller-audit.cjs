@@ -71,9 +71,11 @@ test("Canceling a new explanation invalidates the prior map and never reuses ano
     exports: {}, AbortController, availableModels: ["standard"], selectedModel: "standard",
     activeHistoryRef: { current: "new" }, caseVersion: { current: 3 }, revisionRef: { current: 4 },
     explanationRequest: { current: null }, explanationVersion: { current: 0 }, lastExplanation: { current: null },
+    privacyReceiptRef: { current: null }, tr: (_vi, en) => en,
     prediction: { study_id: "previous" }, reviseReport() {}, updateHistory(id, patch) { patches.push({id, patch}); },
     explainImage: async (...args) => {
       assert.equal(args[7], null);
+      assert.equal(args[8], null);
       context.explanationRequest.current.abort();
       return { target_head: "head_a", target_class: 2, heatmap_base64: "stale" };
     },

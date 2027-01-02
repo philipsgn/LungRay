@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 class HealthResponse(BaseModel):
     database_ready: bool = False
+    privacy_gate_ready: bool = False
     models_loaded: list[str] = Field(default_factory=list)
     registry_loaded: bool = False
     v5_available: bool = False
@@ -16,6 +17,16 @@ class HealthResponse(BaseModel):
     version: str = Field(..., description="API version")
     ood_failsafe_enabled: bool = Field(default=True, description="Whether OOD Fail-Safe policy is active")
     active_checkpoint: str = Field(default="checkpoints/best_model.pth", description="Active checkpoint path")
+
+
+class PrivacySummary(BaseModel):
+    status: str = Field(..., description="CLEAN after passing fail-closed privacy verification")
+    input_format: str = Field(..., description="Detected format: dicom, png, jpeg, or webp")
+    pseudonym_id: str = Field(..., description="Opaque pseudonymized case identifier")
+    redacted_regions: int = Field(default=0, ge=0, description="Number of redacted pixel regions")
+    profile_version: str = Field(..., description="Applied privacy profile version")
+    disclaimer_vi: str = Field(default="")
+    disclaimer_en: str = Field(default="")
 
 
 class SafetyDecisionSchema(BaseModel):
@@ -92,6 +103,15 @@ class PredictionResponse(BaseModel):
     )
     report: ReportResponse = Field(
         ..., description="Preliminary grounded clinical report"
+    )
+    privacy: Optional[PrivacySummary] = Field(
+        default=None, description="PHI-free privacy verification summary"
+    )
+    sanitized_image_base64: Optional[str] = Field(
+        default=None, description="Base64-encoded metadata-free sanitized PNG for display and XAI handoff"
+    )
+    privacy_receipt: Optional[str] = Field(
+        default=None, description="Short-lived server-signed receipt binding sanitized PNG bytes"
     )
 
 

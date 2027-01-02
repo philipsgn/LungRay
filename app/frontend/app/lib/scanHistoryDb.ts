@@ -78,6 +78,9 @@ export async function loadHistoryFromDb(): Promise<ScanHistoryItem[]> {
       const { fileBlob, mimeType, ...metadata } = record;
       if (!(fileBlob instanceof Blob) || typeof record.id !== "string" || typeof record.filename !== "string"
           || typeof record.summaryLabel !== "string" || !record.prediction || typeof record.prediction !== "object") continue;
+      // Never hydrate legacy raw DICOM or extensionless non-raster records from browser storage.
+      const isLegacyRaster = /\.(png|jpe?g|webp)$/i.test(record.filename) || /^image\/(png|jpe?g|webp)$/i.test(mimeType || "");
+      if (/\.dcm$/i.test(record.filename) || mimeType === "application/dicom" || !isLegacyRaster) continue;
       const file = new File([fileBlob], record.filename, { type: mimeType || "image/png" });
       // A timestamp alone is not a review of the current report contents.
       const validReview = hasCurrentReview(metadata.reportRevision, metadata.signedRevision, metadata.signedOffAt);
@@ -99,6 +102,12 @@ function enqueueWrite(work: () => Promise<boolean>): Promise<boolean> {
 }
 
 export function saveHistoryItemToDb(item: ScanHistoryItem): Promise<boolean> {
+  // Never persist raw DICOM or unverified extensionless binary blobs in browser storage.
+  const safeName = /\.(png|jpe?g|webp)$/i.test(item.filename) && !/\.dcm$/i.test(item.filename);
+  const safeFile = (/^image\/(png|jpe?g|webp)$/i.test(item.file.type || "") || /\.(png|jpe?g|webp)$/i.test(item.file.name)) && !/\.dcm$/i.test(item.file.name) && item.file.type !== "application/dicom";
+  if (!safeName || !safeFile) {
+    return Promise.resolve(false);
+  }
   return enqueueWrite(() => transact("readwrite", false, (store, result) => {
     const { file, previewUrl, ...metadata } = item;
     void previewUrl;
