@@ -161,3 +161,14 @@ test("caseVersion change aborts pending sample fetch without canceling async dim
   assert.ok(match, "UploadDropzone must abort pending sampleRequest on caseVersion change");
   assert.doesNotMatch(match[0], /inspectionVersion/, "caseVersion effect must not invalidate inspectionVersion");
 });
+
+test("Viewport morphs cleanly between centered upload stage and full-width focus reading grid", () => {
+  const page = fs.readFileSync(path.join(__dirname, "../app/page.tsx"), "utf8");
+  assert.match(page, /\{!c\.file \? \(\s*<div className="pacs-stage-enter">\s*<UploadDropzone/);
+  assert.match(page, /data-testid="toggle-inspector-sidebar"/);
+  assert.match(page, /PanelRightClose/);
+  assert.match(page, /PanelRightOpen/);
+  assert.match(page, /pacs-reading-grid \$\{inspectorOpen \? "" : "is-focus"\}/);
+  assert.match(page, /\{inspectorOpen && <ViewportControlDock/);
+  assert.doesNotMatch(page, /id="panel-rag"[\s\S]*pacs-panel-heading/);
+});

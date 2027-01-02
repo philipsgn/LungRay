@@ -40,14 +40,14 @@ export default function PlainSummaryCallout({
     <aside
       data-testid={`plain-summary-${tab}`}
       aria-label={summary.title}
-      className={`flex items-start gap-3 rounded-xl border px-4 py-3.5 text-sm leading-relaxed ${style.wrap} print:break-inside-avoid print:border-black print:bg-white print:text-black`}
+      className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm leading-relaxed ${style.wrap} print:break-inside-avoid print:border-black print:bg-white print:text-black`}
     >
       <ToneIcon tone={summary.tone} />
       <div className="min-w-0">
-        <p className={`text-xs font-semibold uppercase tracking-[0.14em] ${style.label} print:text-black`}>
+        <p className={`text-[11px] font-semibold uppercase tracking-[0.14em] ${style.label} print:text-black`}>
           {summary.title}
         </p>
-        <p className="mt-1 text-sm leading-6 print:text-black">{summary.text}</p>
+        <p className="mt-0.5 text-xs leading-5 sm:text-[13px] print:text-black">{summary.text}</p>
       </div>
     </aside>
   );

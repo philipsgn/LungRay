@@ -97,20 +97,20 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
 
   return (
     <section
-      className="pacs-panel rounded-2xl border border-[#1C2937] bg-[#0D1520] p-4 sm:p-6 space-y-5 font-sans shadow-xl min-w-0"
+      className="pacs-panel rounded-2xl border border-[#1C2937] bg-[#0D1520] p-4 space-y-3.5 font-sans shadow-xl min-w-0"
       aria-label={tr("Trợ lý tri thức có dẫn nguồn", "Grounded Clinical Knowledge Assistant")}
     >
-      <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-[#1C2937]">
+      <div className="flex items-center justify-between flex-wrap gap-2 pb-2.5 border-b border-[#1C2937]">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0A7A74]/30 text-[#3FD0C4] border border-[#3FD0C4]/40">
             <BookOpen className="w-4 h-4" />
           </div>
           <div>
             <h3 className="text-sm font-bold text-[#E6EDF4]">
-              {tr("Trợ lý tri thức có dẫn nguồn", "Grounded Clinical Knowledge Assistant (RAG)")}
+              {tr("Trợ lý tri thức có dẫn nguồn", "Grounded Clinical References")}
             </h3>
             <p className="text-xs text-[#8C9DB0]">
-              {tr("Tra cứu tham khảo · WHO ICD-10 và Fleischner Society (2024)", "Clinical reference retrieval (BM25 + TF-IDF RRF) · WHO ICD-10 & Fleischner Society (2024)")}
+              {tr("WHO ICD-10 · Fleischner Society (2024)", "WHO ICD-10 · Fleischner Society (2024)")}
             </p>
           </div>
         </div>

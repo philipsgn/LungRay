@@ -207,8 +207,8 @@ export default function UploadDropzone({
   };
 
   return (
-    <div className={compactInline ? "font-sans select-none min-w-0" : "space-y-3 font-sans select-none"}>
-      {!compactInline && (
+    <div className={compactInline ? "font-sans select-none min-w-0" : "mx-auto my-4 max-w-2xl space-y-2.5 font-sans select-none"}>
+      {!compactInline && hasFile && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] leading-relaxed text-[var(--muted)]">
           <span>{tr("Chỉ dùng ảnh mẫu hoặc dữ liệu đã khử định danh.", "Use sample or de-identified images only.")}</span>
           <span className="font-mono text-[10px] tracking-wider text-[var(--accent)]">DICOM · PNG · JPEG</span>
@@ -316,40 +316,40 @@ export default function UploadDropzone({
           </div>
         </div>
       ) : (
-        /* STATE B: NO SCAN LOADED -> Single Elegant Ingestion Card (Zero Duplication) */
+        /* STATE B: NO SCAN LOADED -> Compact Centered Ingestion Card (Zero Duplication) */
         <div
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          className={`relative overflow-hidden border border-dashed rounded-2xl px-5 py-8 sm:py-10 text-center transition-colors duration-200 ${
+          className={`relative overflow-hidden border border-dashed rounded-2xl px-5 py-6 text-center transition-colors duration-200 ${
             isDragging
               ? "border-[#3FD0C4] bg-[#0A7A74]/10 shadow-lg shadow-[#3FD0C4]/10"
               : "border-[#1C2937] bg-[var(--panel)] hover:border-[var(--accent)]/50"
           }`}
         >
           {/* Main Drop Content */}
-          <div className="flex flex-col items-center justify-center space-y-3">
-            <div className="p-4 rounded-2xl bg-[var(--panel-card)] border border-[var(--line)] text-[var(--accent)]">
-              <UploadCloud className="w-7 h-7" />
+          <div className="flex flex-col items-center justify-center gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--panel-card)] border border-[var(--line)] text-[var(--accent)]">
+              <UploadCloud className="w-6 h-6" aria-hidden="true" />
             </div>
 
-            <div>
+            <div className="space-y-1">
               <p className="text-sm font-semibold text-[#E6EDF4]">
-                {tr("Mở một ảnh X-quang để bắt đầu", "Drop chest radiograph here, or choose from computer")}
+                {tr("Mở ảnh X-quang ngực", "Open chest radiograph")}
               </p>
-              <p className="text-xs text-[#8C9DB0] mt-0.5">
-                {tr("Kéo thả ảnh vào đây hoặc chọn tệp từ thiết bị", "Supports DICOM (.dcm), PNG, JPEG")}
+              <p className="text-[11px] text-[#8C9DB0]">
+                {tr("DICOM · PNG · JPEG · Chỉ dùng ảnh mẫu hoặc dữ liệu đã khử định danh", "DICOM · PNG · JPEG · Use sample or de-identified images only.")}
               </p>
             </div>
 
             {/* Single Unified Browse Button */}
             <label
-              className={`inline-flex items-center gap-1.5 cursor-pointer focus-within:ring-2 focus-within:ring-[var(--accent)] focus-within:ring-offset-2 focus-within:ring-offset-[var(--bg)] rounded-lg bg-[#0A7A74] hover:bg-[#0A7A74]/80 border border-[#3FD0C4]/50 px-4 py-2 text-xs font-semibold text-white transition-all shadow-md shadow-[#3FD0C4]/20 ${
+              className={`inline-flex items-center gap-1.5 cursor-pointer focus-within:ring-2 focus-within:ring-[var(--accent)] focus-within:ring-offset-2 focus-within:ring-offset-[var(--bg)] rounded-lg bg-[#0A7A74] hover:bg-[#0A7A74]/80 border border-[#3FD0C4]/50 px-4 py-2 text-xs font-semibold text-white transition active:scale-[0.97] shadow-md shadow-[#3FD0C4]/20 ${
                 disabled ? "opacity-50 pointer-events-none" : ""
               }`}
             >
-              <FolderOpen className="w-3.5 h-3.5" />
-              <span>{tr("Chọn ảnh X-quang", "Select CXR File")}</span>
+              <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{tr("Chọn ảnh", "Select CXR")}</span>
               <input
                 type="file"
                 accept=".png,.jpg,.jpeg,.webp,.dcm,application/dicom,image/png,image/jpeg,image/webp"
@@ -360,22 +360,19 @@ export default function UploadDropzone({
               />
             </label>
 
-            {/* Integrated Quick Sample Cases (Clickable Pills) */}
-            <div className="pt-3 mt-1 border-t border-[#1C2937]/80 w-full max-w-xl">
-              <p className="text-[11px] text-[#8C9DB0] uppercase tracking-wider font-semibold mb-2">
-                {tr("Hoặc khám phá quy trình qua ca mẫu", "Or test with a clinical sample case:")}
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-2">
+            {/* Integrated Quick Sample Cases (Compact Pills) */}
+            <div className="pt-3 mt-1 border-t border-[#1C2937]/80 w-full">
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
                 {PRESETS.map((p) => (
                   <button
                     key={p.id}
                     type="button"
                     onClick={() => handleLoadPreset(p.id)}
                     disabled={disabled || Boolean(loadingPreset)}
-                    className="inline-flex min-h-11 items-center gap-2 px-3 py-2 rounded-xl bg-[var(--panel-card)] border border-[var(--line)] hover:border-[var(--accent)] text-xs text-[var(--ink)] transition disabled:opacity-50 group"
+                    className="inline-flex min-h-9 items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--panel-card)] border border-[var(--line)] hover:border-[var(--accent)] text-xs text-[var(--ink)] transition active:scale-[0.97] disabled:opacity-50 group"
                   >
                     <span className="font-medium group-hover:text-[#3FD0C4]">{p.name}</span>
-                    <span className={`text-[9px] font-mono px-1 py-0.2 rounded border ${p.badgeColor}`}>
+                    <span className={`text-[9px] font-mono px-1 py-0.5 rounded border ${p.badgeColor}`}>
                       {p.badge}
                     </span>
                   </button>
