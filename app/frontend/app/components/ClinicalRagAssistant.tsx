@@ -106,9 +106,9 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
             <BookOpen className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-[#E6EDF4]">
+            <h2 className="text-sm font-bold text-[#E6EDF4]">
               {tr("Trợ lý tri thức có dẫn nguồn", "Grounded Clinical References")}
-            </h3>
+            </h2>
             <p className="text-xs text-[#8C9DB0]">
               {tr("WHO ICD-10 · Fleischner Society (2024)", "WHO ICD-10 · Fleischner Society (2024)")}
             </p>
@@ -156,7 +156,7 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
                 type="button"
                 disabled={busy}
                 onClick={() => void ask(prompt.en)}
-                className="rounded-lg border border-[#1C2937] bg-[#111C2B] px-3 py-1.5 text-xs text-[#8C9DB0] hover:text-[#E6EDF4] hover:border-[#3FD0C4] transition-all disabled:opacity-50"
+                className="min-h-9 rounded-lg border border-[#1C2937] bg-[#111C2B] px-3 py-1.5 text-xs text-[#8C9DB0] hover:text-[#E6EDF4] hover:border-[#3FD0C4] transition-all disabled:opacity-50"
               >
                 {tr(prompt.vi, prompt.en)}
               </button>
@@ -179,7 +179,7 @@ function ClinicalRagSession({ prediction, ratio }: Props) {
                 value={question}
                 onChange={(event) => setQuestion(event.target.value)}
                 placeholder={tr("Hỏi về đặc điểm hình ảnh, chẩn đoán phân biệt hoặc tài liệu theo dõi...", "Ask about detected findings, differential criteria, or follow-up guidelines...")}
-                className="w-full pl-9 pr-3 py-2.5 sm:py-2 rounded-lg bg-[#111C2B] border border-[#1C2937] text-sm sm:text-xs text-[#E6EDF4] placeholder-[#566475] focus:outline-none focus:border-[#3FD0C4] transition"
+                className="w-full pl-9 pr-3 py-2.5 sm:py-2 rounded-lg bg-[#111C2B] border border-[#1C2937] text-sm sm:text-xs text-[#E6EDF4] placeholder-[#8FA3B8] focus:outline-none focus:border-[#3FD0C4] transition"
               />
             </div>
             <button

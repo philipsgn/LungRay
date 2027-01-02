@@ -1,6 +1,6 @@
 "use client";
 
-import { KeyboardEvent, useState } from "react";
+import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import DiagnosisDashboard from "./components/DiagnosisDashboard";
 import HeatmapViewer from "./components/HeatmapViewer";
 import ViewportControlDock from "./components/ViewportControlDock";
@@ -12,12 +12,21 @@ import ScanHistoryDrawer from "./components/ScanHistoryDrawer";
 import PlainSummaryCallout from "./components/PlainSummaryCallout";
 import { usePacsController } from "./hooks/usePacsController";
 import { useLocale } from "./lib/locale";
-import { Monitor, BarChart3, FileText, BookOpen, ArrowRight, ShieldCheck, ShieldAlert, ArrowLeft, Play, X, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { Monitor, BarChart3, FileText, BookOpen, ArrowRight, ShieldCheck, ShieldAlert, ArrowLeft, Play, X, PanelRightClose, PanelRightOpen, ChevronDown } from "lucide-react";
 
 export default function Home() {
   const c = usePacsController();
   const { locale, tr } = useLocale();
   const [inspectorOpen, setInspectorOpen] = useState(true);
+  const analyzeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const prevHasFileRef = useRef(Boolean(c.file));
+  useEffect(() => {
+    const hasFile = Boolean(c.file);
+    if (!prevHasFileRef.current && hasFile) {
+      analyzeBtnRef.current?.focus();
+    }
+    prevHasFileRef.current = hasFile;
+  }, [c.file]);
   const explanationContext = {
     isExplaining: c.isExplaining || c.loading,
     canShowImpression: c.capabilities.canShowImpression,
@@ -62,7 +71,7 @@ export default function Home() {
         </nav>
         {c.file && (
           <UploadDropzone compactInline caseVersion={c.caseVersion.current} onFileSelect={c.handleFileSelect} disabled={c.loading} hasFile={true} activeFileName={c.displayStudyName}
-            actionSlot={<div className="flex items-center gap-1.5">{c.activeTab==="viewport" && <button type="button" data-testid="toggle-inspector-sidebar" aria-expanded={inspectorOpen} title={tr("Ẩn/mở bảng bên", "Toggle side panel")} aria-label={tr("Ẩn/mở bảng bên", "Toggle side panel")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--line)] bg-[var(--panel-card)] text-[var(--muted)] transition hover:border-[var(--accent)]/50 hover:text-white active:scale-[0.96]" onClick={()=>setInspectorOpen(v=>!v)}>{inspectorOpen ? <PanelRightClose size={14} aria-hidden="true"/> : <PanelRightOpen size={14} aria-hidden="true"/>}</button>}{(c.loading || c.isExplaining) && <button type="button" title={tr("Hủy chờ", "Cancel request")} aria-label={tr("Hủy chờ", "Cancel request")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--line)] bg-[var(--panel-card)] text-[var(--muted)] hover:text-white active:scale-[0.96]" onClick={c.handleCancelAnalysis}><X size={14}/></button>}<button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0D9488] hover:bg-[#0A7A74] px-3 text-[11px] font-semibold text-white transition active:scale-[0.96] disabled:opacity-40 whitespace-nowrap" disabled={!c.file || c.loading || c.isExplaining || !c.availableModels.includes(c.selectedModel)} onClick={c.handleAnalyze}><Play size={12} aria-hidden="true"/>{c.privacyState === "checking" && c.loading ? tr("Kiểm tra…", "Checking…") : c.loading ? tr("Đang chạy…", "Running…") : tr("Phân tích", "Analyze")}</button></div>}/>
+            actionSlot={<div className="flex items-center gap-1.5">{c.activeTab==="viewport" && <button type="button" data-testid="toggle-inspector-sidebar" aria-expanded={inspectorOpen} title={tr("Ẩn/mở bảng bên", "Toggle side panel")} aria-label={tr("Ẩn/mở bảng bên", "Toggle side panel")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--line)] bg-[var(--panel-card)] text-[var(--muted)] transition hover:border-[var(--accent)]/50 hover:text-white active:scale-[0.96]" onClick={()=>setInspectorOpen(v=>!v)}>{inspectorOpen ? <PanelRightClose size={14} aria-hidden="true"/> : <PanelRightOpen size={14} aria-hidden="true"/>}</button>}{(c.loading || c.isExplaining) && <button type="button" title={tr("Hủy chờ", "Cancel request")} aria-label={tr("Hủy chờ", "Cancel request")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--line)] bg-[var(--panel-card)] text-[var(--muted)] hover:text-white active:scale-[0.96]" onClick={c.handleCancelAnalysis}><X size={14}/></button>}<button ref={analyzeBtnRef} type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0A7A74] hover:bg-[#086661] px-3 text-[11px] font-semibold text-white transition active:scale-[0.96] disabled:opacity-40 whitespace-nowrap" disabled={!c.file || c.loading || c.isExplaining || !c.availableModels.includes(c.selectedModel)} onClick={c.handleAnalyze}><Play size={12} aria-hidden="true"/>{c.privacyState === "checking" && c.loading ? tr("Kiểm tra…", "Checking…") : c.loading ? tr("Đang chạy…", "Running…") : tr("Phân tích", "Analyze")}</button></div>}/>
         )}
       </div>
 
@@ -72,9 +81,10 @@ export default function Home() {
           <ShieldCheck size={13} aria-hidden="true"/>
           <span>{tr("Hỗ trợ nghiên cứu · Không tải dữ liệu người bệnh thực", "Research only · Do not upload real patient data")}</span>
         </span>
-        <details className="pacs-pill-detail">
+        <details className="pacs-pill-detail group">
           <summary className="pacs-pill-summary">
             <span>{tr("Chi tiết pháp lý", "Legal details")}</span>
+            <ChevronDown size={12} aria-hidden="true" className="transition-transform group-open:rotate-180"/>
           </summary>
           <p className="pacs-pill-body">{tr("Công cụ hỗ trợ nghiên cứu, không phải thiết bị chẩn đoán và không bảo đảm ẩn danh tuyệt đối. Không tải dữ liệu người bệnh thực. Cần rà soát pháp lý theo quy định bảo vệ dữ liệu cá nhân hiện hành tại Việt Nam (Luật 91/2025/QH15, Nghị định 356/2025/NĐ-CP; trước đây là Nghị định 13/2023/NĐ-CP) trước khi dùng lâm sàng.", "Research support only; not a diagnostic device and not a guarantee of complete anonymization. Do not upload real patient data. Legal review under current Vietnamese personal data protection law (Law 91/2025/QH15, Decree 356/2025/ND-CP; formerly Decree 13/2023/ND-CP) is required prior to clinical use.")}</p>
         </details>
@@ -101,12 +111,12 @@ export default function Home() {
                 inLungRatio={c.maskWarning ? null : c.inLungRatio} isExplaining={c.isExplaining || c.loading} isRejected={Boolean(c.prediction && !c.capabilities.caseSafe)}
                 viewMode={c.viewMode} onViewModeChange={c.setViewMode} splitView={c.splitView} onSplitViewChange={c.setSplitView} inverted={c.inverted} zoom={c.zoom}
                 brightness={c.brightness} contrast={c.contrast} ctrActive={c.ctrActive} onCtrToggle={()=>c.setCtrActive(v=>!v)} resetSignal={c.resetSignal} onResetViewport={c.handleResetViewport}/>
-              {inspectorOpen && <ViewportControlDock hasFile={Boolean(c.file)} prediction={c.prediction} loading={c.loading} isExplaining={c.isExplaining} findingsCount={c.findingsCount}
+              <div hidden={!inspectorOpen}><ViewportControlDock hasFile={Boolean(c.file)} prediction={c.prediction} loading={c.loading} isExplaining={c.isExplaining} findingsCount={c.findingsCount}
                 selectedHead={c.selectedHead} selectedClass={c.selectedClass} selectedDiseaseName={c.selectedDiseaseName} onSelectPathology={c.handleSelectPathology}
                 alpha={c.alpha} onAlphaChange={c.setAlpha} clinicalGrounding={c.clinicalGrounding} onToggleGrounding={c.handleToggleGrounding} viewMode={c.viewMode} onViewModeChange={c.setViewMode}
                 splitView={c.splitView} onSplitViewChange={c.setSplitView} wlPreset={c.wlPreset} onWlPresetChange={c.handleWlPresetChange} brightness={c.brightness} onBrightnessChange={c.setBrightness}
                 contrast={c.contrast} onContrastChange={c.setContrast} inverted={c.inverted} onInvertedChange={c.setInverted} zoom={c.zoom} onZoomChange={c.setZoom}
-                ctrActive={c.ctrActive} onCtrToggle={()=>c.setCtrActive(v=>!v)} onResetViewport={c.handleResetViewport} maskWarning={c.maskWarning} inLungRatio={c.inLungRatio} noActivation={c.noActivation}/>}
+                ctrActive={c.ctrActive} onCtrToggle={()=>c.setCtrActive(v=>!v)} onResetViewport={c.handleResetViewport} maskWarning={c.maskWarning} inLungRatio={c.inLungRatio} noActivation={c.noActivation}/></div>
             </div>
           </div>
         )}

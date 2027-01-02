@@ -164,11 +164,15 @@ test("caseVersion change aborts pending sample fetch without canceling async dim
 
 test("Viewport morphs cleanly between centered upload stage and full-width focus reading grid", () => {
   const page = fs.readFileSync(path.join(__dirname, "../app/page.tsx"), "utf8");
+  const dropzone = fs.readFileSync(path.join(__dirname, "../app/components/UploadDropzone.tsx"), "utf8");
   assert.match(page, /\{!c\.file \? \(\s*<div className="pacs-stage-enter">\s*<UploadDropzone/);
   assert.match(page, /data-testid="toggle-inspector-sidebar"/);
   assert.match(page, /PanelRightClose/);
   assert.match(page, /PanelRightOpen/);
   assert.match(page, /pacs-reading-grid \$\{inspectorOpen \? "" : "is-focus"\}/);
-  assert.match(page, /\{inspectorOpen && <ViewportControlDock/);
+  assert.match(page, /<div hidden=\{!inspectorOpen\}><ViewportControlDock/);
+  assert.match(page, /bg-\[#0A7A74\]/);
+  assert.match(page, /analyzeBtnRef\.current\?\.focus\(\)/);
+  assert.match(dropzone, /aria-describedby="cxr-upload-scope"/);
   assert.doesNotMatch(page, /id="panel-rag"[\s\S]*pacs-panel-heading/);
 });

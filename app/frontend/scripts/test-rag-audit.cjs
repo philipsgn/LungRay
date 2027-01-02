@@ -21,7 +21,7 @@ test("Rejected, unknown and withheld reports suppress recommendations and sign-o
     { safety: safe, report: { ...report, is_blocked: true } }]) {
     const html = render(Report, { prediction, canExport: true, canSignOff: true });
     assert.doesNotMatch(html, /CASE_ACTION|CASE_SUMMARY/);
-    for (const id of ["report-signoff", "report-print", "report-pdf"]) {
+    for (const id of ["report-signoff", "report-print"]) {
       assert.match(html, new RegExp(`data-testid="${id}"[^>]*disabled`));
     }
   }

@@ -140,12 +140,12 @@ export default function DiagnosisDashboard({ prediction, selectedHead, selectedC
             <div className="flex flex-wrap items-center gap-1.5">
               <div role="group" aria-label={tr("Chế độ ngưỡng vận hành", "Operating mode")} data-testid="operating-mode-toggle" className="inline-flex rounded-full border border-[var(--line)] bg-[var(--bg)] p-0.5">
                 {([["triage", tr("Sàng lọc (Triage)", "Triage")], ["confirm", tr("Xác nhận (Confirm)", "Confirm")]] as const).map(([mode, label]) => (
-                  <button key={mode} type="button" onClick={() => setOperatingMode(mode)} aria-pressed={operatingMode === mode} className={`min-h-7 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${operatingMode === mode ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "text-[var(--muted)] hover:text-[var(--ink)]"}`}>{label}</button>
+                  <button key={mode} type="button" onClick={() => setOperatingMode(mode)} aria-pressed={operatingMode === mode} className={`min-h-9 sm:min-h-8 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${operatingMode === mode ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "text-[var(--muted)] hover:text-[var(--ink)]"}`}>{label}</button>
                 ))}
               </div>
               <div role="group" aria-label={tr("Phân tầng nhãn lâm sàng", "Clinical tier filter")} className="flex flex-wrap gap-1">
                 {([["all", tr("Tất cả (14)", "All (14)")], ["core", tr("Cốt lõi (6)", "Core (6)")], ["airspace", tr("Nhu mô J18.9 (3)", "Airspace (3)")], ["research", tr("Nghiên cứu (5)", "Research-Only (5)")]] as const).map(([key, label]) => (
-                  <button key={key} type="button" onClick={() => setTierFilter(key)} aria-pressed={tierFilter === key} className={`min-h-7 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${tierFilter === key ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]" : "border-[var(--line)] bg-[var(--panel-card)] text-[var(--muted)] hover:text-[var(--ink)]"}`}>{label}</button>
+                  <button key={key} type="button" onClick={() => setTierFilter(key)} aria-pressed={tierFilter === key} className={`min-h-9 sm:min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${tierFilter === key ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]" : "border-[var(--line)] bg-[var(--panel-card)] text-[var(--muted)] hover:text-[var(--ink)]"}`}>{label}</button>
                 ))}
               </div>
             </div>

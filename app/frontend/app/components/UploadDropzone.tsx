@@ -352,14 +352,15 @@ export default function UploadDropzone({
             <span className="mt-0.5 font-mono text-[10.5px] tracking-wider text-[var(--muted)]/75">
               DICOM · PNG · JPEG
             </span>
-            <span className="sr-only">
+            <span id="cxr-upload-scope" className="sr-only">
               {tr("Chỉ dùng ảnh mẫu hoặc dữ liệu đã khử định danh.", "Use sample or de-identified images only.")}
             </span>
             <input
               type="file"
               accept=".png,.jpg,.jpeg,.webp,.dcm,application/dicom,image/png,image/jpeg,image/webp"
               className="sr-only"
-              aria-label={tr("Chọn ảnh X-quang đã khử định danh", "Select a de-identified chest radiograph")}
+              aria-label={tr("Tải ảnh X-quang (chỉ dữ liệu đã khử định danh)", "Open CXR (de-identified images only)")}
+              aria-describedby="cxr-upload-scope"
               onChange={handleChange}
               disabled={disabled}
             />

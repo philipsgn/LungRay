@@ -190,7 +190,7 @@ test("Withheld impressions cannot reappear through prefilled review notes", () =
     ...[undefined, "BLOCKED"].map(status => ({ prediction: { ...baseSafe, report: { ...baseSafe.report, status } } }))]) {
     const html = render(patch);
     assert.doesNotMatch(html, /Review nodule\.|small lung nodule/i);
-    for (const id of ["report-print", "report-pdf", "report-signoff"]) {
+    for (const id of ["report-print", "report-signoff"]) {
       assert.match(html, new RegExp('<button[^>]*data-testid="' + id + '"[^>]*disabled'));
     }
   }

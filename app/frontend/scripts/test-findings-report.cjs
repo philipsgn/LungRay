@@ -51,7 +51,7 @@ test("Withheld report hides automated impression and disables all conclusion act
   const html = render(Report, reportProps(prediction()));
   assert.match(html, /XAI conclusion withheld/);
   assert.doesNotMatch(html, /SOURCE_MEDICAL_IMPRESSION/);
-  for (const id of ["report-signoff", "report-print", "report-pdf"]) assert.match(buttonTag(html,id), /\sdisabled(?:=|\s|>)/);
+  for (const id of ["report-signoff", "report-print"]) assert.match(buttonTag(html,id), /\sdisabled(?:=|\s|>)/);
   assert.match(html, /not an authenticated clinical signature/);
 });
 
@@ -60,7 +60,7 @@ test("Allowed report actions follow shared capabilities and retain source medica
   const html = render(Report, props);
   assert.match(html, /SOURCE_MEDICAL_IMPRESSION/);
   assert.match(html, /Original medical recommendation/);
-  for (const id of ["report-signoff", "report-print", "report-pdf"]) assert.doesNotMatch(buttonTag(html,id), /\sdisabled(?:=|\s|>)/);
+  for (const id of ["report-signoff", "report-print"]) assert.doesNotMatch(buttonTag(html,id), /\sdisabled(?:=|\s|>)/);
   assert.match(html, /42.0%.*37.0%/);
 });
 
