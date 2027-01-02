@@ -547,20 +547,38 @@ class EmbeddedMedDeidGate:
                 public_message="Privacy verification is busy. Please try again shortly.",
                 reason_codes=("PRIVACY_CONCURRENCY_LIMIT",),
             )
-        try:
-            future = self._executor.submit(self._process_impl, raw_bytes, detected)
+        released_lock = threading.Lock()
+        released = False
+
+        def _release_once() -> None:
+            nonlocal released
+            with released_lock:
+                if not released:
+                    released = True
+                    self._semaphore.release()
+
+        def _run_with_permit() -> PrivacyGateOutcome:
             try:
-                return future.result(timeout=self._timeout_seconds)
-            except FuturesTimeoutError:
-                future.cancel()
-                raise PrivacyGateError(
-                    http_status=503,
-                    error_code="PRIVACY_UNAVAILABLE",
-                    public_message="Privacy verification timed out. Analysis has stopped.",
-                    reason_codes=("PRIVACY_TIMEOUT",),
-                ) from None
-        finally:
-            self._semaphore.release()
+                return self._process_impl(raw_bytes, detected)
+            finally:
+                _release_once()
+
+        try:
+            future = self._executor.submit(_run_with_permit)
+        except Exception:
+            _release_once()
+            raise
+        try:
+            return future.result(timeout=self._timeout_seconds)
+        except FuturesTimeoutError:
+            if future.cancel():
+                _release_once()
+            raise PrivacyGateError(
+                http_status=503,
+                error_code="PRIVACY_UNAVAILABLE",
+                public_message="Privacy verification timed out. Analysis has stopped.",
+                reason_codes=("PRIVACY_TIMEOUT",),
+            ) from None
 
     def _process_impl(self, raw_bytes: bytes, detected_format: str) -> PrivacyGateOutcome:
         if detected_format == "dicom":
@@ -739,6 +757,13 @@ class EmbeddedMedDeidGate:
         pseudonym_id = hash_case_id(self._project_key, _sha256_hex(raw_bytes))
         try:
             with Image.open(io.BytesIO(raw_bytes)) as img:
+                # Reject animated/multi-frame rasters explicitly.
+                if int(getattr(img, "n_frames", 1) or 1) > 1:
+                    return self._quarantine(
+                        input_format=input_format,
+                        pseudonym_id=pseudonym_id,
+                        reasons=(QuarantineReason.UNSUPPORTED_MODALITY.value,),
+                    )
                 # Reject decompression bombs before allocating full pixels.
                 w, h = img.size
                 if w <= 0 or h <= 0 or (w * h) > self._max_decoded_pixels:
@@ -760,8 +785,38 @@ class EmbeddedMedDeidGate:
         height, width = int(rgb.shape[0]), int(rgb.shape[1])
         threshold = self._profile.quarantine.ocr_confidence_threshold
         pad = self._profile.quarantine.redaction_padding_px
+        low_conf_action = getattr(self._profile.quarantine, "low_confidence_action", "quarantine")
+        max_repair_passes = int(getattr(self._profile.quarantine, "max_repair_passes", 1))
+        max_redacted_area_ratio = float(getattr(self._profile.quarantine, "max_redacted_area_ratio", 0.25))
         reasons: list[str] = []
+        low_confidence_audited = False
         redacted_boxes = 0
+        redacted_mask = np.zeros((height, width), dtype=bool)
+
+        def _apply_raster_redactions(dets: list[Any]) -> int:
+            nonlocal redacted_boxes, low_confidence_audited
+            new_pixels = 0
+            for det in dets:
+                if det.confidence < threshold:
+                    if low_conf_action == "quarantine":
+                        if QuarantineReason.LOW_OCR_CONFIDENCE.value not in reasons:
+                            reasons.append(QuarantineReason.LOW_OCR_CONFIDENCE.value)
+                    else:
+                        low_confidence_audited = True
+                x0 = max(0, int(det.box.x0) - pad)
+                y0 = max(0, int(det.box.y0) - pad)
+                x1 = min(width, int(det.box.x1) + pad)
+                y1 = min(height, int(det.box.y1) + pad)
+                if x1 <= x0 or y1 <= y0:
+                    if QuarantineReason.VALIDATION_FAILED.value not in reasons:
+                        reasons.append(QuarantineReason.VALIDATION_FAILED.value)
+                    continue
+                region_mask = redacted_mask[y0:y1, x0:x1]
+                new_pixels += int(np.count_nonzero(~region_mask))
+                region_mask[:] = True
+                rgb[y0:y1, x0:x1] = 0
+                redacted_boxes += 1
+            return new_pixels
 
         try:
             detections = self._ocr_engine.detect(rgb)
@@ -772,28 +827,35 @@ class EmbeddedMedDeidGate:
                 reasons=(QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR.value,),
             )
 
-        for det in detections:
-            if det.confidence < threshold and QuarantineReason.LOW_OCR_CONFIDENCE.value not in reasons:
-                reasons.append(QuarantineReason.LOW_OCR_CONFIDENCE.value)
-            x0 = max(0, int(det.box.x0) - pad)
-            y0 = max(0, int(det.box.y0) - pad)
-            x1 = min(width, int(det.box.x1) + pad)
-            y1 = min(height, int(det.box.y1) + pad)
-            if x1 > x0 and y1 > y0:
-                rgb[y0:y1, x0:x1] = 0
-                redacted_boxes += 1
+        _apply_raster_redactions(detections)
 
         if self._profile.quarantine.require_second_pass_ocr:
-            try:
-                residual = self._ocr_engine.detect(rgb)
-            except Exception:
-                return self._quarantine(
-                    input_format=input_format,
-                    pseudonym_id=pseudonym_id,
-                    reasons=(QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR.value,),
-                )
-            if residual and QuarantineReason.RESIDUAL_TEXT_SECOND_PASS.value not in reasons:
-                reasons.append(QuarantineReason.RESIDUAL_TEXT_SECOND_PASS.value)
+            repairs_used = 0
+            while True:
+                try:
+                    residual = self._ocr_engine.detect(rgb)
+                except Exception:
+                    return self._quarantine(
+                        input_format=input_format,
+                        pseudonym_id=pseudonym_id,
+                        reasons=(QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR.value,),
+                    )
+                if not residual:
+                    break
+                if repairs_used >= max_repair_passes:
+                    if QuarantineReason.RESIDUAL_TEXT_SECOND_PASS.value not in reasons:
+                        reasons.append(QuarantineReason.RESIDUAL_TEXT_SECOND_PASS.value)
+                    break
+                new_pixels = _apply_raster_redactions(residual)
+                if new_pixels <= 0:
+                    if QuarantineReason.RESIDUAL_TEXT_SECOND_PASS.value not in reasons:
+                        reasons.append(QuarantineReason.RESIDUAL_TEXT_SECOND_PASS.value)
+                    break
+                repairs_used += 1
+
+        if float(redacted_mask.mean()) > max_redacted_area_ratio:
+            if QuarantineReason.VALIDATION_FAILED.value not in reasons:
+                reasons.append(QuarantineReason.VALIDATION_FAILED.value)
 
         if reasons:
             return self._quarantine(
@@ -825,9 +887,16 @@ class EmbeddedMedDeidGate:
                     "tag_category": "pixel_burn_in",
                     "outcome": PipelineStatus.CLEAN.value,
                     "quarantine_reason": None,
+                    "low_confidence_audited": low_confidence_audited,
                 },
             ),
         )
+
+    def _effective_policy_version(self) -> str:
+        profile_digest = _sha256_hex(
+            json.dumps(self._profile.model_dump(), sort_keys=True, separators=(",", ":")).encode("utf-8")
+        )[:12]
+        return f"{PRIVACY_POLICY_VERSION}:{self._profile_version}:{profile_digest}"
 
     def issue_receipt(
         self,
@@ -847,7 +916,7 @@ class EmbeddedMedDeidGate:
             "fmt": input_format,
             "red": int(max(0, redacted_regions)),
             "sid": study_id or "",
-            "pv": PRIVACY_POLICY_VERSION,
+            "pv": self._effective_policy_version(),
             "exp": int(time.time()) + max(1, int(ttl_seconds)),
         }
         encoded = _b64u_encode(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
@@ -878,7 +947,7 @@ class EmbeddedMedDeidGate:
             raise PrivacyGateError(422, "PRIVACY_BLOCKED", "Privacy verification failed.", ("INVALID_RECEIPT",)) from None
         if not isinstance(payload, dict):
             raise PrivacyGateError(422, "PRIVACY_BLOCKED", "Privacy verification failed.", ("INVALID_RECEIPT",))
-        if payload.get("pv") != PRIVACY_POLICY_VERSION:
+        if payload.get("pv") != self._effective_policy_version():
             raise PrivacyGateError(422, "PRIVACY_BLOCKED", "Privacy verification failed.", ("RECEIPT_POLICY_MISMATCH",))
         if _sha256_hex(image_bytes) != payload.get("sha256"):
             raise PrivacyGateError(422, "PRIVACY_BLOCKED", "Privacy verification failed.", ("RECEIPT_DIGEST_MISMATCH",))

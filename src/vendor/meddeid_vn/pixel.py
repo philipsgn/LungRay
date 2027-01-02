@@ -567,22 +567,26 @@ def redact_burned_in_text(
     report.rois_checked = len(rois)
     threshold = profile.quarantine.ocr_confidence_threshold
     pad = profile.quarantine.redaction_padding_px
+    low_conf_action = getattr(profile.quarantine, "low_confidence_action", "quarantine")
+    max_repair_passes = int(getattr(profile.quarantine, "max_repair_passes", 1))
+    max_redacted_area_ratio = float(getattr(profile.quarantine, "max_redacted_area_ratio", 0.25))
     matched_categories: set[str] = set()
 
-    for frame in frames:
-        report.frames_processed += 1
-        try:
-            detections = ocr_engine.detect(frame)
-        except Exception:
-            _append_unique(report.quarantine_reasons, QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR)
-            break
-
-        for det in detections:
+    def _apply_redactions(
+        frame_arr: NDArray[Any],
+        mask: NDArray[Any],
+        dets: list[OcrDetection],
+    ) -> int:
+        new_pixels = 0
+        for det in dets:
             if not any(_boxes_intersect(det.box, roi) for roi in rois):
                 continue
             matched_categories.update(match_vietnamese_phi_patterns(det.text))
             if det.confidence < threshold:
-                _append_unique(report.quarantine_reasons, QuarantineReason.LOW_OCR_CONFIDENCE)
+                if low_conf_action == "quarantine":
+                    _append_unique(report.quarantine_reasons, QuarantineReason.LOW_OCR_CONFIDENCE)
+                elif "LOW_CONF_AUDITED" not in matched_categories:
+                    matched_categories.add("LOW_CONF_AUDITED")
             clipped = _clamp_box(
                 det.box.x0 - pad,
                 det.box.y0 - pad,
@@ -591,25 +595,59 @@ def redact_burned_in_text(
                 width,
                 height,
             )
-            if clipped is not None:
-                frame[clipped.y0 : clipped.y1, clipped.x0 : clipped.x1] = 0
-                report.boxes_redacted += 1
+            if clipped is None:
+                _append_unique(report.quarantine_reasons, QuarantineReason.VALIDATION_FAILED)
+                continue
+            region_mask = mask[clipped.y0 : clipped.y1, clipped.x0 : clipped.x1]
+            new_pixels += int(np.count_nonzero(~region_mask))
+            region_mask[:] = True
+            frame_arr[clipped.y0 : clipped.y1, clipped.x0 : clipped.x1] = 0
+            report.boxes_redacted += 1
+        return new_pixels
+
+    for frame in frames:
+        report.frames_processed += 1
+        redacted_mask = np.zeros((height, width), dtype=bool)
+        try:
+            detections = ocr_engine.detect(frame)
+        except Exception:
+            _append_unique(report.quarantine_reasons, QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR)
+            break
+
+        _apply_redactions(frame, redacted_mask, detections)
 
         if profile.quarantine.require_second_pass_ocr:
             report.second_pass_executed = True
-            try:
-                residual = ocr_engine.detect(frame)
-            except Exception:
-                _append_unique(
-                    report.quarantine_reasons,
-                    QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
-                )
-                break
-            if any(_boxes_intersect(det.box, roi) for det in residual for roi in rois):
-                _append_unique(
-                    report.quarantine_reasons,
-                    QuarantineReason.RESIDUAL_TEXT_SECOND_PASS,
-                )
+            repairs_used = 0
+            while True:
+                try:
+                    residual = ocr_engine.detect(frame)
+                except Exception:
+                    _append_unique(
+                        report.quarantine_reasons,
+                        QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
+                    )
+                    break
+                roi_residual = [det for det in residual if any(_boxes_intersect(det.box, roi) for roi in rois)]
+                if not roi_residual:
+                    break
+                if repairs_used >= max_repair_passes:
+                    _append_unique(
+                        report.quarantine_reasons,
+                        QuarantineReason.RESIDUAL_TEXT_SECOND_PASS,
+                    )
+                    break
+                new_pixels = _apply_redactions(frame, redacted_mask, roi_residual)
+                if new_pixels <= 0:
+                    _append_unique(
+                        report.quarantine_reasons,
+                        QuarantineReason.RESIDUAL_TEXT_SECOND_PASS,
+                    )
+                    break
+                repairs_used += 1
+
+        if float(redacted_mask.mean()) > max_redacted_area_ratio:
+            _append_unique(report.quarantine_reasons, QuarantineReason.VALIDATION_FAILED)
 
     modified = np.stack(frames, axis=0) if is_multiframe else frames[0]
     out.PixelData = modified.astype(raw_arr.dtype, copy=False).tobytes()

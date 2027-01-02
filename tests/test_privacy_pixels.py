@@ -33,9 +33,14 @@ class _StubOneShotOcr:
         return []
 
 
-def _make_gate(ocr_engine: Any) -> EmbeddedMedDeidGate:
+def _make_gate(ocr_engine: Any, *, low_confidence_action: str | None = None) -> EmbeddedMedDeidGate:
+    profile = load_profile(DEFAULT_PROFILE_PATH)
+    if low_confidence_action is not None:
+        profile = profile.model_copy(
+            update={"quarantine": profile.quarantine.model_copy(update={"low_confidence_action": low_confidence_action})}
+        )
     return EmbeddedMedDeidGate(
-        profile=load_profile(DEFAULT_PROFILE_PATH),
+        profile=profile,
         project_key=TEST_KEY,
         receipt_key=TEST_RECEIPT_KEY,
         ocr_engine=ocr_engine,
@@ -71,7 +76,37 @@ def test_raster_png_strips_exif_and_redacts_detected_region() -> None:
         assert int(clean_arr[80:100, 80:100].mean()) == 200
 
 
-def test_residual_text_or_low_confidence_quarantines_raster() -> None:
+def test_low_confidence_audit_mode_redacts_and_returns_clean() -> None:
+    arr = np.full((128, 128, 3), 180, dtype=np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(arr, mode="RGB").save(buf, format="PNG")
+    raw = buf.getvalue()
+
+    box = BoundingBox(x0=10, y0=10, x1=50, y1=30)
+    res_low_conf = _make_gate(_StubOneShotOcr(box=box, confidence=0.40)).process(raw)
+    assert res_low_conf.status is PrivacyStatus.CLEAN
+    assert res_low_conf.redacted_regions == 1
+    assert res_low_conf.sanitized_png_bytes is not None
+    with Image.open(io.BytesIO(res_low_conf.sanitized_png_bytes)) as clean_img:
+        clean_arr = np.asarray(clean_img)
+        assert int(clean_arr[10:30, 10:50].max()) == 0
+    assert res_low_conf.audit_records[0].get("low_confidence_audited") is True
+
+
+def test_low_confidence_quarantine_mode_still_blocks() -> None:
+    arr = np.full((128, 128, 3), 180, dtype=np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(arr, mode="RGB").save(buf, format="PNG")
+    raw = buf.getvalue()
+
+    box = BoundingBox(x0=10, y0=10, x1=50, y1=30)
+    res = _make_gate(_StubOneShotOcr(box=box, confidence=0.40), low_confidence_action="quarantine").process(raw)
+    assert res.status is PrivacyStatus.QUARANTINE
+    assert res.sanitized_png_bytes is None
+    assert "LOW_OCR_CONFIDENCE" in res.reasons
+
+
+def test_persistent_residual_text_still_quarantines_raster() -> None:
     arr = np.full((128, 128, 3), 180, dtype=np.uint8)
     buf = io.BytesIO()
     Image.fromarray(arr, mode="RGB").save(buf, format="PNG")
@@ -83,10 +118,121 @@ def test_residual_text_or_low_confidence_quarantines_raster() -> None:
     assert res_persistent.sanitized_png_bytes is None
     assert "RESIDUAL_TEXT_SECOND_PASS" in res_persistent.reasons
 
-    res_low_conf = _make_gate(_StubOneShotOcr(box=box, confidence=0.40)).process(raw)
-    assert res_low_conf.status is PrivacyStatus.QUARANTINE
-    assert res_low_conf.sanitized_png_bytes is None
-    assert "LOW_OCR_CONFIDENCE" in res_low_conf.reasons
+
+class _TwoStageRevealOcr:
+    """Pass 1 finds box1; after box1 is zeroed, pass 2 discovers box2; pass 3 is clean."""
+
+    def __init__(self, box1: BoundingBox, box2: BoundingBox) -> None:
+        self._box1 = box1
+        self._box2 = box2
+
+    def detect(self, frame: np.ndarray) -> list[OcrDetection]:
+        r1 = frame[self._box1.y0 : self._box1.y1, self._box1.x0 : self._box1.x1]
+        if r1.size > 0 and int(np.max(r1)) > 0:
+            return [OcrDetection(text="PORTABLE", confidence=0.95, box=self._box1)]
+        r2 = frame[self._box2.y0 : self._box2.y1, self._box2.x0 : self._box2.x1]
+        if r2.size > 0 and int(np.max(r2)) > 0:
+            return [OcrDetection(text="↑", confidence=0.85, box=self._box2)]
+        return []
+
+
+def test_recoverable_second_pass_detection_clears_after_bounded_repair() -> None:
+    arr = np.full((128, 128, 3), 180, dtype=np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(arr, mode="RGB").save(buf, format="PNG")
+    raw = buf.getvalue()
+
+    b1 = BoundingBox(x0=8, y0=8, x1=32, y1=28)
+    b2 = BoundingBox(x0=8, y0=80, x1=32, y1=100)
+    outcome = _make_gate(_TwoStageRevealOcr(b1, b2)).process(raw)
+    assert outcome.status is PrivacyStatus.CLEAN
+    assert outcome.redacted_regions == 2
+    assert outcome.sanitized_png_bytes is not None
+    with Image.open(io.BytesIO(outcome.sanitized_png_bytes)) as clean_img:
+        clean_arr = np.asarray(clean_img)
+        assert int(clean_arr[8:28, 8:32].max()) == 0
+        assert int(clean_arr[80:100, 8:32].max()) == 0
+
+
+def test_excessive_redacted_area_quarantines_raster() -> None:
+    arr = np.full((128, 128, 3), 180, dtype=np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(arr, mode="RGB").save(buf, format="PNG")
+    raw = buf.getvalue()
+
+    huge_box = BoundingBox(x0=10, y0=10, x1=100, y1=100)  # > 49% of frame (> 25% cap)
+    outcome = _make_gate(_StubOneShotOcr(box=huge_box, confidence=0.95)).process(raw)
+    assert outcome.status is PrivacyStatus.QUARANTINE
+    assert outcome.sanitized_png_bytes is None
+    assert "VALIDATION_FAILED" in outcome.reasons
+
+
+def test_animated_multiframe_raster_is_quarantined() -> None:
+    f1 = Image.new("RGB", (64, 64), (100, 100, 100))
+    f2 = Image.new("RGB", (64, 64), (150, 150, 150))
+    buf = io.BytesIO()
+    f1.save(buf, format="WEBP", save_all=True, append_images=[f2], duration=100, loop=0)
+    outcome = _make_gate(_StubOneShotOcr(box=BoundingBox(x0=0, y0=0, x1=10, y1=10))).process(buf.getvalue())
+    assert outcome.status is PrivacyStatus.QUARANTINE
+    assert outcome.sanitized_png_bytes is None
+    assert "UNSUPPORTED_MODALITY" in outcome.reasons
+
+
+def test_boolean_quarantine_numeric_fields_are_rejected() -> None:
+    import pytest
+    from pydantic import ValidationError
+    from meddeid_vn.config import QuarantineConfig
+
+    with pytest.raises(ValidationError):
+        QuarantineConfig(
+            ocr_confidence_threshold=0.75,
+            require_second_pass_ocr=True,
+            quarantine_on_unknown_review_tag=True,
+            max_redacted_area_ratio=True,  # type: ignore[arg-type]
+        )
+    with pytest.raises(ValidationError):
+        QuarantineConfig(
+            ocr_confidence_threshold=0.75,
+            require_second_pass_ocr=True,
+            quarantine_on_unknown_review_tag=True,
+            max_repair_passes=True,  # type: ignore[arg-type]
+        )
+
+
+def test_out_of_bounds_zero_area_ocr_box_quarantines_raster() -> None:
+    class _DegenerateBoxOcr:
+        def detect(self, frame: np.ndarray) -> list[OcrDetection]:
+            return [OcrDetection(text="PHI", confidence=0.95, box=BoundingBox(x0=500, y0=500, x1=520, y1=520))]
+
+    buf = io.BytesIO()
+    Image.new("RGB", (128, 128), (180, 180, 180)).save(buf, format="PNG")
+    outcome = _make_gate(_DegenerateBoxOcr()).process(buf.getvalue())
+    assert outcome.status is PrivacyStatus.QUARANTINE
+    assert outcome.sanitized_png_bytes is None
+    assert "VALIDATION_FAILED" in outcome.reasons
+
+
+def test_receipt_invalidated_when_effective_policy_changes() -> None:
+    import pytest
+    from src.safety.privacy_gate import PrivacyGateError
+
+    buf = io.BytesIO()
+    Image.new("RGB", (128, 128), (180, 180, 180)).save(buf, format="PNG")
+    png = buf.getvalue()
+    ocr = _StubOneShotOcr(box=BoundingBox(x0=10, y0=10, x1=20, y1=20), confidence=0.95)
+    audit_gate = _make_gate(ocr, low_confidence_action="audit")
+    strict_gate = _make_gate(ocr, low_confidence_action="quarantine")
+    outcome = audit_gate.process(png)
+    assert outcome.status is PrivacyStatus.CLEAN and outcome.sanitized_png_bytes is not None
+    receipt = audit_gate.issue_receipt(
+        sanitized_sha256=outcome.sanitized_sha256 or "",
+        pseudonym_id=outcome.pseudonym_id,
+        input_format=outcome.input_format,
+        redacted_regions=outcome.redacted_regions,
+    )
+    with pytest.raises(PrivacyGateError) as exc:
+        strict_gate.verify_receipt(receipt, outcome.sanitized_png_bytes)
+    assert "RECEIPT_POLICY_MISMATCH" in exc.value.reason_codes
 
 
 def test_dicom_monochrome1_inversion_and_redaction_count() -> None:

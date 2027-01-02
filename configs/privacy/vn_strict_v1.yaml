@@ -1,5 +1,5 @@
 profile_id: vn_strict_v1
-version: "1.0.0"
+version: "1.1.0"
 mode: whitelist_only
 
 deidentification_markers:
@@ -65,3 +65,6 @@ quarantine:
   require_second_pass_ocr: true
   quarantine_on_unknown_review_tag: true
   redaction_padding_px: 6
+  low_confidence_action: audit
+  max_repair_passes: 1
+  max_redacted_area_ratio: 0.25

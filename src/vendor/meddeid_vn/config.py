@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MAX_PATIENT_ID_LEN = 64
 MAX_ACCESSION_NUMBER_LEN = 16
@@ -62,6 +62,16 @@ class QuarantineConfig(BaseModel):
     require_second_pass_ocr: bool
     quarantine_on_unknown_review_tag: bool
     redaction_padding_px: int = Field(default=6, ge=0, le=32)
+    low_confidence_action: Literal["quarantine", "audit"] = "quarantine"
+    max_repair_passes: int = Field(default=1, ge=0, le=2)
+    max_redacted_area_ratio: float = Field(default=0.25, gt=0.0, le=1.0)
+
+    @field_validator("max_repair_passes", "max_redacted_area_ratio", mode="before")
+    @classmethod
+    def reject_bool_numeric_fields(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("Boolean values are not allowed for numeric quarantine settings")
+        return value
 
 
 class ProfileConfig(BaseModel):
