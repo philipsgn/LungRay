@@ -235,6 +235,88 @@ def test_receipt_invalidated_when_effective_policy_changes() -> None:
     assert "RECEIPT_POLICY_MISMATCH" in exc.value.reason_codes
 
 
+def test_skip_redundant_second_pass_when_pass1_clean_and_verify_when_modified() -> None:
+    class _CountingOcr:
+        def __init__(self, box: BoundingBox | None = None) -> None:
+            self._box = box
+            self.calls = 0
+
+        def detect(self, frame: np.ndarray) -> list[OcrDetection]:
+            self.calls += 1
+            if self._box is None:
+                return []
+            region = frame[self._box.y0 : self._box.y1, self._box.x0 : self._box.x1]
+            if region.size > 0 and int(np.max(region)) > 0:
+                return [OcrDetection(text="MARKER", confidence=0.95, box=self._box)]
+            return []
+
+    buf = io.BytesIO()
+    Image.new("RGB", (128, 128), (180, 180, 180)).save(buf, format="PNG")
+    png = buf.getvalue()
+
+    clean_ocr = _CountingOcr(box=None)
+    assert _make_gate(clean_ocr).process(png).status is PrivacyStatus.CLEAN
+    assert clean_ocr.calls == 1
+
+    dirty_ocr = _CountingOcr(box=BoundingBox(x0=10, y0=10, x1=40, y1=30))
+    assert _make_gate(dirty_ocr).process(png).status is PrivacyStatus.CLEAN
+    assert dirty_ocr.calls == 2
+
+
+def test_oversized_raster_is_aspect_preserving_downscaled_to_1024() -> None:
+    buf = io.BytesIO()
+    Image.new("RGB", (2400, 1200), (140, 140, 140)).save(buf, format="PNG")
+    outcome = _make_gate(_StubOneShotOcr(box=BoundingBox(x0=10, y0=10, x1=20, y1=20))).process(buf.getvalue())
+    assert outcome.status is PrivacyStatus.CLEAN
+    assert outcome.sanitized_png_bytes is not None
+    with Image.open(io.BytesIO(outcome.sanitized_png_bytes)) as img:
+        assert max(img.size) <= 1024
+        assert img.size == (1024, 512)
+
+
+def test_dicom_monochrome1_post_render_catches_inversion_only_text() -> None:
+    class _RenderedOnlyOcr:
+        def detect(self, frame: np.ndarray) -> list[OcrDetection]:
+            # Only fires on rendered RGB uint8 where bottom half is brighter than top half.
+            if frame.ndim == 3 and float(frame[80:110, 80:110, 0].mean()) > float(frame[15:45, 80:110, 0].mean()):
+                region = frame[80:100, 20:50]
+                if region.size > 0 and int(np.max(region)) > 0:
+                    return [OcrDetection(text="INV_PHI", confidence=0.90, box=BoundingBox(x0=20, y0=80, x1=50, y1=100))]
+            return []
+
+    meta = FileMetaDataset()
+    meta.MediaStorageSOPClassUID = "1.2.840.10008.5.1.4.1.1.1"
+    meta.MediaStorageSOPInstanceUID = generate_uid()
+    meta.TransferSyntaxUID = ExplicitVRLittleEndian
+    ds = FileDataset("m1_inv.dcm", {}, file_meta=meta, preamble=b"\x00" * 128)
+    ds.Modality = "DX"
+    ds.SOPClassUID = meta.MediaStorageSOPClassUID
+    ds.SOPInstanceUID = meta.MediaStorageSOPInstanceUID
+    ds.StudyInstanceUID = generate_uid()
+    ds.SeriesInstanceUID = generate_uid()
+    ds.Rows = 128
+    ds.Columns = 128
+    ds.SamplesPerPixel = 1
+    ds.PhotometricInterpretation = "MONOCHROME1"
+    ds.BitsAllocated = 16
+    ds.BitsStored = 12
+    ds.HighBit = 11
+    ds.PixelRepresentation = 0
+    arr = np.full((128, 128), 3000, dtype=np.uint16)
+    arr[64:, :] = 500
+    ds.PixelData = arr.tobytes()
+    buf = io.BytesIO()
+    pydicom.dcmwrite(buf, ds, enforce_file_format=True)
+
+    outcome = _make_gate(_RenderedOnlyOcr()).process(buf.getvalue())
+    assert outcome.status is PrivacyStatus.CLEAN
+    assert outcome.redacted_regions == 1
+    assert outcome.sanitized_png_bytes is not None
+    with Image.open(io.BytesIO(outcome.sanitized_png_bytes)) as img:
+        clean_arr = np.asarray(img)
+        assert int(clean_arr[80:100, 20:50].max()) == 0
+
+
 def test_dicom_monochrome1_inversion_and_redaction_count() -> None:
     meta = FileMetaDataset()
     meta.MediaStorageSOPClassUID = "1.2.840.10008.5.1.4.1.1.1"

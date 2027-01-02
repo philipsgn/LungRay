@@ -614,37 +614,39 @@ def redact_burned_in_text(
             _append_unique(report.quarantine_reasons, QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR)
             break
 
-        _apply_redactions(frame, redacted_mask, detections)
+        new_pass1_pixels = _apply_redactions(frame, redacted_mask, detections)
 
         if profile.quarantine.require_second_pass_ocr:
             report.second_pass_executed = True
-            repairs_used = 0
-            while True:
-                try:
-                    residual = ocr_engine.detect(frame)
-                except Exception:
-                    _append_unique(
-                        report.quarantine_reasons,
-                        QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
-                    )
-                    break
-                roi_residual = [det for det in residual if any(_boxes_intersect(det.box, roi) for roi in rois)]
-                if not roi_residual:
-                    break
-                if repairs_used >= max_repair_passes:
-                    _append_unique(
-                        report.quarantine_reasons,
-                        QuarantineReason.RESIDUAL_TEXT_SECOND_PASS,
-                    )
-                    break
-                new_pixels = _apply_redactions(frame, redacted_mask, roi_residual)
-                if new_pixels <= 0:
-                    _append_unique(
-                        report.quarantine_reasons,
-                        QuarantineReason.RESIDUAL_TEXT_SECOND_PASS,
-                    )
-                    break
-                repairs_used += 1
+            # Skip redundant pass 2 when pass 1 found zero ROI text and made no pixel edits.
+            if new_pass1_pixels > 0 or any(_boxes_intersect(det.box, roi) for det in detections for roi in rois):
+                repairs_used = 0
+                while True:
+                    try:
+                        residual = ocr_engine.detect(frame)
+                    except Exception:
+                        _append_unique(
+                            report.quarantine_reasons,
+                            QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
+                        )
+                        break
+                    roi_residual = [det for det in residual if any(_boxes_intersect(det.box, roi) for roi in rois)]
+                    if not roi_residual:
+                        break
+                    if repairs_used >= max_repair_passes:
+                        _append_unique(
+                            report.quarantine_reasons,
+                            QuarantineReason.RESIDUAL_TEXT_SECOND_PASS,
+                        )
+                        break
+                    new_pixels = _apply_redactions(frame, redacted_mask, roi_residual)
+                    if new_pixels <= 0:
+                        _append_unique(
+                            report.quarantine_reasons,
+                            QuarantineReason.RESIDUAL_TEXT_SECOND_PASS,
+                        )
+                        break
+                    repairs_used += 1
 
         if float(redacted_mask.mean()) > max_redacted_area_ratio:
             _append_unique(report.quarantine_reasons, QuarantineReason.VALIDATION_FAILED)

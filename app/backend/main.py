@@ -97,13 +97,37 @@ app.add_middleware(
 )
 
 
+_UPLOAD_PROTECTED_PATHS = frozenset({"/api/v1/predict", "/api/v1/explain", "/api/v1/audit"})
+_MULTIPART_OVERHEAD_BYTES = 512 * 1024
+
+
 @app.middleware("http")
 async def request_id_and_json_log_middleware(request: Request, call_next: Any) -> Any:
-    """Attach/propagate X-Request-ID and emit structured JSON access logs."""
+    """Attach/propagate X-Request-ID, enforce pre-multipart size cap, and emit JSON logs."""
     request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
     request.state.request_id = request_id
     token = _current_request_id.set(request_id)
     started = time.perf_counter()
+    if request.method == "POST" and request.url.path in _UPLOAD_PROTECTED_PATHS:
+        raw_cl = request.headers.get("content-length")
+        if raw_cl:
+            try:
+                content_length = int(raw_cl)
+            except ValueError:
+                content_length = -1
+            if content_length > privacy_gate.max_upload_bytes + _MULTIPART_OVERHEAD_BYTES:
+                _current_request_id.reset(token)
+                resp = JSONResponse(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    content={
+                        "code": "UPLOAD_TOO_LARGE",
+                        "message": "The uploaded file exceeds the maximum allowed size.",
+                        "reasons": ["UPLOAD_TOO_LARGE"],
+                    },
+                    headers=_NO_STORE_HEADERS,
+                )
+                resp.headers["X-Request-ID"] = request_id
+                return resp
     try:
         response = await call_next(request)
     finally:

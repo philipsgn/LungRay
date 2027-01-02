@@ -298,6 +298,18 @@ def dicom_dataset_to_rgb(
     return cv2.cvtColor(gray, cv2.COLOR_GRAY2RGB)
 
 
+def _downscale_if_oversized(rgb: np.ndarray, max_side: int = 1024) -> np.ndarray:
+    """Aspect-preserving downscale for oversized inputs so OCR & PNG encoding stay fast."""
+    h, w = int(rgb.shape[0]), int(rgb.shape[1])
+    longest = max(h, w)
+    if longest <= max_side:
+        return rgb
+    scale = max_side / float(longest)
+    new_w = max(1, int(round(w * scale)))
+    new_h = max(1, int(round(h * scale)))
+    return np.ascontiguousarray(cv2.resize(rgb, (new_w, new_h), interpolation=cv2.INTER_AREA))
+
+
 def _encode_clean_png(rgb_uint8: np.ndarray) -> bytes:
     """Encode RGB uint8 numpy array into a metadata-free PNG byte buffer."""
     image = Image.fromarray(np.ascontiguousarray(rgb_uint8, dtype=np.uint8), mode="RGB")
@@ -720,7 +732,7 @@ class EmbeddedMedDeidGate:
 
         try:
             rgb = dicom_dataset_to_rgb(clean_ds, display_params=display_params)
-            sanitized_png = _encode_clean_png(rgb)
+            rgb = _downscale_if_oversized(rgb, max_side=1024)
         except Exception:
             return self._quarantine(
                 input_format="dicom",
@@ -730,17 +742,63 @@ class EmbeddedMedDeidGate:
             )
 
         # Extract count of redacted regions from pixel delta between input and clean arrays.
+        zeroed_mask_2d: np.ndarray | None = None
         try:
             before_arr = np.asarray(ds.pixel_array)
             after_arr = np.asarray(clean_ds.pixel_array)
             zeroed_mask = (before_arr != 0) & (after_arr == 0)
             redacted_regions = int(np.any(zeroed_mask))
             if redacted_regions:
-                mask_u8 = (zeroed_mask if zeroed_mask.ndim == 2 else np.any(zeroed_mask, axis=-1)).astype(np.uint8)
-                num_labels, _ = cv2.connectedComponents(mask_u8)
+                zeroed_mask_2d = (zeroed_mask if zeroed_mask.ndim == 2 else np.any(zeroed_mask, axis=-1)).astype(np.uint8)
+                num_labels, _ = cv2.connectedComponents(zeroed_mask_2d)
                 redacted_regions = max(1, int(num_labels) - 1)
         except Exception:
             redacted_regions = 0
+
+        # Preserve redacted black boxes across MONOCHROME1 inversion / windowing before post-render check.
+        if zeroed_mask_2d is not None:
+            mask_resized = (
+                zeroed_mask_2d
+                if zeroed_mask_2d.shape == rgb.shape[:2]
+                else cv2.resize(zeroed_mask_2d, (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_NEAREST)
+            )
+            rgb[mask_resized > 0] = 0
+
+        # Re-verify rendered RGB whenever MONOCHROME1 inversion or windowing LUT changed contrast.
+        photometric = str(getattr(clean_ds, "PhotometricInterpretation", "") or "").upper()
+        windowed = bool(
+            (display_params is not None and display_params.window_center is not None and display_params.window_width is not None)
+            or ("WindowCenter" in ds and "WindowWidth" in ds)
+        )
+        if photometric == "MONOCHROME1" or windowed:
+            post_boxes, post_reasons, post_low_conf = self._redact_and_verify_rgb(rgb)
+            if post_reasons:
+                return self._quarantine(
+                    input_format="dicom",
+                    pseudonym_id=result.hashed_case_id or fallback_case_id,
+                    reasons=tuple(post_reasons),
+                    audit_records=safe_audits
+                    + (
+                        {
+                            "action": "dicom_post_render_redaction",
+                            "tag_category": "pixel_burn_in",
+                            "outcome": PipelineStatus.QUARANTINE.value,
+                            "quarantine_reason": post_reasons[0],
+                            "low_confidence_audited": post_low_conf,
+                        },
+                    ),
+                )
+            redacted_regions += post_boxes
+
+        try:
+            sanitized_png = _encode_clean_png(rgb)
+        except Exception:
+            return self._quarantine(
+                input_format="dicom",
+                pseudonym_id=result.hashed_case_id or fallback_case_id,
+                reasons=(QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR.value,),
+                audit_records=safe_audits,
+            )
 
         return PrivacyGateOutcome(
             status=PrivacyStatus.CLEAN,
@@ -752,6 +810,79 @@ class EmbeddedMedDeidGate:
             profile_version=result.profile_version,
             audit_records=safe_audits,
         )
+
+    def _redact_and_verify_rgb(self, rgb: np.ndarray) -> tuple[int, list[str], bool]:
+        """Redact burned-in text on RGB uint8 pixels in-place with bounded repair and skip-if-clean pass 2."""
+        height, width = int(rgb.shape[0]), int(rgb.shape[1])
+        threshold = self._profile.quarantine.ocr_confidence_threshold
+        pad = self._profile.quarantine.redaction_padding_px
+        low_conf_action = getattr(self._profile.quarantine, "low_confidence_action", "quarantine")
+        max_repair_passes = int(getattr(self._profile.quarantine, "max_repair_passes", 1))
+        max_redacted_area_ratio = float(getattr(self._profile.quarantine, "max_redacted_area_ratio", 0.25))
+        reasons: list[str] = []
+        low_confidence_audited = False
+        redacted_boxes = 0
+        redacted_mask = np.zeros((height, width), dtype=bool)
+
+        def _apply_rgb_redactions(dets: list[Any]) -> int:
+            nonlocal redacted_boxes, low_confidence_audited
+            new_pixels = 0
+            for det in dets:
+                if det.confidence < threshold:
+                    if low_conf_action == "quarantine":
+                        if QuarantineReason.LOW_OCR_CONFIDENCE.value not in reasons:
+                            reasons.append(QuarantineReason.LOW_OCR_CONFIDENCE.value)
+                    else:
+                        low_confidence_audited = True
+                x0 = max(0, int(det.box.x0) - pad)
+                y0 = max(0, int(det.box.y0) - pad)
+                x1 = min(width, int(det.box.x1) + pad)
+                y1 = min(height, int(det.box.y1) + pad)
+                if x1 <= x0 or y1 <= y0:
+                    if QuarantineReason.VALIDATION_FAILED.value not in reasons:
+                        reasons.append(QuarantineReason.VALIDATION_FAILED.value)
+                    continue
+                region_mask = redacted_mask[y0:y1, x0:x1]
+                new_pixels += int(np.count_nonzero(~region_mask))
+                region_mask[:] = True
+                rgb[y0:y1, x0:x1] = 0
+                redacted_boxes += 1
+            return new_pixels
+
+        try:
+            detections = self._ocr_engine.detect(rgb)
+        except Exception:
+            return 0, [QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR.value], False
+
+        if detections:
+            _apply_rgb_redactions(detections)
+
+        # Skip redundant pass 2 when pass 1 found zero detections and pixels are unchanged.
+        if detections and self._profile.quarantine.require_second_pass_ocr:
+            repairs_used = 0
+            while True:
+                try:
+                    residual = self._ocr_engine.detect(rgb)
+                except Exception:
+                    return redacted_boxes, [QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR.value], low_confidence_audited
+                if not residual:
+                    break
+                if repairs_used >= max_repair_passes:
+                    if QuarantineReason.RESIDUAL_TEXT_SECOND_PASS.value not in reasons:
+                        reasons.append(QuarantineReason.RESIDUAL_TEXT_SECOND_PASS.value)
+                    break
+                new_pixels = _apply_rgb_redactions(residual)
+                if new_pixels <= 0:
+                    if QuarantineReason.RESIDUAL_TEXT_SECOND_PASS.value not in reasons:
+                        reasons.append(QuarantineReason.RESIDUAL_TEXT_SECOND_PASS.value)
+                    break
+                repairs_used += 1
+
+        if float(redacted_mask.mean()) > max_redacted_area_ratio:
+            if QuarantineReason.VALIDATION_FAILED.value not in reasons:
+                reasons.append(QuarantineReason.VALIDATION_FAILED.value)
+
+        return redacted_boxes, reasons, low_confidence_audited
 
     def _process_raster(self, raw_bytes: bytes, input_format: str) -> PrivacyGateOutcome:
         pseudonym_id = hash_case_id(self._project_key, _sha256_hex(raw_bytes))
@@ -782,80 +913,8 @@ class EmbeddedMedDeidGate:
                 reasons=(QuarantineReason.CORRUPT_INPUT.value,),
             )
 
-        height, width = int(rgb.shape[0]), int(rgb.shape[1])
-        threshold = self._profile.quarantine.ocr_confidence_threshold
-        pad = self._profile.quarantine.redaction_padding_px
-        low_conf_action = getattr(self._profile.quarantine, "low_confidence_action", "quarantine")
-        max_repair_passes = int(getattr(self._profile.quarantine, "max_repair_passes", 1))
-        max_redacted_area_ratio = float(getattr(self._profile.quarantine, "max_redacted_area_ratio", 0.25))
-        reasons: list[str] = []
-        low_confidence_audited = False
-        redacted_boxes = 0
-        redacted_mask = np.zeros((height, width), dtype=bool)
-
-        def _apply_raster_redactions(dets: list[Any]) -> int:
-            nonlocal redacted_boxes, low_confidence_audited
-            new_pixels = 0
-            for det in dets:
-                if det.confidence < threshold:
-                    if low_conf_action == "quarantine":
-                        if QuarantineReason.LOW_OCR_CONFIDENCE.value not in reasons:
-                            reasons.append(QuarantineReason.LOW_OCR_CONFIDENCE.value)
-                    else:
-                        low_confidence_audited = True
-                x0 = max(0, int(det.box.x0) - pad)
-                y0 = max(0, int(det.box.y0) - pad)
-                x1 = min(width, int(det.box.x1) + pad)
-                y1 = min(height, int(det.box.y1) + pad)
-                if x1 <= x0 or y1 <= y0:
-                    if QuarantineReason.VALIDATION_FAILED.value not in reasons:
-                        reasons.append(QuarantineReason.VALIDATION_FAILED.value)
-                    continue
-                region_mask = redacted_mask[y0:y1, x0:x1]
-                new_pixels += int(np.count_nonzero(~region_mask))
-                region_mask[:] = True
-                rgb[y0:y1, x0:x1] = 0
-                redacted_boxes += 1
-            return new_pixels
-
-        try:
-            detections = self._ocr_engine.detect(rgb)
-        except Exception:
-            return self._quarantine(
-                input_format=input_format,
-                pseudonym_id=pseudonym_id,
-                reasons=(QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR.value,),
-            )
-
-        _apply_raster_redactions(detections)
-
-        if self._profile.quarantine.require_second_pass_ocr:
-            repairs_used = 0
-            while True:
-                try:
-                    residual = self._ocr_engine.detect(rgb)
-                except Exception:
-                    return self._quarantine(
-                        input_format=input_format,
-                        pseudonym_id=pseudonym_id,
-                        reasons=(QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR.value,),
-                    )
-                if not residual:
-                    break
-                if repairs_used >= max_repair_passes:
-                    if QuarantineReason.RESIDUAL_TEXT_SECOND_PASS.value not in reasons:
-                        reasons.append(QuarantineReason.RESIDUAL_TEXT_SECOND_PASS.value)
-                    break
-                new_pixels = _apply_raster_redactions(residual)
-                if new_pixels <= 0:
-                    if QuarantineReason.RESIDUAL_TEXT_SECOND_PASS.value not in reasons:
-                        reasons.append(QuarantineReason.RESIDUAL_TEXT_SECOND_PASS.value)
-                    break
-                repairs_used += 1
-
-        if float(redacted_mask.mean()) > max_redacted_area_ratio:
-            if QuarantineReason.VALIDATION_FAILED.value not in reasons:
-                reasons.append(QuarantineReason.VALIDATION_FAILED.value)
+        rgb = _downscale_if_oversized(rgb, max_side=1024)
+        redacted_boxes, reasons, low_confidence_audited = self._redact_and_verify_rgb(rgb)
 
         if reasons:
             return self._quarantine(

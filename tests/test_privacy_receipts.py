@@ -47,7 +47,7 @@ def test_valid_receipt_skips_double_ocr_and_tampered_receipt_blocks(monkeypatch:
     sanitized_png = base64.b64decode(body["sanitized_image_base64"])
     receipt = body["privacy_receipt"]
     calls_after_predict = ocr.calls
-    assert calls_after_predict >= 2  # pass 1 + pass 2 OCR ran on /predict
+    assert calls_after_predict == 1  # pass 2 skipped when pass 1 found zero ROI text on unmodified pixels
 
     # Valid receipt + exact sanitized PNG skips redundant OCR.
     exp_ok = client.post(

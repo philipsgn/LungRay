@@ -208,3 +208,23 @@ def test_health_reports_degraded_when_privacy_gate_unavailable(monkeypatch: pyte
     )
     assert r_pred.status_code == 503
     assert r_pred.json()["code"] == "PRIVACY_UNAVAILABLE"
+
+
+def test_oversized_content_length_rejected_before_multipart_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
+    gate = EmbeddedMedDeidGate(
+        profile=load_profile(DEFAULT_PROFILE_PATH),
+        project_key=TEST_KEY,
+        receipt_key=TEST_RECEIPT_KEY,
+        ocr_engine=NoOpOcrEngine(),
+    )
+    monkeypatch.setattr(main_mod, "privacy_gate", gate)
+    client = TestClient(main_mod.app)
+    huge_len = gate.max_upload_bytes + 512 * 1024 + 1024
+    r = client.post(
+        "/api/v1/predict",
+        content=b"small",
+        headers={"Content-Type": "multipart/form-data; boundary=abc", "Content-Length": str(huge_len)},
+    )
+    assert r.status_code == 413
+    assert r.json()["code"] == "UPLOAD_TOO_LARGE"
+    assert "UPLOAD_TOO_LARGE" in r.json()["reasons"]
