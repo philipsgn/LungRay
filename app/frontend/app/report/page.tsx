@@ -84,7 +84,7 @@ export default function ReportPage() {
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md print:hidden">
         <div className="max-w-[1460px] mx-auto min-h-[60px] px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5 md:grid md:grid-cols-[1fr_auto_1fr] md:items-center md:gap-4">
           <Link href="/" className="flex shrink-0 items-center gap-2.5 md:justify-self-start">
-            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#0D1520] p-1 ring-1 ring-slate-900/10">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#0D1520] p-0.5">
               <Image src="/brand-icon.png" alt="LungRay" width={28} height={28} className="h-7 w-7 object-contain" priority />
             </span>
             <div className="leading-none">

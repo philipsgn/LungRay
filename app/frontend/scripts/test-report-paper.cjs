@@ -12,7 +12,7 @@ function readUtf8(relPath) {
 }
 
 const FORBIDDEN_INTERNAL_RE =
-  /(?:\bNB1[0-9]\b|\bPhase\s+[AB][0-9]?\b|\bPhase\s+8b\b|\bMilestones?\b|\bCodex\b|\bAntigravity\b|\bSQLAlchemy\b|\bAlembic\b|\bPostgreSQL\b|\bSQLite\b|\bRBAC\b|\bSHA-256\b|\bHMAC\b|\bX-Request-ID\b|\bFastAPI\b|\bDocker\b|\bUvicorn\b|\bLangGraph\b|\bPytest\b|\bNode\.js\s+E2E\b|\b96\/96\b|\b35\/35\b|\b789\s+tests?\b|\bConditional\s+GO\b|\bDelivery\s+Gate\b|\beval_results\b|\bapp\/backend\/|\bsrc\/|\b[A-Za-z0-9_]+\.(?:py|json|pth|csv)\b)/i;
+  /(?:\bNB1[0-9]\b|\bPhase\s+[AB][0-9]?\b|\bPhase\s+8b\b|\bMilestones?\b|\bCodex\b|\bAntigravity\b|\bSQLAlchemy\b|\bAlembic\b|\bPostgreSQL\b|\bSQLite\b|\bRBAC\b|\bSHA-256\b|\bHMAC\b|\bONNX\b|\bRapidOCR\b|\bMedDeID\b|\bvn_strict\b|\bpydicom\b|\bpylibjpeg\b|\bX-Request-ID\b|\bFastAPI\b|\bDocker\b|\bUvicorn\b|\bLangGraph\b|\bPytest\b|\bNode\.js\s+E2E\b|\b96\/96\b|\b35\/35\b|\b789\s+tests?\b|\bConditional\s+GO\b|\bDelivery\s+Gate\b|\beval_results\b|\bapp\/backend\/|\bsrc\/|\b[A-Za-z0-9_]+\.(?:py|json|pth|csv)\b)/i;
 
 test("arXiv /report page is pure English with arXiv structure and no obsolete slides", () => {
   const pageSrc = readUtf8("page.tsx");
@@ -171,6 +171,8 @@ test("Atlas renders 3D isometric SVG architecture diagrams and latest FPN-64/Pla
       const concatCount = (rendered.match(/>C<\/text>/g) || []).length;
       assert.equal(addCount, 2, `ConvNeXt FPN SVG must show 2 Elementwise Add (+) nodes, got ${addCount}`);
       assert.equal(concatCount, 1, `ConvNeXt FPN SVG must show 1 Concat (C) node, got ${concatCount}`);
+      assert.match(rendered, /data-idx="6"[^>]*>[\s\S]*?G0 · Privacy Gate/, "ConvNeXt SVG must embed G0 · Privacy Gate");
+      assert.match(rendered, /data-idx="7"[^>]*>[\s\S]*?G1 · Dense-UNet Lung Mask/, "ConvNeXt SVG must embed G1 · Dense-UNet Lung Mask");
     }
     if (k === "denseunet") {
       assert.match(rendered, /256×256 CXR/, "Dense-UNet SVG must show 256×256 CXR input");
@@ -191,6 +193,9 @@ test("Atlas renders 3D isometric SVG architecture diagrams and latest FPN-64/Pla
   assert.match(atlasHtml, /semi-supervised box-guided supervision/, "Chapter 02 Step 6 must accurately reflect box-guided FPN-64");
   assert.doesNotMatch(atlasHtml, /id="screen-metrics"|id="screen-safety"/, "Atlas Option A must remove redundant Benchmark/Safety chapters");
   assert.equal((atlasHtml.match(/class="tabbtn"/g) || []).length, 3, "Atlas Option A must keep exactly 3 interactive lab tabs");
+  const switcherBlock = atlasHtml.match(/id="arch-switcher"[\s\S]*?<\/div>/)?.[0] || "";
+  const switcherButtons = [...switcherBlock.matchAll(/<button[^>]*data-model="([^"]+)"[^>]*>([^<]+)<\/button>/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(switcherButtons, [["convnext", "ConvNeXt-Tiny + FPN-64"], ["densenet", "DenseNet-121 Baseline"]], "Atlas #arch-switcher must expose only the 2 diagnostic models (no standalone Dense-UNet button)");
   assert.match(atlasHtml, /class="report-handoff"[\s\S]*?<a href="\/report" class="cta-report">/, "Atlas handoff banner must link directly to /report");
   assert.match(atlasHtml, /\.topbar-in\s*\{[^}]*grid-template-columns:\s*1fr auto 1fr/, "Atlas desktop topbar must use 3-column grid to center Demo/Atlas/Report");
   assert.match(atlasHtml, /<div class="subbar">[\s\S]*?<nav class="tabbar"/, "Atlas sub-lab tabs must sit in the slim .subbar directly beneath the Top HUD");

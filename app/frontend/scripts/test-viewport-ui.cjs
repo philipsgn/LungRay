@@ -105,3 +105,47 @@ test("Viewport inspector disables all XAI targets for rejected or unknown safety
     assert.ok(scopes.every(button=>button.props.disabled));
   }
 });
+
+test("Viewport inspector collapses low-score diseases on valid ACCEPT case and keeps Edge single-line", () => {
+  const probs = {};
+  const thresholds = {};
+  for (let i = 0; i < 14; i += 1) {
+    probs[`Finding${i}`] = i === 0 ? 0.8 : i === 1 ? 0.6 : i === 2 ? 0.4 : i === 3 ? 0.2 : 0.01;
+    thresholds[`Finding${i}`] = i === 0 ? 0.5 : 0.7;
+  }
+  const { node, updates } = render("ViewportControlDock.tsx", {
+    hasFile: true,
+    prediction: {
+      safety: { decision: "ACCEPT", is_safe: true },
+      head_a_prediction: probs,
+      head_a_thresholds: thresholds,
+      head_b_tb_screening: { fitted: false, tb_probability: null, threshold: null },
+      head_c_covidx: {},
+      inference_time_ms: 42,
+    },
+    loading: false,
+    isExplaining: false,
+    findingsCount: 1,
+    selectedHead: "head_a",
+    selectedClass: 10,
+    selectedDiseaseName: "Finding 10",
+    alpha: 45,
+    viewMode: "both",
+    wlPreset: "default",
+    brightness: 100,
+    contrast: 100,
+    zoom: 1,
+  });
+  const edgeBtn = findAll(node, n => n.type === "button" && text(n) === "Edge")[0];
+  assert.ok(edgeBtn, "Edge button must exist");
+  assert.match(edgeBtn.props.className, /whitespace-nowrap/);
+  const toggle = findAll(node, n => n.type === "button" && n.props["data-testid"] === "toggle-low-score-pathologies")[0];
+  assert.ok(toggle, "Progressive disclosure toggle must render on valid ACCEPT prediction");
+  assert.equal(toggle.props["aria-expanded"], false);
+  // Visible: unfitted TB (disabled) + top 3 valid (0,1,2) + selected (10) = 5; hidden = 15 - 5 = 10
+  assert.match(text(toggle), /\+10 lower/);
+  toggle.props.onClick();
+  assert.equal(updates.length, 1);
+  assert.equal(typeof updates[0], "function");
+  assert.equal(updates[0](false), true);
+});
