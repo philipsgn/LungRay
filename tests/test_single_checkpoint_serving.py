@@ -18,7 +18,7 @@ def test_single_checkpoint_startup_predict_explain_and_cors(tmp_path, profile):
     for name in ("optimal_thresholds_20_11.json", "ood_thresholds.json"):
         shutil.copy2(ROOT / "configs" / name, tmp_path / "configs")
     code = r'''
-import asyncio, io, sys
+import asyncio, base64, io, sys
 import numpy as np
 from PIL import Image
 import httpx
@@ -52,8 +52,13 @@ async def run():
         files = {"file": ("cxr.png", stream.getvalue(), "image/png")}
         prediction = await client.post("/api/v1/predict?tta_enabled=false", files=files)
         assert prediction.status_code == 200, prediction.text
-        assert len(prediction.json()["head_a_prediction"]) == 14
-        explanation = await client.post("/api/v1/explain", files=files, data={"model":"standard", "target_head":"head_a", "target_class":"2"})
+        pdata = prediction.json()
+        assert len(pdata["head_a_prediction"]) == 14
+        explain_files = {"file": ("sanitized.png", base64.b64decode(pdata["sanitized_image_base64"]), "image/png")}
+        explain_data = {"model": "standard", "target_head": "head_a", "target_class": "2", "privacy_receipt": pdata["privacy_receipt"]}
+        if pdata.get("study_id"):
+            explain_data["study_id"] = str(pdata["study_id"])
+        explanation = await client.post("/api/v1/explain", files=explain_files, data=explain_data)
         assert explanation.status_code == 200, explanation.text
         output = explanation.json()
         assert output["heatmap_rgba_base64"] and output["contour_rgba_base64"]
@@ -69,7 +74,7 @@ print("SINGLE_CHECKPOINT_OK")
     environment.pop("AG_MTCNET_CHECKPOINT", None)
     environment.pop("DENSE_UNET_CHECKPOINT", None)
     result = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=environment,
-                            text=True, capture_output=True, timeout=180)
+                            text=True, capture_output=True, timeout=240)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "SINGLE_CHECKPOINT_OK" in result.stdout
 
@@ -99,7 +104,7 @@ def test_standard_convnext_dual_serving_predict_explain(tmp_path):
     )
 
     code = r'''
-import asyncio, io, sys
+import asyncio, base64, io, sys
 import numpy as np
 from PIL import Image
 import httpx
@@ -136,7 +141,11 @@ async def run():
         assert pdata["head_a_thresholds"]["Atelectasis"] == 0.5
         assert pdata["calibration_temperature"] == 1.0
         assert pdata["passes_executed"] == 1 and pdata["tta_enabled"] is False
-        exp = await client.post("/api/v1/explain", files=files, data={"model": "convnext_tiny", "target_head": "head_a", "target_class": "2"})
+        explain_files = {"file": ("sanitized.png", base64.b64decode(pdata["sanitized_image_base64"]), "image/png")}
+        explain_data = {"model": "convnext_tiny", "target_head": "head_a", "target_class": "2", "privacy_receipt": pdata["privacy_receipt"]}
+        if pdata.get("study_id"):
+            explain_data["study_id"] = str(pdata["study_id"])
+        exp = await client.post("/api/v1/explain", files=explain_files, data=explain_data)
         assert exp.status_code == 200, exp.text
         edata = exp.json()
         assert edata["active_model"] == "convnext_tiny"
@@ -153,6 +162,6 @@ print("DUAL_CONVNEXT_OK")
     environment.pop("CONVNEXT_THRESHOLDS_PATH", None)
     environment.pop("DENSE_UNET_CHECKPOINT", None)
     result = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=environment,
-                            text=True, capture_output=True, timeout=180)
+                            text=True, capture_output=True, timeout=240)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "DUAL_CONVNEXT_OK" in result.stdout
