@@ -44,29 +44,37 @@ export default function UploadDropzone({
     {
       id: "01_normal_cxr.png",
       name: tr("Đối chứng bình thường", "Normal Control"),
+      shortName: tr("Bình thường", "Normal Control"),
       desc: tr("Nhu mô phổi sáng, góc sườn hoành nhọn, bóng tim bình thường.", "Clear parenchyma, sharp costophrenic angles, normal cardiac silhouette."),
       badge: tr("Bình thường", "Normal"),
+      dotColor: "bg-emerald-400",
       badgeColor: "text-emerald-400 bg-emerald-950/60 border-emerald-800",
     },
     {
       id: "02_effusion_cardiomegaly.png",
       name: tr("Tràn dịch và tim to", "Effusion & Cardiomegaly"),
+      shortName: tr("Tràn dịch · Tim to", "Effusion & Heart"),
       desc: tr("Tràn dịch hai bên kèm bóng tim to.", "Bilateral fluid layering with enlarged cardiac silhouette."),
       badge: tr("Tràn dịch", "Effusion"),
+      dotColor: "bg-sky-400",
       badgeColor: "text-sky-300 bg-sky-950/60 border-sky-800",
     },
     {
       id: "03_active_tuberculosis.png",
       name: tr("Lao phổi hoạt động", "Active Tuberculosis"),
+      shortName: tr("Lao hoạt động", "Active TB"),
       desc: tr("Thâm nhiễm vùng trên hai phổi và hang ở đỉnh phổi.", "Bilateral upper-zone infiltrates and apical cavitation."),
       badge: tr("Lao hoạt động", "Active TB"),
+      dotColor: "bg-amber-400",
       badgeColor: "text-amber-300 bg-amber-950/60 border-amber-800",
     },
     {
       id: "04_ood_anomaly_synthetic.png",
       name: tr("Nhiễu ngoài phân phối", "Out-of-Distribution Noise"),
+      shortName: tr("Nhiễu OOD", "OOD Noise"),
       desc: tr("Ảnh nhiễu tổng hợp dùng để kiểm tra tính năng an toàn.", "Extreme Gaussian noise / corrupt projection for safety testing."),
       badge: tr("Nhiễu OOD", "OOD Noise"),
+      dotColor: "bg-rose-400",
       badgeColor: "text-rose-300 bg-rose-950/60 border-rose-800",
     },
   ];
@@ -316,68 +324,64 @@ export default function UploadDropzone({
           </div>
         </div>
       ) : (
-        /* STATE B: NO SCAN LOADED -> Compact Centered Ingestion Card (Zero Duplication) */
+        /* STATE B: NO SCAN LOADED -> Frameless Single-Icon Drop Stage + External Sample Strip */
         <div
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          className={`relative overflow-hidden border border-dashed rounded-2xl px-5 py-6 text-center transition-colors duration-200 ${
-            isDragging
-              ? "border-[#3FD0C4] bg-[#0A7A74]/10 shadow-lg shadow-[#3FD0C4]/10"
-              : "border-[#1C2937] bg-[var(--panel)] hover:border-[var(--accent)]/50"
+          className={`mx-auto flex min-h-[54vh] max-w-xl flex-col items-center justify-center rounded-3xl px-4 py-8 text-center transition-colors duration-200 ${
+            isDragging ? "bg-[#0A7A74]/10 ring-1 ring-[var(--accent)]/40" : ""
           }`}
         >
-          {/* Main Drop Content */}
-          <div className="flex flex-col items-center justify-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--panel-card)] border border-[var(--line)] text-[var(--accent)]">
-              <UploadCloud className="w-6 h-6" aria-hidden="true" />
-            </div>
-
-            <div className="space-y-1">
-              <p className="text-sm font-semibold text-[#E6EDF4]">
-                {tr("Mở ảnh X-quang ngực", "Open chest radiograph")}
-              </p>
-              <p className="text-[11px] text-[#8C9DB0]">
-                {tr("DICOM · PNG · JPEG · Chỉ dùng ảnh mẫu hoặc dữ liệu đã khử định danh", "DICOM · PNG · JPEG · Use sample or de-identified images only.")}
-              </p>
-            </div>
-
-            {/* Single Unified Browse Button */}
-            <label
-              className={`inline-flex items-center gap-1.5 cursor-pointer focus-within:ring-2 focus-within:ring-[var(--accent)] focus-within:ring-offset-2 focus-within:ring-offset-[var(--bg)] rounded-lg bg-[#0A7A74] hover:bg-[#0A7A74]/80 border border-[#3FD0C4]/50 px-4 py-2 text-xs font-semibold text-white transition active:scale-[0.97] shadow-md shadow-[#3FD0C4]/20 ${
-                disabled ? "opacity-50 pointer-events-none" : ""
+          <label
+            title={tr("Chọn hoặc kéo thả ảnh X-quang (chỉ dữ liệu đã khử định danh)", "Click or drop chest radiograph (de-identified images only)")}
+            className={`group flex flex-col items-center cursor-pointer focus-within:outline-none ${
+              disabled ? "opacity-50 pointer-events-none" : ""
+            }`}
+          >
+            <span
+              className={`flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--panel-card)]/90 text-[var(--accent)] ring-1 transition-all duration-200 group-hover:scale-[1.04] group-hover:bg-[#0D9488]/15 group-hover:ring-[var(--accent)]/60 group-active:scale-[0.96] group-focus-within:ring-2 group-focus-within:ring-[var(--accent)] group-focus-within:ring-offset-4 group-focus-within:ring-offset-[var(--bg)] ${
+                isDragging ? "scale-[1.08] bg-[#0D9488]/20 ring-[var(--accent)]" : "ring-white/[0.08]"
               }`}
             >
-              <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{tr("Chọn ảnh", "Select CXR")}</span>
-              <input
-                type="file"
-                accept=".png,.jpg,.jpeg,.webp,.dcm,application/dicom,image/png,image/jpeg,image/webp"
-                className="sr-only"
-                aria-label={tr("Chọn ảnh X-quang đã khử định danh", "Select a de-identified chest radiograph")}
-                onChange={handleChange}
-                disabled={disabled}
-              />
-            </label>
+              <UploadCloud className="h-7 w-7" aria-hidden="true" />
+            </span>
+            <span className="mt-3 text-sm font-medium tracking-tight text-[var(--ink)]">
+              {tr("Tải ảnh X-quang", "Open CXR")}
+            </span>
+            <span className="mt-0.5 font-mono text-[10.5px] tracking-wider text-[var(--muted)]/75">
+              DICOM · PNG · JPEG
+            </span>
+            <span className="sr-only">
+              {tr("Chỉ dùng ảnh mẫu hoặc dữ liệu đã khử định danh.", "Use sample or de-identified images only.")}
+            </span>
+            <input
+              type="file"
+              accept=".png,.jpg,.jpeg,.webp,.dcm,application/dicom,image/png,image/jpeg,image/webp"
+              className="sr-only"
+              aria-label={tr("Chọn ảnh X-quang đã khử định danh", "Select a de-identified chest radiograph")}
+              onChange={handleChange}
+              disabled={disabled}
+            />
+          </label>
 
-            {/* Integrated Quick Sample Cases (Compact Pills) */}
-            <div className="pt-3 mt-1 border-t border-[#1C2937]/80 w-full">
-              <div className="flex flex-wrap items-center justify-center gap-1.5">
-                {PRESETS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => handleLoadPreset(p.id)}
-                    disabled={disabled || Boolean(loadingPreset)}
-                    className="inline-flex min-h-9 items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--panel-card)] border border-[var(--line)] hover:border-[var(--accent)] text-xs text-[var(--ink)] transition active:scale-[0.97] disabled:opacity-50 group"
-                  >
-                    <span className="font-medium group-hover:text-[#3FD0C4]">{p.name}</span>
-                    <span className={`text-[9px] font-mono px-1 py-0.5 rounded border ${p.badgeColor}`}>
-                      {p.badge}
-                    </span>
-                  </button>
-                ))}
-              </div>
+          {/* External Minimal Sample Strip (No boxes inside boxes, zero duplicate badges) */}
+          <div className="mt-10 flex w-full flex-col items-center">
+            <div aria-hidden="true" className="mb-4 h-px w-24 bg-white/[0.08]" />
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-2">
+              {PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  title={p.desc}
+                  onClick={() => handleLoadPreset(p.id)}
+                  disabled={disabled || Boolean(loadingPreset)}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-white/[0.03] px-3 py-1.5 text-[11.5px] text-[var(--muted)] ring-1 ring-white/[0.06] transition hover:bg-white/[0.07] hover:text-[var(--ink)] hover:ring-[var(--accent)]/40 active:scale-[0.96] disabled:opacity-50"
+                >
+                  <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${p.dotColor}`} />
+                  <span className="whitespace-nowrap">{p.shortName}</span>
+                </button>
+              ))}
             </div>
           </div>
         </div>
