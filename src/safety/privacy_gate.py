@@ -756,13 +756,15 @@ class EmbeddedMedDeidGate:
             redacted_regions = 0
 
         # Preserve redacted black boxes across MONOCHROME1 inversion / windowing before post-render check.
+        initial_post_mask: np.ndarray | None = None
         if zeroed_mask_2d is not None:
             mask_resized = (
                 zeroed_mask_2d
                 if zeroed_mask_2d.shape == rgb.shape[:2]
                 else cv2.resize(zeroed_mask_2d, (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_NEAREST)
             )
-            rgb[mask_resized > 0] = 0
+            initial_post_mask = mask_resized > 0
+            rgb[initial_post_mask] = 0
 
         # Re-verify rendered RGB whenever MONOCHROME1 inversion or windowing LUT changed contrast.
         photometric = str(getattr(clean_ds, "PhotometricInterpretation", "") or "").upper()
@@ -771,7 +773,7 @@ class EmbeddedMedDeidGate:
             or ("WindowCenter" in ds and "WindowWidth" in ds)
         )
         if photometric == "MONOCHROME1" or windowed:
-            post_boxes, post_reasons, post_low_conf = self._redact_and_verify_rgb(rgb)
+            post_boxes, post_reasons, post_low_conf = self._redact_and_verify_rgb(rgb, initial_mask=initial_post_mask)
             if post_reasons:
                 return self._quarantine(
                     input_format="dicom",
@@ -811,7 +813,12 @@ class EmbeddedMedDeidGate:
             audit_records=safe_audits,
         )
 
-    def _redact_and_verify_rgb(self, rgb: np.ndarray) -> tuple[int, list[str], bool]:
+    def _redact_and_verify_rgb(
+        self,
+        rgb: np.ndarray,
+        *,
+        initial_mask: np.ndarray | None = None,
+    ) -> tuple[int, list[str], bool]:
         """Redact burned-in text on RGB uint8 pixels in-place with bounded repair and skip-if-clean pass 2."""
         height, width = int(rgb.shape[0]), int(rgb.shape[1])
         threshold = self._profile.quarantine.ocr_confidence_threshold
@@ -822,7 +829,10 @@ class EmbeddedMedDeidGate:
         reasons: list[str] = []
         low_confidence_audited = False
         redacted_boxes = 0
-        redacted_mask = np.zeros((height, width), dtype=bool)
+        if initial_mask is not None and initial_mask.shape == (height, width):
+            redacted_mask = np.asarray(initial_mask, dtype=bool).copy()
+        else:
+            redacted_mask = np.zeros((height, width), dtype=bool)
 
         def _apply_rgb_redactions(dets: list[Any]) -> int:
             nonlocal redacted_boxes, low_confidence_audited

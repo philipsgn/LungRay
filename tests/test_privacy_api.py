@@ -223,8 +223,13 @@ def test_oversized_content_length_rejected_before_multipart_parsing(monkeypatch:
     r = client.post(
         "/api/v1/predict",
         content=b"small",
-        headers={"Content-Type": "multipart/form-data; boundary=abc", "Content-Length": str(huge_len)},
+        headers={
+            "Origin": "https://lung-ray.vercel.app",
+            "Content-Type": "multipart/form-data; boundary=abc",
+            "Content-Length": str(huge_len),
+        },
     )
     assert r.status_code == 413
+    assert r.headers.get("access-control-allow-origin") == "*"
     assert r.json()["code"] == "UPLOAD_TOO_LARGE"
     assert "UPLOAD_TOO_LARGE" in r.json()["reasons"]

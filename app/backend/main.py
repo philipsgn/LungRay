@@ -127,6 +127,8 @@ async def request_id_and_json_log_middleware(request: Request, call_next: Any) -
                     headers=_NO_STORE_HEADERS,
                 )
                 resp.headers["X-Request-ID"] = request_id
+                resp.headers["Access-Control-Allow-Origin"] = "*"
+                resp.headers["Access-Control-Expose-Headers"] = "X-Request-ID"
                 return resp
     try:
         response = await call_next(request)

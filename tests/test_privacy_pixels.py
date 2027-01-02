@@ -317,6 +317,51 @@ def test_dicom_monochrome1_post_render_catches_inversion_only_text() -> None:
         assert int(clean_arr[80:100, 20:50].max()) == 0
 
 
+def test_dicom_cumulative_pass1_and_post_render_area_cap_quarantines() -> None:
+    class _SplitStageOcr:
+        def detect(self, frame: np.ndarray) -> list[OcrDetection]:
+            # Pass 1 (2D uint16): top strip (~16% of 128x128 after 6px pad)
+            if frame.ndim == 2:
+                r1 = frame[0:15, 0:128]
+                if r1.size > 0 and int(np.max(r1)) > 0:
+                    return [OcrDetection(text="TOP", confidence=0.95, box=BoundingBox(x0=0, y0=0, x1=128, y1=15))]
+                return []
+            # Post-render (3D RGB uint8 MONOCHROME1): bottom strip (~16% after 6px pad -> cumulative ~32% > 25%)
+            r2 = frame[113:128, 0:128]
+            if r2.size > 0 and int(np.max(r2)) > 0:
+                return [OcrDetection(text="BOT", confidence=0.95, box=BoundingBox(x0=0, y0=113, x1=128, y1=128))]
+            return []
+
+    meta = FileMetaDataset()
+    meta.MediaStorageSOPClassUID = "1.2.840.10008.5.1.4.1.1.1"
+    meta.MediaStorageSOPInstanceUID = generate_uid()
+    meta.TransferSyntaxUID = ExplicitVRLittleEndian
+    ds = FileDataset("m1_cap.dcm", {}, file_meta=meta, preamble=b"\x00" * 128)
+    ds.Modality = "DX"
+    ds.SOPClassUID = meta.MediaStorageSOPClassUID
+    ds.SOPInstanceUID = meta.MediaStorageSOPInstanceUID
+    ds.StudyInstanceUID = generate_uid()
+    ds.SeriesInstanceUID = generate_uid()
+    ds.Rows = 128
+    ds.Columns = 128
+    ds.SamplesPerPixel = 1
+    ds.PhotometricInterpretation = "MONOCHROME1"
+    ds.BitsAllocated = 16
+    ds.BitsStored = 12
+    ds.HighBit = 11
+    ds.PixelRepresentation = 0
+    arr = np.full((128, 128), 3000, dtype=np.uint16)
+    arr[64:, :] = 500
+    ds.PixelData = arr.tobytes()
+    buf = io.BytesIO()
+    pydicom.dcmwrite(buf, ds, enforce_file_format=True)
+
+    outcome = _make_gate(_SplitStageOcr()).process(buf.getvalue())
+    assert outcome.status is PrivacyStatus.QUARANTINE
+    assert outcome.sanitized_png_bytes is None
+    assert "VALIDATION_FAILED" in outcome.reasons
+
+
 def test_dicom_monochrome1_inversion_and_redaction_count() -> None:
     meta = FileMetaDataset()
     meta.MediaStorageSOPClassUID = "1.2.840.10008.5.1.4.1.1.1"
