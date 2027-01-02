@@ -491,7 +491,9 @@ export default function ViewportControlDock({
             )}
             {visible && maskWarning && (
               <div role="status" className="rounded-lg border border-amber-800/70 bg-amber-950/35 px-2.5 py-1.5 text-[11px] text-amber-200 leading-snug">
-                {maskWarning}
+                {maskWarning
+                  .replace("No fitted spatial threshold. Contour withheld.", tr("Chưa có ngưỡng không gian hiệu chuẩn; tạm ẩn đường viền.", "No fitted spatial threshold. Contour withheld."))
+                  .replace("Historical mask provenance unavailable; audit is unverified.", tr("Không rõ nguồn gốc mặt nạ cũ; kiểm định chưa được xác minh.", "Historical mask provenance unavailable; audit is unverified."))}
                 {inLungRatio !== null && inLungRatio !== undefined
                   ? ` ${tr("Tỷ lệ ước tính", "Estimated ratio")}: ${(inLungRatio * 100).toFixed(1)}%.`
                   : ""}

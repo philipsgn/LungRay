@@ -50,11 +50,11 @@ export default function PacsHeader({ selectedModel, availableModels = ["standard
   const buttonClass = "relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--panel-card)] text-[var(--muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--ink)]";
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--panel)]/95 px-4 sm:px-6 backdrop-blur-xl">
-      <div className="mx-auto flex w-full max-w-[1460px] min-h-[60px] flex-wrap items-center justify-between gap-2.5 py-2.5 md:grid md:grid-cols-[1fr_auto_1fr] md:items-center md:gap-4">
+    <header className="sticky top-0 z-40 border-b border-white/[0.07] bg-[#060A11]/88 px-4 sm:px-6 backdrop-blur-xl">
+      <div className="mx-auto flex w-full max-w-[1460px] min-h-[58px] flex-wrap items-center justify-between gap-2.5 py-2 md:grid md:grid-cols-[1fr_auto_1fr] md:items-center md:gap-4">
         <Link href="/" className="flex shrink-0 items-center gap-2.5 md:justify-self-start">
-          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#0D1520] p-1 ring-1 ring-white/10">
-            <Image src="/brand-icon.png" alt="LungRay" width={28} height={28} className="h-7 w-7 object-contain" priority />
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#0D1520]">
+            <Image src="/brand-icon.png" alt="LungRay" width={32} height={32} className="h-8 w-8 object-contain" priority />
           </span>
           <div className="leading-none">
             <h1 className="flex items-baseline font-sans text-[20px] font-bold tracking-[-0.025em] leading-none">

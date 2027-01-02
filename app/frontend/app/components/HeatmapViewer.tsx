@@ -205,6 +205,7 @@ export default function HeatmapViewer({
   const imgFilter = `${inverted ? "invert(1) " : ""}brightness(${brightness}%) contrast(${contrast}%)`;
 
   return (
+    <div className="flex flex-col gap-2.5 w-full min-w-0">
     <div
       ref={containerRef}
       role="region"
@@ -220,7 +221,7 @@ export default function HeatmapViewer({
         }
       }}
       onDragStart={e => e.preventDefault()}
-      className={`relative w-full h-[46vh] min-h-[290px] max-h-[400px] lg:h-[calc(100dvh-16rem)] lg:min-h-[480px] lg:max-h-[780px] bg-[#05080E] rounded-2xl overflow-hidden border shadow-lg transition-colors duration-200 select-none ${
+      className={`relative w-full h-[46vh] min-h-[290px] max-h-[420px] lg:h-[calc(100dvh-19.5rem)] lg:min-h-[460px] lg:max-h-[760px] bg-[#04070D] rounded-2xl overflow-hidden border shadow-2xl shadow-black/40 transition-colors duration-200 select-none ${
         measuring ? "cursor-crosshair touch-none" : canPan ? "cursor-grab active:cursor-grabbing touch-none" : "cursor-default"
       } ${isRejected ? "border-rose-600 ring-2 ring-rose-600/40" : "border-[var(--line)]"}`}
     >
@@ -387,67 +388,12 @@ export default function HeatmapViewer({
         </div>
       )}
 
-      {/* Slim Floating Bottom Pill Bar on Canvas */}
+      {/* Subtle 2030 outer-edge calibration ticks (never alter source pixels) */}
       {original && !isRejected && (
-        <div
-          onPointerDown={(e) => e.stopPropagation()}
-          onPointerMove={(e) => e.stopPropagation()}
-          onPointerUp={(e) => e.stopPropagation()}
-          className="absolute bottom-2.5 left-1/2 -translate-x-1/2 max-w-[calc(100%-1rem)] flex flex-wrap items-center justify-center gap-1 rounded-2xl sm:rounded-full border border-[var(--line)] bg-[#0b151f] px-2 py-1 shadow-xl z-30 pointer-events-auto"
-        >
-          {(["both", "heatmap", "contour", "raw"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              disabled={(m === "heatmap" && !heatmap) || (m === "contour" && !contour) || (m === "both" && (!heatmap || !contour))}
-              aria-pressed={!splitView && viewMode === m}
-              onClick={() => {
-                setViewMode(m);
-                setSplitView(false);
-              }}
-              className={`min-h-8 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${
-                !splitView && viewMode === m
-                  ? "bg-[#0A7A74] text-white"
-                  : "text-[var(--muted)] hover:text-[var(--ink)]"
-              }`}
-            >
-              {m === "both" ? tr("Kết hợp", "Dual") : m === "heatmap" ? "CAM" : m === "contour" ? tr("Đường viền", "Contours") : tr("Gốc", "Raw")}
-            </button>
+        <div aria-hidden="true" className="pointer-events-none absolute inset-y-10 left-1.5 z-10 flex flex-col justify-between opacity-30">
+          {Array.from({ length: 13 }).map((_, i) => (
+            <span key={i} className={`block h-px bg-[var(--accent)] ${i % 4 === 0 ? "w-2.5" : "w-1"}`} />
           ))}
-          <span className="h-3 w-px bg-[var(--line)]" />
-          <button
-            type="button"
-            disabled={ctrActive || (!heatmap && !contour)}
-            onClick={() => setSplitView(!splitView)}
-            aria-pressed={splitView}
-            className={`inline-flex items-center gap-1 min-h-8 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${
-              splitView ? "bg-[#0A7A74] text-white" : "text-[var(--muted)] hover:text-[var(--ink)]"
-            }`}
-          >
-            <Columns className="w-3 h-3" />
-            {tr("So sánh", "Split")}
-          </button>
-          <button
-            type="button"
-            disabled={splitView}
-            onClick={toggleCtr}
-            aria-pressed={ctrActive}
-            className={`inline-flex items-center gap-1 min-h-8 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${
-              ctrActive ? "bg-amber-600 text-white" : "text-[var(--muted)] hover:text-[var(--ink)]"
-            }`}
-          >
-            <Ruler className="w-3 h-3" />
-            CTR
-          </button>
-          <button
-            type="button"
-            onClick={resetViewport}
-            className="min-h-8 min-w-8 p-1 rounded-full text-[var(--muted)] hover:text-white transition-all"
-            title={tr("Đặt lại khung ảnh", "Reset Viewport")}
-            aria-label={tr("Đặt lại khung ảnh", "Reset Viewport")}
-          >
-            <RotateCcw className="w-3 h-3" />
-          </button>
         </div>
       )}
 
@@ -465,6 +411,70 @@ export default function HeatmapViewer({
               ? tr("Không kết nối được máy chủ. Chưa có phân tích chẩn đoán nào được thực hiện. Vui lòng kết nối lại và thử lại.", "The inference server could not be reached. No diagnostic analysis was performed. Reconnect and retry.")
               : tr("Đầu vào không đáp ứng chính sách an toàn. Diễn giải tự động bị khóa; hãy kiểm tra ảnh gốc và lý do từ chối.", "Input rejected by the safety policy. Automated interpretation is blocked; verify the original image and review the reported rejection reasons.")}
           </p>
+        </div>
+      )}
+    </div>
+
+      {/* Dedicated Docked Bottom HUD Toolbar — ZERO overlap over radiograph pixels */}
+      {original && !isRejected && (
+        <div
+          role="toolbar"
+          aria-label={tr("Công cụ hiển thị phim", "Radiograph display controls")}
+          className="flex flex-wrap items-center justify-center gap-1 rounded-2xl border border-[var(--line)] bg-[#0A101B]/90 px-2.5 py-1.5 backdrop-blur-md"
+        >
+          {(["both", "heatmap", "contour", "raw"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              disabled={(m === "heatmap" && !heatmap) || (m === "contour" && !contour) || (m === "both" && (!heatmap || !contour))}
+              aria-pressed={!splitView && viewMode === m}
+              onClick={() => {
+                setViewMode(m);
+                setSplitView(false);
+              }}
+              className={`min-h-8 px-3 py-1 rounded-xl text-[11px] font-semibold transition-all ${
+                !splitView && viewMode === m
+                  ? "bg-[#0A7A74] text-white shadow-sm shadow-[#3FD0C4]/25"
+                  : "text-[var(--muted)] hover:text-[var(--ink)] hover:bg-white/[0.04]"
+              }`}
+            >
+              {m === "both" ? tr("Kết hợp", "Dual") : m === "heatmap" ? "CAM" : m === "contour" ? tr("Đường viền", "Contours") : tr("Gốc", "Raw")}
+            </button>
+          ))}
+          <span className="h-3.5 w-px bg-[var(--line)] mx-0.5" />
+          <button
+            type="button"
+            disabled={ctrActive || (!heatmap && !contour)}
+            onClick={() => setSplitView(!splitView)}
+            aria-pressed={splitView}
+            className={`inline-flex items-center gap-1 min-h-8 px-3 py-1 rounded-xl text-[11px] font-semibold transition-all ${
+              splitView ? "bg-[#0A7A74] text-white" : "text-[var(--muted)] hover:text-[var(--ink)] hover:bg-white/[0.04]"
+            }`}
+          >
+            <Columns className="w-3 h-3" />
+            {tr("So sánh", "Split")}
+          </button>
+          <button
+            type="button"
+            disabled={splitView}
+            onClick={toggleCtr}
+            aria-pressed={ctrActive}
+            className={`inline-flex items-center gap-1 min-h-8 px-3 py-1 rounded-xl text-[11px] font-semibold transition-all ${
+              ctrActive ? "bg-amber-600 text-white" : "text-[var(--muted)] hover:text-[var(--ink)] hover:bg-white/[0.04]"
+            }`}
+          >
+            <Ruler className="w-3 h-3" />
+            CTR
+          </button>
+          <button
+            type="button"
+            onClick={resetViewport}
+            className="min-h-8 min-w-8 p-1.5 rounded-xl text-[var(--muted)] hover:text-white hover:bg-white/[0.04] transition-all"
+            title={tr("Đặt lại khung ảnh", "Reset Viewport")}
+            aria-label={tr("Đặt lại khung ảnh", "Reset Viewport")}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
     </div>
