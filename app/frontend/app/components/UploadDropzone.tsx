@@ -269,7 +269,7 @@ export default function UploadDropzone({
               </button>
 
               {showPresetsMenu && (
-                <div id="sample-case-menu" className="absolute right-0 top-full mt-2 w-[min(20rem,calc(100vw-2rem))] bg-[#0D1520] border border-[#1C2937] rounded-xl p-2.5 shadow-2xl z-50 animate-in fade-in slide-in-from-top-1">
+                <div id="sample-case-menu" className="fixed left-4 right-4 mt-2 sm:absolute sm:left-auto sm:right-0 sm:top-full sm:w-80 bg-[#0D1520] border border-[#1C2937] rounded-xl p-2.5 shadow-2xl z-50 animate-in fade-in slide-in-from-top-1">
                   <div className="text-[10px] text-[#8C9DB0] font-semibold uppercase tracking-wider pb-2 mb-2 border-b border-[#1C2937]">
                     {tr("Chọn ca mẫu", "Select Clinical Sample Case")}
                   </div>

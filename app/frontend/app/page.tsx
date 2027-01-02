@@ -60,17 +60,20 @@ export default function Home() {
           </button>)}
         </nav>
         {c.file && (
-          <UploadDropzone compactInline onFileSelect={c.handleFileSelect} disabled={c.loading} hasFile={true} activeFileName={c.displayStudyName}
+          <UploadDropzone key={`toolbar-${c.caseVersion.current}`} compactInline onFileSelect={c.handleFileSelect} disabled={c.loading} hasFile={true} activeFileName={c.displayStudyName}
             actionSlot={<div className="flex items-center gap-1.5">{(c.loading || c.isExplaining) && <button type="button" title={tr("Hủy chờ", "Cancel request")} aria-label={tr("Hủy chờ", "Cancel request")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--line)] bg-[var(--panel-card)] text-[var(--muted)] hover:text-white" onClick={c.handleCancelAnalysis}><X size={14}/></button>}<button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0D9488] hover:bg-[#0A7A74] px-3 text-[11px] font-semibold text-white transition disabled:opacity-40 whitespace-nowrap" disabled={!c.file || c.loading || c.isExplaining || !c.availableModels.includes(c.selectedModel)} onClick={c.handleAnalyze}><Play size={12} aria-hidden="true"/>{c.privacyState === "checking" && c.loading ? tr("Kiểm tra…", "Checking…") : c.loading ? tr("Đang chạy…", "Running…") : tr("Phân tích", "Analyze")}</button></div>}/>
         )}
       </div>
 
-      {/* Ultra-Slim Status Pill Strip: Legal Notice + Privacy Status (click pill to expand full text) */}
+      {/* Ultra-Slim Status Pill Strip: Always-visible Anti-PHI Warning + Expandable Statutory Details */}
       <div className="pacs-status-strip">
+        <span role="note" className="pacs-pill-summary">
+          <ShieldCheck size={13} aria-hidden="true"/>
+          <span>{tr("Hỗ trợ nghiên cứu · Không tải dữ liệu người bệnh thực", "Research only · Do not upload real patient data")}</span>
+        </span>
         <details className="pacs-pill-detail">
-          <summary className="pacs-pill-summary" role="note">
-            <ShieldCheck size={13} aria-hidden="true"/>
-            <span>{tr("Lưu ý nghiên cứu & pháp lý", "Research & legal notice")}</span>
+          <summary className="pacs-pill-summary">
+            <span>{tr("Chi tiết pháp lý", "Legal details")}</span>
           </summary>
           <p className="pacs-pill-body">{tr("Công cụ hỗ trợ nghiên cứu, không phải thiết bị chẩn đoán và không bảo đảm ẩn danh tuyệt đối. Không tải dữ liệu người bệnh thực. Cần rà soát pháp lý theo quy định bảo vệ dữ liệu cá nhân hiện hành tại Việt Nam (Luật 91/2025/QH15, Nghị định 356/2025/NĐ-CP; trước đây là Nghị định 13/2023/NĐ-CP) trước khi dùng lâm sàng.", "Research support only; not a diagnostic device and not a guarantee of complete anonymization. Do not upload real patient data. Legal review under current Vietnamese personal data protection law (Law 91/2025/QH15, Decree 356/2025/ND-CP; formerly Decree 13/2023/ND-CP) is required prior to clinical use.")}</p>
         </details>

@@ -149,3 +149,8 @@ test("Viewport inspector collapses low-score diseases on valid ACCEPT case and k
   assert.equal(typeof updates[0], "function");
   assert.equal(updates[0](false), true);
 });
+
+test("Sample case menu uses mobile-safe inset positioning to avoid clipping at 390px", () => {
+  const src = fs.readFileSync(path.join(__dirname, "../app/components/UploadDropzone.tsx"), "utf8");
+  assert.match(src, /id="sample-case-menu" className="[^"]*fixed left-4 right-4[^"]*sm:absolute sm:left-auto sm:right-0 sm:top-full sm:w-80/);
+});

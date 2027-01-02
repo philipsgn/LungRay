@@ -14,6 +14,7 @@ import hmac
 import io
 import json
 import logging
+import math
 import os
 import secrets
 import sys
@@ -60,6 +61,7 @@ from meddeid_vn.crypto import (  # noqa: E402
 )
 from meddeid_vn.models import PipelineStatus, QuarantineReason  # noqa: E402
 from meddeid_vn.pixel import (  # noqa: E402
+    DEFAULT_BORDER_FRACTION,
     OcrEngine,
     OcrEngineConfigError,
     build_ocr_engine,
@@ -741,30 +743,53 @@ class EmbeddedMedDeidGate:
                 audit_records=safe_audits,
             )
 
-        # Extract count of redacted regions from pixel delta between input and clean arrays.
-        zeroed_mask_2d: np.ndarray | None = None
-        try:
-            before_arr = np.asarray(ds.pixel_array)
-            after_arr = np.asarray(clean_ds.pixel_array)
-            zeroed_mask = (before_arr != 0) & (after_arr == 0)
-            redacted_regions = int(np.any(zeroed_mask))
-            if redacted_regions:
-                zeroed_mask_2d = (zeroed_mask if zeroed_mask.ndim == 2 else np.any(zeroed_mask, axis=-1)).astype(np.uint8)
-                num_labels, _ = cv2.connectedComponents(zeroed_mask_2d)
-                redacted_regions = max(1, int(num_labels) - 1)
-        except Exception:
-            redacted_regions = 0
-
-        # Preserve redacted black boxes across MONOCHROME1 inversion / windowing before post-render check.
+        # Carry the exact Stage-3 redaction mask across MONOCHROME1 inversion / windowing / resizing.
+        stage3_boxes = getattr(clean_ds, "_meddeid_redacted_boxes", None)
+        src_shape = getattr(clean_ds, "_meddeid_pixel_shape", None)
         initial_post_mask: np.ndarray | None = None
-        if zeroed_mask_2d is not None:
-            mask_resized = (
-                zeroed_mask_2d
-                if zeroed_mask_2d.shape == rgb.shape[:2]
-                else cv2.resize(zeroed_mask_2d, (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_NEAREST)
-            )
-            initial_post_mask = mask_resized > 0
-            rgb[initial_post_mask] = 0
+        if stage3_boxes is not None:
+            redacted_regions = len(stage3_boxes)
+            if stage3_boxes:
+                dst_h, dst_w = int(rgb.shape[0]), int(rgb.shape[1])
+                if src_shape is None or len(src_shape) != 2 or src_shape[0] <= 0 or src_shape[1] <= 0:
+                    after_arr = np.asarray(clean_ds.pixel_array)
+                    src_h, src_w = int(after_arr.shape[0]), int(after_arr.shape[1])
+                else:
+                    src_h, src_w = int(src_shape[0]), int(src_shape[1])
+                sx = dst_w / float(src_w)
+                sy = dst_h / float(src_h)
+                initial_post_mask = np.zeros((dst_h, dst_w), dtype=bool)
+                for box in stage3_boxes:
+                    x0 = max(0, math.floor(int(box.x0) * sx))
+                    y0 = max(0, math.floor(int(box.y0) * sy))
+                    x1 = min(dst_w, math.ceil(int(box.x1) * sx))
+                    y1 = min(dst_h, math.ceil(int(box.y1) * sy))
+                    if x1 > x0 and y1 > y0:
+                        initial_post_mask[y0:y1, x0:x1] = True
+                rgb[initial_post_mask] = 0
+        else:
+            # Fallback only when Stage-3 box metadata is unavailable.
+            zeroed_mask_2d: np.ndarray | None = None
+            try:
+                before_arr = np.asarray(ds.pixel_array)
+                after_arr = np.asarray(clean_ds.pixel_array)
+                zeroed_mask = (before_arr != 0) & (after_arr == 0)
+                redacted_regions = int(np.any(zeroed_mask))
+                if redacted_regions:
+                    zeroed_mask_2d = (zeroed_mask if zeroed_mask.ndim == 2 else np.any(zeroed_mask, axis=-1)).astype(np.uint8)
+                    num_labels, _ = cv2.connectedComponents(zeroed_mask_2d)
+                    redacted_regions = max(1, int(num_labels) - 1)
+            except Exception:
+                redacted_regions = 0
+
+            if zeroed_mask_2d is not None:
+                mask_resized = (
+                    zeroed_mask_2d
+                    if zeroed_mask_2d.shape == rgb.shape[:2]
+                    else cv2.resize(zeroed_mask_2d, (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_NEAREST)
+                )
+                initial_post_mask = mask_resized > 0
+                rgb[initial_post_mask] = 0
 
         # Re-verify rendered RGB whenever MONOCHROME1 inversion or windowing LUT changed contrast.
         photometric = str(getattr(clean_ds, "PhotometricInterpretation", "") or "").upper()
@@ -813,11 +838,84 @@ class EmbeddedMedDeidGate:
             audit_records=safe_audits,
         )
 
+    def _scan_native_raster_borders(
+        self,
+        native_rgb: np.ndarray,
+        dst_rgb: np.ndarray,
+    ) -> tuple[int, np.ndarray, list[str], bool]:
+        """Scan native-resolution non-overlapping border strips before downscaling affects small PHI text."""
+        nat_h, nat_w = int(native_rgb.shape[0]), int(native_rgb.shape[1])
+        dst_h, dst_w = int(dst_rgb.shape[0]), int(dst_rgb.shape[1])
+        threshold = self._profile.quarantine.ocr_confidence_threshold
+        pad = self._profile.quarantine.redaction_padding_px
+        low_conf_action = getattr(self._profile.quarantine, "low_confidence_action", "quarantine")
+        max_redacted_area_ratio = float(getattr(self._profile.quarantine, "max_redacted_area_ratio", 0.25))
+        sx = dst_w / float(nat_w)
+        sy = dst_h / float(nat_h)
+
+        bh = max(1, min(nat_h, math.ceil(nat_h * DEFAULT_BORDER_FRACTION)))
+        bw = max(1, min(nat_w, math.ceil(nat_w * DEFAULT_BORDER_FRACTION)))
+        strips: list[tuple[int, int, int, int]] = [
+            (0, 0, nat_w, bh),
+            (0, max(bh, nat_h - bh), nat_w, nat_h),
+        ]
+        if nat_h - bh > bh:
+            strips.append((0, bh, bw, nat_h - bh))
+            if nat_w - bw > bw:
+                strips.append((nat_w - bw, bh, nat_w, nat_h - bh))
+
+        native_mask = np.zeros((dst_h, dst_w), dtype=bool)
+        reasons: list[str] = []
+        low_confidence_audited = False
+        redacted_boxes = 0
+
+        for x_off, y_off, x_end, y_end in strips:
+            if x_end <= x_off or y_end <= y_off:
+                continue
+            strip = native_rgb[y_off:y_end, x_off:x_end]
+            try:
+                detections = self._ocr_engine.detect(strip)
+            except Exception:
+                return redacted_boxes, native_mask, [QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR.value], low_confidence_audited
+            for det in detections:
+                if det.confidence < threshold:
+                    if low_conf_action == "quarantine":
+                        if QuarantineReason.LOW_OCR_CONFIDENCE.value not in reasons:
+                            reasons.append(QuarantineReason.LOW_OCR_CONFIDENCE.value)
+                    else:
+                        low_confidence_audited = True
+                nx0 = max(0, x_off + int(det.box.x0) - pad)
+                ny0 = max(0, y_off + int(det.box.y0) - pad)
+                nx1 = min(nat_w, x_off + int(det.box.x1) + pad)
+                ny1 = min(nat_h, y_off + int(det.box.y1) + pad)
+                if nx1 <= nx0 or ny1 <= ny0:
+                    if QuarantineReason.VALIDATION_FAILED.value not in reasons:
+                        reasons.append(QuarantineReason.VALIDATION_FAILED.value)
+                    continue
+                dx0 = max(0, math.floor(nx0 * sx))
+                dy0 = max(0, math.floor(ny0 * sy))
+                dx1 = min(dst_w, math.ceil(nx1 * sx))
+                dy1 = min(dst_h, math.ceil(ny1 * sy))
+                if dx1 <= dx0 or dy1 <= dy0:
+                    if QuarantineReason.VALIDATION_FAILED.value not in reasons:
+                        reasons.append(QuarantineReason.VALIDATION_FAILED.value)
+                    continue
+                native_mask[dy0:dy1, dx0:dx1] = True
+                dst_rgb[dy0:dy1, dx0:dx1] = 0
+                redacted_boxes += 1
+
+        if float(native_mask.mean()) > max_redacted_area_ratio:
+            if QuarantineReason.VALIDATION_FAILED.value not in reasons:
+                reasons.append(QuarantineReason.VALIDATION_FAILED.value)
+
+        return redacted_boxes, native_mask, reasons, low_confidence_audited
+
     def _redact_and_verify_rgb(
         self,
         rgb: np.ndarray,
         *,
         initial_mask: np.ndarray | None = None,
+        force_second_pass: bool = False,
     ) -> tuple[int, list[str], bool]:
         """Redact burned-in text on RGB uint8 pixels in-place with bounded repair and skip-if-clean pass 2."""
         height, width = int(rgb.shape[0]), int(rgb.shape[1])
@@ -868,7 +966,7 @@ class EmbeddedMedDeidGate:
             _apply_rgb_redactions(detections)
 
         # Skip redundant pass 2 when pass 1 found zero detections and pixels are unchanged.
-        if detections and self._profile.quarantine.require_second_pass_ocr:
+        if (detections or force_second_pass) and self._profile.quarantine.require_second_pass_ocr:
             repairs_used = 0
             while True:
                 try:
@@ -923,8 +1021,39 @@ class EmbeddedMedDeidGate:
                 reasons=(QuarantineReason.CORRUPT_INPUT.value,),
             )
 
-        rgb = _downscale_if_oversized(rgb, max_side=1024)
-        redacted_boxes, reasons, low_confidence_audited = self._redact_and_verify_rgb(rgb)
+        native_rgb = rgb
+        rgb = _downscale_if_oversized(native_rgb, max_side=1024)
+        native_boxes = 0
+        native_mask: np.ndarray | None = None
+        native_low_conf = False
+        if rgb.shape[:2] != native_rgb.shape[:2]:
+            native_boxes, native_mask, native_reasons, native_low_conf = self._scan_native_raster_borders(
+                native_rgb,
+                rgb,
+            )
+            if native_reasons:
+                return self._quarantine(
+                    input_format=input_format,
+                    pseudonym_id=pseudonym_id,
+                    reasons=tuple(native_reasons),
+                    audit_records=(
+                        {
+                            "action": "raster_pixel_redaction",
+                            "tag_category": "pixel_burn_in",
+                            "outcome": PipelineStatus.QUARANTINE.value,
+                            "quarantine_reason": native_reasons[0],
+                            "low_confidence_audited": native_low_conf,
+                        },
+                    ),
+                )
+
+        post_boxes, reasons, post_low_conf = self._redact_and_verify_rgb(
+            rgb,
+            initial_mask=native_mask,
+            force_second_pass=bool(native_boxes),
+        )
+        redacted_boxes = native_boxes + post_boxes
+        low_confidence_audited = native_low_conf or post_low_conf
 
         if reasons:
             return self._quarantine(

@@ -216,6 +216,12 @@ def run_deid_pipeline(
         ocr_engine,
         strict_full_image=strict_full_image,
     )
+    if pixel_ds is not None:
+        pixel_ds._meddeid_redacted_boxes = tuple(pixel_report.redacted_boxes)
+        try:
+            pixel_ds._meddeid_pixel_shape = (int(ds.Rows), int(ds.Columns))
+        except Exception:
+            pixel_ds._meddeid_pixel_shape = None
     reasons.extend(pixel_report.quarantine_reasons)
     stage3_reason = pixel_report.quarantine_reasons[0] if pixel_report.quarantine_reasons else None
     audits.append(

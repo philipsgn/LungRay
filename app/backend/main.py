@@ -101,35 +101,97 @@ _UPLOAD_PROTECTED_PATHS = frozenset({"/api/v1/predict", "/api/v1/explain", "/api
 _MULTIPART_OVERHEAD_BYTES = 512 * 1024
 
 
-@app.middleware("http")
-async def request_id_and_json_log_middleware(request: Request, call_next: Any) -> Any:
-    """Attach/propagate X-Request-ID, enforce pre-multipart size cap, and emit JSON logs."""
-    request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
-    request.state.request_id = request_id
-    token = _current_request_id.set(request_id)
-    started = time.perf_counter()
-    if request.method == "POST" and request.url.path in _UPLOAD_PROTECTED_PATHS:
-        raw_cl = request.headers.get("content-length")
+class _UploadTooLargeError(Exception):
+    """Raised when a streaming upload body exceeds the configured byte cap."""
+
+
+def _upload_too_large_response(request_id: str) -> JSONResponse:
+    resp = JSONResponse(
+        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        content={
+            "code": "UPLOAD_TOO_LARGE",
+            "message": "The uploaded file exceeds the maximum allowed size.",
+            "reasons": ["UPLOAD_TOO_LARGE"],
+        },
+        headers=_NO_STORE_HEADERS,
+    )
+    resp.headers["X-Request-ID"] = request_id
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Access-Control-Expose-Headers"] = "X-Request-ID"
+    return resp
+
+
+class _UploadSizeLimitMiddleware:
+    """Pure ASGI middleware enforcing upload caps on both Content-Length and chunked bodies."""
+
+    def __init__(self, asgi_app: Any) -> None:
+        self.app = asgi_app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if (
+            scope.get("type") != "http"
+            or scope.get("method") != "POST"
+            or scope.get("path") not in _UPLOAD_PROTECTED_PATHS
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        raw_rid = headers.get(b"x-request-id")
+        request_id = raw_rid.decode("latin-1") if raw_rid else str(uuid.uuid4())
+        max_allowed = int(privacy_gate.max_upload_bytes) + int(_MULTIPART_OVERHEAD_BYTES)
+
+        raw_cl = headers.get(b"content-length")
         if raw_cl:
             try:
                 content_length = int(raw_cl)
             except ValueError:
                 content_length = -1
-            if content_length > privacy_gate.max_upload_bytes + _MULTIPART_OVERHEAD_BYTES:
-                _current_request_id.reset(token)
-                resp = JSONResponse(
-                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                    content={
-                        "code": "UPLOAD_TOO_LARGE",
-                        "message": "The uploaded file exceeds the maximum allowed size.",
-                        "reasons": ["UPLOAD_TOO_LARGE"],
-                    },
-                    headers=_NO_STORE_HEADERS,
-                )
-                resp.headers["X-Request-ID"] = request_id
-                resp.headers["Access-Control-Allow-Origin"] = "*"
-                resp.headers["Access-Control-Expose-Headers"] = "X-Request-ID"
-                return resp
+            if content_length > max_allowed:
+                resp = _upload_too_large_response(request_id)
+                await resp(scope, receive, send)
+                return
+
+        received = 0
+        response_started = False
+        too_large = False
+
+        async def bounded_receive() -> dict[str, Any]:
+            nonlocal received, too_large
+            message = await receive()
+            if message.get("type") == "http.request":
+                chunk = message.get("body", b"")
+                received += len(chunk)
+                if received > max_allowed:
+                    too_large = True
+                    raise _UploadTooLargeError()
+            return message
+
+        async def tracking_send(message: dict[str, Any]) -> None:
+            nonlocal response_started
+            if too_large:
+                return
+            if message.get("type") == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, bounded_receive, tracking_send)
+        except _UploadTooLargeError:
+            pass
+
+        if too_large and not response_started:
+            resp = _upload_too_large_response(request_id)
+            await resp(scope, receive, send)
+
+
+@app.middleware("http")
+async def request_id_and_json_log_middleware(request: Request, call_next: Any) -> Any:
+    """Attach/propagate X-Request-ID and emit JSON request logs."""
+    request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+    request.state.request_id = request_id
+    token = _current_request_id.set(request_id)
+    started = time.perf_counter()
     try:
         response = await call_next(request)
     finally:
@@ -149,6 +211,9 @@ async def request_id_and_json_log_middleware(request: Request, call_next: Any) -
         )
     )
     return response
+
+
+app.add_middleware(_UploadSizeLimitMiddleware)
 
 
 def _authenticate_request(request: Request, allowed_roles: frozenset[str]) -> tuple[str, str]:

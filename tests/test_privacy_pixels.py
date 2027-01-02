@@ -398,3 +398,117 @@ def test_dicom_monochrome1_inversion_and_redaction_count() -> None:
         gray = np.asarray(clean_img)[..., 0]
         # Under MONOCHROME1, lower raw value (bottom half) renders brighter than higher raw value (top half).
         assert float(gray[80:110, 80:110].mean()) > float(gray[15:45, 80:110].mean())
+
+
+def test_dicom_second_pass_executed_false_when_pass1_clean() -> None:
+    from meddeid_vn.pixel import redact_burned_in_text
+
+    class _SwitchOcr:
+        def __init__(self, box: BoundingBox | None) -> None:
+            self._box = box
+
+        def detect(self, frame: np.ndarray) -> list[OcrDetection]:
+            if self._box is None:
+                return []
+            region = frame[self._box.y0 : self._box.y1, self._box.x0 : self._box.x1]
+            if region.size > 0 and int(np.max(region)) > 0:
+                return [OcrDetection(text="PHI", confidence=0.95, box=self._box)]
+            return []
+
+    meta = FileMetaDataset()
+    meta.MediaStorageSOPClassUID = "1.2.840.10008.5.1.4.1.1.1"
+    meta.MediaStorageSOPInstanceUID = generate_uid()
+    meta.TransferSyntaxUID = ExplicitVRLittleEndian
+    ds = FileDataset("sp2.dcm", {}, file_meta=meta, preamble=b"\x00" * 128)
+    ds.Modality = "DX"
+    ds.SOPClassUID = meta.MediaStorageSOPClassUID
+    ds.SOPInstanceUID = meta.MediaStorageSOPInstanceUID
+    ds.StudyInstanceUID = generate_uid()
+    ds.SeriesInstanceUID = generate_uid()
+    ds.Rows = 128
+    ds.Columns = 128
+    ds.SamplesPerPixel = 1
+    ds.PhotometricInterpretation = "MONOCHROME2"
+    ds.BitsAllocated = 16
+    ds.BitsStored = 12
+    ds.HighBit = 11
+    ds.PixelRepresentation = 0
+    ds.PixelData = np.full((128, 128), 1000, dtype=np.uint16).tobytes()
+
+    profile = load_profile(DEFAULT_PROFILE_PATH)
+    _, clean_report = redact_burned_in_text(ds, profile, _SwitchOcr(box=None))
+    assert clean_report.second_pass_executed is False
+    assert clean_report.redacted_boxes == []
+
+    _, dirty_report = redact_burned_in_text(ds, profile, _SwitchOcr(box=BoundingBox(x0=4, y0=4, x1=24, y1=16)))
+    assert dirty_report.second_pass_executed is True
+    assert len(dirty_report.redacted_boxes) == 1
+
+
+def test_dicom_cumulative_redaction_cap_counts_already_zero_pixels_inside_stage3_box() -> None:
+    class _ZeroOverlapOcr:
+        def detect(self, frame: np.ndarray) -> list[OcrDetection]:
+            # Stage 3 (2D): box covers top 24 rows (~23% with +6px pad = 30/128), ALL already zero in input!
+            if frame.ndim == 2:
+                # Only fire once (when bottom half is present and we haven't already redacted below y=24)
+                if not hasattr(self, "_seen_2d"):
+                    self._seen_2d = True
+                    return [OcrDetection(text="ZERO_PHI", confidence=0.95, box=BoundingBox(x0=0, y0=0, x1=128, y1=24))]
+                return []
+            # Post-render (RGB MONOCHROME1): bottom strip covers ~10% more -> total ~33% > 25%.
+            r2 = frame[118:128, 0:128]
+            if r2.size > 0 and int(np.max(r2)) > 0:
+                return [OcrDetection(text="BOT_PHI", confidence=0.95, box=BoundingBox(x0=0, y0=118, x1=128, y1=128))]
+            return []
+
+    meta = FileMetaDataset()
+    meta.MediaStorageSOPClassUID = "1.2.840.10008.5.1.4.1.1.1"
+    meta.MediaStorageSOPInstanceUID = generate_uid()
+    meta.TransferSyntaxUID = ExplicitVRLittleEndian
+    ds = FileDataset("m1_zero_cap.dcm", {}, file_meta=meta, preamble=b"\x00" * 128)
+    ds.Modality = "DX"
+    ds.SOPClassUID = meta.MediaStorageSOPClassUID
+    ds.SOPInstanceUID = meta.MediaStorageSOPInstanceUID
+    ds.StudyInstanceUID = generate_uid()
+    ds.SeriesInstanceUID = generate_uid()
+    ds.Rows = 128
+    ds.Columns = 128
+    ds.SamplesPerPixel = 1
+    ds.PhotometricInterpretation = "MONOCHROME1"
+    ds.BitsAllocated = 16
+    ds.BitsStored = 12
+    ds.HighBit = 11
+    ds.PixelRepresentation = 0
+    arr = np.full((128, 128), 3000, dtype=np.uint16)
+    # Entire Stage-3 redacted region (including +6px pad rows 0..30) is already zero in the input!
+    arr[0:32, :] = 0
+    arr[64:, :] = 500
+    ds.PixelData = arr.tobytes()
+    buf = io.BytesIO()
+    pydicom.dcmwrite(buf, ds, enforce_file_format=True)
+
+    outcome = _make_gate(_ZeroOverlapOcr()).process(buf.getvalue())
+    assert outcome.status is PrivacyStatus.QUARANTINE
+    assert outcome.sanitized_png_bytes is None
+    assert "VALIDATION_FAILED" in outcome.reasons
+
+
+def test_oversized_raster_native_border_ocr_catches_small_text_missed_after_downscale() -> None:
+    class _NativeStripOnlyOcr:
+        def detect(self, frame: np.ndarray) -> list[OcrDetection]:
+            # Only fires on the native top border strip (width 2048, height 185 = ceil(1536 * 0.12)).
+            if frame.shape[1] == 2048 and frame.shape[0] < 300:
+                return [OcrDetection(text="TINY_PHI", confidence=0.95, box=BoundingBox(x0=40, y0=20, x1=120, y1=50))]
+            return []
+
+    buf = io.BytesIO()
+    Image.new("RGB", (2048, 1536), (180, 180, 180)).save(buf, format="PNG")
+    outcome = _make_gate(_NativeStripOnlyOcr()).process(buf.getvalue())
+    assert outcome.status is PrivacyStatus.CLEAN
+    assert outcome.redacted_regions >= 1
+    assert outcome.sanitized_png_bytes is not None
+    with Image.open(io.BytesIO(outcome.sanitized_png_bytes)) as img:
+        assert img.size == (1024, 768)
+        arr = np.asarray(img)
+        # Mapped top-left region (x=20..60, y=10..25 at 0.5x scale) must be zeroed.
+        assert int(arr[12:23, 22:58].max()) == 0

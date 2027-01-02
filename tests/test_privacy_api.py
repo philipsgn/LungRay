@@ -233,3 +233,46 @@ def test_oversized_content_length_rejected_before_multipart_parsing(monkeypatch:
     assert r.headers.get("access-control-allow-origin") == "*"
     assert r.json()["code"] == "UPLOAD_TOO_LARGE"
     assert "UPLOAD_TOO_LARGE" in r.json()["reasons"]
+
+
+def test_chunked_streaming_upload_without_content_length_rejected_with_413(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    import httpx
+
+    gate = EmbeddedMedDeidGate(
+        profile=load_profile(DEFAULT_PROFILE_PATH),
+        project_key=TEST_KEY,
+        receipt_key=TEST_RECEIPT_KEY,
+        ocr_engine=NoOpOcrEngine(),
+        max_upload_bytes=1024,
+    )
+    monkeypatch.setattr(main_mod, "privacy_gate", gate)
+    monkeypatch.setattr(main_mod, "_MULTIPART_OVERHEAD_BYTES", 256)
+
+    async def stream_body():
+        yield b'--abc\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n'
+        for _ in range(5):
+            yield b"X" * 400
+        yield b"\r\n--abc--\r\n"
+
+    async def send():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=main_mod.app),
+            base_url="http://test",
+        ) as client:
+            return await client.post(
+                "/api/v1/predict",
+                content=stream_body(),
+                headers={
+                    "Origin": "https://lung-ray.vercel.app",
+                    "Content-Type": "multipart/form-data; boundary=abc",
+                },
+            )
+
+    r = asyncio.run(send())
+    assert r.status_code == 413
+    assert r.headers.get("access-control-allow-origin") == "*"
+    assert r.headers.get("access-control-expose-headers") == "X-Request-ID"
+    assert r.headers.get("x-request-id")
+    assert r.json()["code"] == "UPLOAD_TOO_LARGE"
+    assert "UPLOAD_TOO_LARGE" in r.json()["reasons"]

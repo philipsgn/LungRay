@@ -176,6 +176,34 @@ def test_v5_unboxed_emphysema_uses_sparse_gradcam_pp(sample):
         assert float((alpha == 0).mean()) >= 0.30
 
 
+def test_v5_gradcam_pp_matches_shared_analytic_weights(sample, monkeypatch):
+    import app.backend.v5_serving as v5_mod
+    from src.explainability.grad_cam import compute_gradcam_plus_plus_core
+
+    seen = []
+    real_fn = compute_gradcam_plus_plus_core
+
+    def spy_cam_pp(activation, first, eps=1e-8):
+        seen.append((activation.shape, first.shape))
+        return real_fn(activation, first, eps=eps)
+
+    monkeypatch.setattr(v5_mod, "compute_gradcam_plus_plus_core", spy_cam_pp)
+    result = service.explain(sample[1], "head_a", 10, target_disease_name="Emphysema", model_name=V5_ID)
+    assert result["localization_method"] == "convnext_gradcam_pp"
+    assert len(seen) == 2
+
+    # Sanity check: spatially varying gradients differ from the old (feat * g^3).sum() bug.
+    feat = torch.tensor([[[[1.0, 4.0], [2.0, 3.0]]]], dtype=torch.float32)
+    grad = torch.tensor([[[[0.5, 2.0], [0.1, 1.5]]]], dtype=torch.float32)
+    expected = real_fn(feat, grad)
+    g2 = grad * grad
+    g3 = g2 * grad
+    wrong_denom = 2.0 * g2 + (feat * g3).sum(dim=(2, 3), keepdim=True)
+    wrong_weights = ((g2 / wrong_denom) * torch.relu(grad)).sum(dim=(2, 3), keepdim=True)
+    wrong_cam = torch.relu((wrong_weights * feat).sum(dim=1, keepdim=True))[0, 0]
+    assert not torch.allclose(expected, wrong_cam)
+
+
 def test_production_bypass(sample, monkeypatch):
     monkeypatch.setenv("LUNGRAY_ENV", "production")
     monkeypatch.delenv("LUNGRAY_ALLOW_SAFETY_BYPASS", raising=False)

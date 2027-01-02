@@ -72,6 +72,7 @@ class PixelReport(BaseModel):
     frames_processed: int = 0
     rois_checked: int = 0
     boxes_redacted: int = 0
+    redacted_boxes: list[BoundingBox] = Field(default_factory=list)
     matched_phi_categories: list[str] = Field(default_factory=list)
     second_pass_executed: bool = False
     burned_in_annotation: str = "YES"
@@ -603,6 +604,7 @@ def redact_burned_in_text(
             region_mask[:] = True
             frame_arr[clipped.y0 : clipped.y1, clipped.x0 : clipped.x1] = 0
             report.boxes_redacted += 1
+            report.redacted_boxes.append(clipped)
         return new_pixels
 
     for frame in frames:
@@ -617,9 +619,9 @@ def redact_burned_in_text(
         new_pass1_pixels = _apply_redactions(frame, redacted_mask, detections)
 
         if profile.quarantine.require_second_pass_ocr:
-            report.second_pass_executed = True
             # Skip redundant pass 2 when pass 1 found zero ROI text and made no pixel edits.
             if new_pass1_pixels > 0 or any(_boxes_intersect(det.box, roi) for det in detections for roi in rois):
+                report.second_pass_executed = True
                 repairs_used = 0
                 while True:
                     try:

@@ -12,6 +12,7 @@ import numpy as np
 import torch
 
 from src.data.transforms import IMAGENET_MEAN, IMAGENET_STD
+from src.explainability.grad_cam import compute_gradcam_plus_plus_core
 from src.models.unified_multidataset import UNIFIED_15_CLASSES, UnifiedFPNLocalizationNet
 
 V5_ID = "unified_convnext_v5_fpn64"
@@ -117,13 +118,7 @@ class UnifiedServing:
                     return prob, np.zeros((64, 64), dtype=np.float32)
 
                 def _cam_pp(feat: torch.Tensor, grad: torch.Tensor) -> np.ndarray:
-                    g2 = grad * grad
-                    g3 = g2 * grad
-                    denom = 2.0 * g2 + (feat * g3).sum(dim=(2, 3), keepdim=True)
-                    denom = torch.where(denom.abs() > 1e-12, denom, torch.ones_like(denom))
-                    weights = ((g2 / denom) * torch.relu(grad)).sum(dim=(2, 3), keepdim=True)
-                    cam = torch.relu((weights * feat).sum(dim=1, keepdim=True))
-                    arr = cam[0, 0].detach().cpu().numpy().astype(np.float32)
+                    arr = compute_gradcam_plus_plus_core(feat, grad).cpu().numpy().astype(np.float32)
                     cmax = float(arr.max())
                     if cmax > 1e-8 and np.isfinite(cmax):
                         return arr / cmax
